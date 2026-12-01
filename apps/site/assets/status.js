@@ -18,6 +18,11 @@
     box.append(el('h2', 'Quote'));
     if (d.quote) box.append(table(d.quote.items.map(function (i) { return [i.name, gbp(i.amount)]; }).concat([['Total', gbp(d.quote.total)], ['Deposit', gbp(d.quote.deposit)], ['Status', d.quote.status]])));
     else box.append(el('p', 'Your quote is being reviewed.'));
+    if (d.quote || d.invoices.length) {
+      var checkout = el('a', 'Review quote and payments');
+      checkout.className = 'button'; checkout.href = 'checkout.html#' + encodeURIComponent(token);
+      box.append(checkout);
+    }
     box.append(el('h2', 'Project'), el('p', d.project ? d.project.progress : 'Not started yet.'));
     if (d.project && d.project.url && /^https:\/\//.test(d.project.url)) { var a = el('a', d.project.url); a.href = d.project.url; box.append(a); }
     if (d.siteCareAvailable && d.stripeAvailable) {
@@ -39,7 +44,7 @@
           var link = el('a'); link.href = URL.createObjectURL(new Blob([out.html], { type: 'text/html' })); link.download = i.number + '.html'; document.body.append(link); link.click(); link.remove();
         };
         var cells = [b, gbp(i.amount) + ' · ' + i.status];
-        if (i.stripe_checkout_url) { var pay = el('a', 'Pay securely'); pay.href = i.stripe_checkout_url; pay.rel = 'noopener'; pay.target = '_blank'; cells.push(pay); }
+        if (i.status === 'issued' && i.amount > i.paid) { var pay = el('a', 'Pay securely'); pay.href = 'checkout.html#' + encodeURIComponent(token); cells.push(pay); }
         return cells;
       })));
     }
