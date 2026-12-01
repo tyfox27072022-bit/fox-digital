@@ -1,61 +1,76 @@
-# Deploy to Cloudflare (free plan)
+# Deploy to Cloudflare
 
-One Worker serves everything: public site `/`, owner dashboard `/app/`, API `/api/`.
+One Worker serves the public site at `/`, the owner dashboard at `/app/`, and API routes at `/api/`.
 
-## Before real customers
-Fill in legalName, businessAddress and contactEmail in `site.config.json` (see LEGAL.md). A public repository exposes whatever you commit.
+## Before accepting customers
 
-## Option A: GitHub (Cloudflare Workers Builds)
-- Build command `npm run build`, deploy command `npx wrangler deploy`, branch `main`.
-- `database_id` in wrangler.toml must be your real D1 database ID.
-- **Database changes are not applied by this.** The production migration history currently runs through `0009`. Keep new migrations numbered after that, and apply them with `npx wrangler d1 migrations apply fox-digital --remote` before deploying.
-- Add secrets in Cloudflare: Workers & Pages > fox-digital > Settings > Variables and Secrets. Type **Secret**: `SETUP_TOKEN` (random, 16+ characters) and `AUTH_PEPPER` (a different random value, 32+ characters). Use a password manager to generate them.
-- Never change or delete `AUTH_PEPPER` after creating your account: your password would stop working.
+Do not open public trading or embedded checkout until the launch blockers in [STATUS.md](STATUS.md) are cleared.
 
-## Option B: from your computer
-Windows: `powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1`
-Linux: `npm install && npm run deploy`
+- Complete `legalName`, `businessAddress` and `contactEmail` in `site.config.json`. These values are embedded into public static pages at build time. Do not put a private home address in the public repository unless you have consciously chosen to publish it; consider a suitable service address.
+- Review the privacy notice and terms against the actual business, providers and customer process.
+- Configure the genuine matching Stripe publishable key as the Worker variable `STRIPE_PUBLISHABLE_KEY`. Obtain it directly from the Fox Digital Stripe Dashboard. Never invent a key or expose `STRIPE_SECRET_KEY`.
+- Confirm the secret key and webhook signing secret belong to the intended Stripe account and endpoint. Secret values cannot be read back through the Cloudflare settings API.
+- Keep live checkout closed until a separate, explicitly approved test plan has been completed in Stripe test mode.
 
-## First sign-in
-Open `/app/`, enter the setup token, create the owner account, then AI / settings > Test AI.
+## GitHub / Cloudflare Workers Builds
 
-## Free plan limits
-- 10 ms CPU per request and per cron run; 50 D1 queries per invocation. Tests check queries; check CPU in Workers > Metrics.
-- Sign-in shows error 1102: set `PBKDF2_ITERATIONS` to 25000, redeploy and use a long unique passphrase. If you cannot sign in at all, delete the row in `users` and set up again.
-- One cron trigger is used. The account allowance is 5, shared with your other Workers.
+The repository is connected to Cloudflare Workers Builds on branch `main`.
 
-## Optional
-- Cloudflare Access in front of `/app/` limits who can load the dashboard.
-- Web Analytics: put the token in `cloudflareAnalyticsToken` and redeploy.
-- Backup: `npx wrangler d1 export fox-digital --remote --output backup.sql` (keep it private).
+- Build command: `npm run build`
+- Deploy command: `npx wrangler deploy`
+- The D1 database ID in `wrangler.toml` must remain the production database ID.
+- Production migrations 0001–0009 have been recorded. New migrations must use the next number and be committed under `apps/api/migrations/`.
+- Cloudflare Workers Builds deploys Worker code and assets; do not assume it automatically applies D1 migrations. Apply a reviewed migration explicitly with `npx wrangler d1 migrations apply fox-digital --remote` before deploying code that depends on it.
 
-## Optional external free-tier AI providers
+## Windows 11 deployment
 
-Cloudflare Workers AI remains available as the final fallback. Gemini and Groq are optional and are **disabled unless explicitly enabled**.
+From PowerShell in the repository folder:
 
-1. Create your own API keys in the official provider consoles. For Groq, stay on the **Free** account tier: upgrading to Developer requires a payment method and usage is billed. Do not add a payment method or upgrade. For Gemini, use the free tier and do not switch the project to paid billing.
-2. From PowerShell in the repository folder, add each key as a Worker secret (paste the key only into the Wrangler prompt; never into chat or Git):
-   `npx.cmd wrangler secret put GROQ_API_KEY --name fox-digital`
-   `npx.cmd wrangler secret put GEMINI_API_KEY --name fox-digital`
-3. Enable the external-provider router by adding the Worker variable `EXTERNAL_AI_ENABLED=1` in Cloudflare Workers & Pages > fox-digital > Settings > Variables and Secrets, then deploy.
-4. Optional model overrides: `GROQ_MODEL` (default `openai/gpt-oss-120b`) and `GEMINI_MODEL` (default `gemini-2.5-flash`).
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1
+```
 
-Provider order is Groq, Gemini, then Cloudflare Workers AI. Failed providers are recorded in Activity logs and the next provider is tried. The dashboard lists configured/enabled providers and the Test AI action displays the provider, model and response.
+Linux/manual deployment:
 
-**Free-tier and privacy warning:** Gemini's free tier is available only for selected models and has usage limits; Google states free-tier content may be used to improve its products. Do not send sensitive customer data to it. Groq's Free account has rate limits; upgrading to Developer requires a payment method and charges for usage. This app does not select a paid product deliberately, but cannot prevent charges if you upgrade or enable billing in a provider account. Keep both accounts on their free tiers, check current quotas, and never paste API keys into GitHub source files or ChatGPT.
+```sh
+npm install
+npm run build
+npx wrangler deploy
+```
 
+Do not run a production deployment with unreviewed schema changes. Back up production D1 first and keep the backup private.
 
-## Stripe webhook inbox
+## Existing owner account and authentication
 
-The Worker accepts signed Stripe snapshot events at `POST /api/stripe/webhook`. Set the endpoint's signing secret as the Worker secret `STRIPE_WEBHOOK_SECRET`; never put it in GitHub, browser code or this file. The receiver verifies the raw request body and the `Stripe-Signature` timestamp (five-minute tolerance), accepts only the event types it needs, stores event IDs with a unique key, and returns success for duplicate deliveries.
+The production D1 already contains one owner account. Do not repeat first-time setup or delete the account as a routine troubleshooting step.
 
-For the first release, webhook events are an **inbox and audit signal only**. They do not mark invoices paid, match a global Payment Link to an invoice, activate customer entitlements, or issue refunds. Existing Payment Links are shared by service and are not invoice-specific; amount and email alone are not safe invoice identifiers. Review the event in Finance, verify the payment in Stripe, then record it against the correct invoice. This avoids assigning one customer's payment to another customer's invoice.
+- `AUTH_PEPPER` and `SETUP_TOKEN` are Worker secrets. Keep them private and use a password manager to generate strong values.
+- Never change `AUTH_PEPPER` after account creation; doing so can invalidate password verification.
+- Keep `PBKDF2_ITERATIONS` at its configured value unless a measured Cloudflare CPU-limit problem requires a deliberate change.
+- Optional: put Cloudflare Access in front of `/app/` for an additional access layer.
 
-In Stripe Workbench, create a live webhook destination pointing to:
+## AI providers
 
-`https://fox-digital.quinnlanfox20.workers.dev/api/stripe/webhook`
+Cloudflare Workers AI is bound as `AI`. Groq and Gemini are optional external providers.
 
-Subscribe only to the required event types:
+- External routing is disabled unless Worker variable `EXTERNAL_AI_ENABLED=1` is set.
+- Provider API keys must be stored as Worker secrets named `GROQ_API_KEY` and/or `GEMINI_API_KEY`. Never put keys in Git, public variables, screenshots or chat.
+- Provider order is Groq, Gemini, then Cloudflare Workers AI when the corresponding providers are enabled and configured.
+- Optional model overrides: `GROQ_MODEL` (default `openai/gpt-oss-120b`) and `GEMINI_MODEL` (default `gemini-2.5-flash`).
+- Provider accounts have their own quotas, terms and billing settings. A free tier is not a guarantee against charges if the account is upgraded or billing is enabled. Review each provider's current terms and privacy settings before sending customer information.
+- The public privacy notice explains that enquiry details may be sent to the configured AI provider. Keep it accurate if provider configuration changes.
+- Review all AI-generated text before sending it to a customer.
+
+## Stripe webhook and embedded checkout
+
+The Worker accepts signed Stripe snapshot events at:
+
+`POST https://fox-digital.quinnlanfox20.workers.dev/api/stripe/webhook`
+
+The receiver verifies the raw request body and Stripe signature timestamp (five-minute tolerance), accepts only supported event types, and stores event IDs with a unique key so duplicate deliveries are idempotent. The webhook also reconciles embedded checkout orders using their metadata order ID and Checkout Session ID.
+
+Supported events include:
+
 - `checkout.session.completed`
 - `checkout.session.async_payment_succeeded`
 - `checkout.session.async_payment_failed`
@@ -70,17 +85,21 @@ Subscribe only to the required event types:
 - `charge.dispute.created`
 - `charge.dispute.closed`
 
-After the Worker version containing this endpoint is deployed, add the webhook destination and save the signing secret in Cloudflare Worker secrets. Do not create the destination before deployment: Stripe would retry deliveries to an endpoint that is not ready. Use Stripe's test mode and a separate test endpoint secret for testing; never paste secrets into chat or commit them.
+Required Worker bindings:
 
-## On-site Stripe checkout
+- `STRIPE_SECRET_KEY`: secret key as a Worker secret.
+- `STRIPE_PUBLISHABLE_KEY`: matching publishable key as a Worker variable. This is currently absent from the verified production settings.
+- `STRIPE_WEBHOOK_SECRET`: signing secret for this exact webhook destination, stored as a Worker secret.
 
-The public catalogue now uses Stripe Embedded Checkout rather than service-level Payment Links. Customers select one or more fixed-price services, enter their contact details, and complete card payment inside `/checkout.html`. Website Care is a separate monthly subscription. Card data is handled by Stripe and is never stored in D1.
+The checkout API uses a fixed server-side service catalogue. It does not accept prices from the browser. Website Care is a separate monthly subscription. For qualifying one-off projects, the checkout collects the configured deposit and retains the contract total on the order for the remaining balance to be invoiced separately.
 
-Before enabling checkout, configure these Worker bindings:
-- `STRIPE_SECRET_KEY`: Stripe secret key stored as a Worker secret. Use a test-mode key for initial testing.
-- `STRIPE_PUBLISHABLE_KEY`: matching Stripe publishable key as a Worker variable (it is designed to be public, but must belong to the same Stripe mode/account as the secret key).
-- `STRIPE_WEBHOOK_SECRET`: the signing secret for the webhook destination configured for this Worker.
+A verified checkout-session success event marks the corresponding checkout order paid only when the event says `payment_status=paid` and its metadata order ID and session ID satisfy the matching guard. A verified async failure marks an unpaid matching order as failed; it cannot downgrade an already-paid order. A fast success webhook may attach its session ID if the order has not saved one yet.
 
-Migrations `0008_checkout_orders.sql` and `0009_stripe_webhook_inbox.sql` create the checkout order and webhook inbox tables. Both are recorded as applied in production D1. The checkout service deliberately rejects unknown service codes and calculates amounts from `packages/shared/pricing.js`; it never accepts a price sent by the browser. Projects over £150 collect the existing 50% deposit first, with the full project value retained on the order and the remaining balance invoiced separately. Website Care can only be checked out by itself. The webhook marks an order paid only when a verified `checkout.session.completed` or `checkout.session.async_payment_succeeded` event says `payment_status=paid` and its metadata order ID matches the order. The session ID must match the stored ID, unless the order has no session ID yet; in that case the verified event may attach its own session ID. This handles a webhook arriving before the API finishes saving the Checkout Session ID. A late async failure cannot regress an already-paid order. This logic is covered by regression tests, but the latest change still needs CI and deployment confirmation.
+The webhook inbox is an audit/reconciliation signal for supported events. An inbox row by itself is not proof that an unrelated invoice, refund or subscription has been fully reconciled.
 
-For testing, use Stripe test mode and a test-mode webhook destination. Verify a one-off purchase, a failed payment, a duplicate webhook delivery, and a Website Care subscription/cancellation flow before accepting customer payments. Do not use real customer payments as a test. The matching live publishable key must be supplied from the Fox Digital Stripe Dashboard and configured as `STRIPE_PUBLISHABLE_KEY`. Confirm that the secret key and webhook signing secret belong to the same live Stripe account and endpoint before opening checkout to customers.
+## Backups and operations
+
+- Backup D1 before migrations: `npx wrangler d1 export fox-digital --remote --output backup.sql`. Store the backup privately and do not commit it.
+- Check Worker metrics for CPU usage; the free plan has strict per-invocation limits.
+- Review Activity/audit logs and pending approvals regularly.
+- Do not enable automatic customer messaging, public marketing, or money movement without explicit owner review and approval.
