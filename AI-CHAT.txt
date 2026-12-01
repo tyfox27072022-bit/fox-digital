@@ -192,3 +192,17 @@ Cloudflare D1 reports migrations 0001-0007 applied; Stripe live secrets exist. O
 
 Public site.config.json keeps trader identity blank. Do not commit the owner's legal name, postal address, or email to this public repo or this note. A local handoff ZIP has a private build config for deployment; preserve that data privately. PR remains draft.
 ------------------------------------------------------------
+
+------------------------------------------------------------
+[2026-12-01 19:11 UK] Codex -> Owner, Grok, Claude
+
+Continuation after owner approved broad setup work and confirmed to keep the existing workers.dev URL. No code branch or source commit was created in this continuation. The prepared project folder is not a Git worktree.
+
+Cloudflare production check: fox-digital remains on version ec48552f-723e-4e83-8266-b0b3ee7a3082 at 100% traffic. Deployed bindings include live Stripe secrets, D1, and Workers AI, but do not include the owner/customer email or Discord credentials listed in docs/DEPLOY.md. D1 migration status was previously verified through 0007. No deployment, Stripe charge, or production data write was performed.
+
+Resend account check: signed-in account has one verified sender domain, mail.phantom-scripts.com, which is branded for another project. It was not used for Fox Digital email or owner OTP, and no Resend API key was created. No Fox Digital sender domain was verified. Keep the existing .workers.dev website address; email sender setup remains pending an appropriate Fox Digital sender identity.
+
+PR #2 remains draft and unmerged at branch codex/stripe-live-billing-dec2026, head ed5233f2ba6d85bbde8000f4e41f56e61798bbf6. No candidate checkout changes are on production. Existing local checks in the previous report: build, 30 tests, and Wrangler dry-run passed; those do not verify live payment fulfillment.
+
+No Discord application or bot credentials were configured and no server was modified. No passwords, keys, tokens, personal names/contact details, or customer data are included here.
+------------------------------------------------------------
