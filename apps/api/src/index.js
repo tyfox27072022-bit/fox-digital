@@ -9,6 +9,7 @@ import { handleDiscordInteraction } from './discord-interactions.js';
 import { invoiceHtml } from './invoice.js';
 import { ask, askDetailed, callsToday, dailyLimit, providerStatus } from './ai.js';
 import { handleStripeWebhook } from './stripe.js';
+import { createEmbeddedCheckout, getCheckoutOrder } from './checkout.js';
 
 const routes = [];
 const route = (method, path, handler, { open = false } = {}) =>
@@ -38,6 +39,9 @@ const leadStmt = (env, lead) =>
     lead.id, lead.business_name, lead.contact_name, lead.email, lead.service_type, lead.source, JSON.stringify(lead.intake), lead.tokenHash || null, lead.ipHash || null, now(), now());
 
 // ---------------- public ----------------
+route('POST', '/api/public/checkout/session', async ({ env, body, request }) => createEmbeddedCheckout(env, body, request), { open: true });
+route('GET', '/api/public/checkout/order', async ({ env, url }) => getCheckoutOrder(env, url.searchParams.get('session_id')), { open: true });
+
 route('GET', '/api/health', async ({ env }) => ({ ok: true, mode: env.AI ? 'free-ai' : 'templates', paidAi: false }), { open: true });
 
 route('POST', '/api/public/intake', async ({ env, body, request }) => {
@@ -146,6 +150,7 @@ route('GET', '/api/overview', async ({ env }) => ({
   stopped: await L.isStopped(env),
 }));
 const LISTS = {
+  orders: 'SELECT id,email,contact_name,business_name,items,total,currency,status,stripe_session_id,created_at,paid_at FROM checkout_orders ORDER BY created_at DESC',
   leads: 'SELECT id, business_name, contact_name, email, service_type, source, score, stage, created_at FROM leads ORDER BY created_at DESC',
   customers: 'SELECT * FROM customers ORDER BY created_at DESC',
   quotes: 'SELECT qt.*, l.business_name FROM quotes qt JOIN leads l ON l.id=qt.lead_id ORDER BY qt.created_at DESC',
