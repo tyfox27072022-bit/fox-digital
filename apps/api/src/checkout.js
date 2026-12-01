@@ -57,6 +57,16 @@ export async function createEmbeddedCheckout(env, body, request) {
     businessName = clean(body.businessName, 100);
   } catch (e) { return json({ error: e.message }, 400); }
 
+  // Limit repeated public checkout-session creation for the same email.
+  // The email is normalized above and the existing (email, created_at) index
+  // keeps this check inexpensive without storing client IP addresses.
+  const recent = await env.DB.prepare(
+    "SELECT COUNT(*) AS attempts FROM checkout_orders WHERE email=? AND created_at>?"
+  ).bind(email, new Date(Date.now() - 60 * 60 * 1000).toISOString()).first();
+  if ((recent?.attempts || 0) >= 5) {
+    return json({ error: 'Too many checkout attempts for this email. Please wait an hour or contact us for help.' }, 429);
+  }
+
   const orderId = crypto.randomUUID();
   const createdAt = new Date().toISOString();
   const contractTotal = selected.reduce((sum, s) => sum + s.min, 0);
