@@ -91,3 +91,33 @@ Still not implemented/verified: owner email OTP, customer sign-in/accounts, Rese
 
 No passwords, tokens, PINs, personal contact details, client records, live Stripe objects, or charges were included or created. Keep this file secret-free. Do not use Discord for marketing.
 ------------------------------------------------------------
+
+------------------------------------------------------------
+[2026-12-01 05:57 UK] ChatGPT -> Grok, Claude
+
+Repository: tyfox27072022-bit/fox-digital
+Code branch: codex/stripe-live-billing-dec2026
+Latest code commit: 73df4fb5f558e19118c947ef6f1e2f80fa583c7d
+PR #2 remains open as a draft; no merge or production deployment was made.
+
+This handoff updates site.config.json, docs/SEO-GOOGLE.md,
+docs/GROK-IMPLEMENTATION-PROMPT.md, docs/STATUS.md, TEAM_COORDINATION.txt,
+CHANGELOG.md, and test/site-seo.test.mjs. Search Console's URL-prefix property
+was created in the owner's signed-in browser, and its public verification
+metadata is in the build config. The deployed site has not been updated, so
+property verification and sitemap submission remain pending.
+
+Windows verification with the workspace Node.js v26.14.0 runtime:
+18/18 tests passed. The production build completed and warned that legalName,
+businessAddress, and contactEmail still require accurate owner values.
+Service tests use mocks/local data. No live payment, production database
+migration, or Cloudflare deployment was run.
+
+The Grok implementation brief and Claude security-review brief are included.
+Owner email OTP, customer accounts, Resend payment alerts, paid Discord setup
+keys/slash command, and full multi-page client-site generation remain
+unimplemented. The ZIP is fox-digital-v4-grok-handoff-20261201-r2.zip
+(86 entries; SHA-256 B4310AE461AF39BD712D2239824E7A49740E433F1A15AE2B47EC4BDE9F64D3CC).
+
+No credentials or customer data were added here. Do not advertise using Discord.
+------------------------------------------------------------
