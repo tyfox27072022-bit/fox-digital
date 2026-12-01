@@ -14,4 +14,4 @@ A UK sole trader using a business name generally has to disclose **their own nam
 - **No fake reviews**, testimonials, clients, results or earnings. Portfolio entries are labelled sample types.
 - Free placements only. No paid ads or boosts, no self-bots, no stored social passwords.
 - Follow each platform's and community's promotion rules.
-- Official OAuth posting and optional AI providers are not implemented.
+- Optional external AI provider routing is implemented for Groq and Google Gemini, alongside Cloudflare Workers AI. Only enable external providers after reviewing their current data-processing terms and updating the public privacy notice to match the live configuration.
