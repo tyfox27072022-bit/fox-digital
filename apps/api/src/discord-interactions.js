@@ -59,11 +59,11 @@ async function provisionOrder(env, interaction, key, interactionToken) {
   ).bind(interactionId, guildId, userId, order.key_id, new Date().toISOString(), interactionId).run();
   if (!reservation.meta.changes) return followup(env.DISCORD_APPLICATION_ID, interactionToken, 'This order key is already being used or has already been redeemed.');
 
-  await env.DB.prepare(
-    "INSERT OR REPLACE INTO discord_interactions (interaction_id,key_id,project_id,guild_id,user_id,status,detail,created_at,updated_at) VALUES (?,?,?,?,?,'running','Discord setup started',?,?)"
-  ).bind(interactionId, order.key_id, order.project_id, guildId, userId, new Date().toISOString(), new Date().toISOString()).run();
-
   try {
+    await env.DB.prepare(
+      "INSERT OR REPLACE INTO discord_interactions (interaction_id,key_id,project_id,guild_id,user_id,status,detail,created_at,updated_at) VALUES (?,?,?,?,?,'running','Discord setup started',?,?)"
+    ).bind(interactionId, order.key_id, order.project_id, guildId, userId, new Date().toISOString(), new Date().toISOString()).run();
+
     const planFile = await env.DB.prepare("SELECT content FROM deliverables WHERE project_id=? AND path='discord-plan.json'").bind(order.project_id).first();
     if (!planFile?.content) throw new Error('The delivered project has no Discord plan.');
     const plan = JSON.parse(planFile.content);
@@ -88,10 +88,10 @@ async function provisionOrder(env, interaction, key, interactionToken) {
   } catch (error) {
     const stamp = new Date().toISOString();
     await env.DB.batch([
-      env.DB.prepare('UPDATE discord_order_keys SET reserved_interaction_id=NULL, guild_id=NULL, used_by_user_id=NULL WHERE id=? AND consumed_at IS NULL AND reserved_interaction_id=?').bind(order.key_id, interactionId),
+      env.DB.prepare('UPDATE discord_order_keys SET reserved_interaction_id=NULL WHERE id=? AND consumed_at IS NULL AND reserved_interaction_id=?').bind(order.key_id, interactionId),
       env.DB.prepare("UPDATE discord_interactions SET status='failed', detail=?, updated_at=? WHERE interaction_id=?").bind(String(error?.message || 'Provisioning failed').slice(0, 300), stamp, interactionId),
     ]);
-    await followup(env.DISCORD_APPLICATION_ID, interactionToken, 'Discord setup could not finish. The key has been released so you can safely try again. Check that the bot has Manage Roles and Manage Channels, then retry.');
+    await followup(env.DISCORD_APPLICATION_ID, interactionToken, 'Discord setup could not finish. The reservation is released, but this key remains bound to this server for safety. Check that the bot has Manage Roles and Manage Channels, then retry /foxsetup in the same server.');
   }
 }
 
