@@ -224,8 +224,10 @@ const agents = async (o) => [h('div', { class: 'row' }, act('Run full business c
 const LABELS = { business_name: 'Trading name', legal_name: 'Your legal name (required on invoices and site)', business_address: 'Business address (required on invoices and site)', contact_email: 'Contact email', bank_account_name: 'Bank account name', bank_sort_code: 'Sort code', bank_account_number: 'Account number', stripe_link: 'Stripe Payment Link (https)', paypal_note: 'PayPal note', site_url: 'Public site URL (https)', hot_score: 'Hot lead score (0–100)', ai_enabled: 'AI writing (1 = on, 0 = off)' };
 async function settings(o) {
   const ai = o.ai;
-  return [h('div', { class: 'card' }, h('strong', {}, 'AI writing'), h('p', {}, !ai.connected ? 'Not connected: templates are used. AI works after deploying to Cloudflare.' : o.settings.ai_enabled === '1' ? `On. ${ai.usedToday} of ${ai.dailyLimit} calls used today (UTC).` : 'Switched off: templates are used.'), ai.connected && act('Test AI', () => api('/api/ai/test', {}), { done: 'AI answered' })),
-    h('p', { class: 'muted' }, 'No API keys are used. Setting changes need approval.'),
+  const providers = (ai.providers || []).map((p) => h('p', { class: 'muted' }, `${p.id}: ${p.enabled ? 'enabled' : p.configured ? 'key present, provider disabled' : 'not configured'} · ${p.model}`));
+  return [h('div', { class: 'card' }, h('strong', {}, 'AI writing'), h('p', {}, !ai.connected ? 'No AI provider is enabled: templates are used.' : o.settings.ai_enabled === '1' ? `On. ${ai.usedToday} of ${ai.dailyLimit} calls used today (UTC).` : 'Switched off: templates are used.'), providers,
+      ai.connected && act('Test AI', async () => { const r = await api('/api/ai/test', {}); toast(`AI replied: ${r.text || 'OK'} · ${r.provider} (${r.model})`); return false; }, { refresh: false })),
+    h('p', { class: 'muted' }, 'External providers require EXTERNAL_AI_ENABLED=1 and API keys stored as Cloudflare Worker secrets. Keep provider accounts on free tiers; this app does not enable paid billing.'),
     form(Object.entries(LABELS).map(([k, l]) => field(l, k, { value: o.settings[k], type: k === 'business_address' ? 'textarea' : 'text' })), 'Request change', async (v) => { await api('/api/settings', { changes: v }); toast('Added to Approvals'); await render(); })];
 }
 async function security(o) {
