@@ -15,6 +15,8 @@
 ## Not tested
 - Gemini fallback response in a live request.
 - Real Stripe webhook delivery or automatic payment reconciliation.
+- Live embedded checkout has not been tested and should not yet be advertised as ready for customer payments.
+- The Worker script currently has no static asset binding; public site and dashboard files still need to be deployed with the Worker build.
 - Real Cloudflare D1 remote migrations and cron execution after deployment.
 - CPU time against the free 10 ms limit.
 - PowerShell scripts and ZIP packaging on Windows 11.
@@ -26,7 +28,7 @@
 - Automation output is a starter stub to adapt.
 - Quotes and lead scores are simple rules: review each one.
 - "Orders" are accepted quotes. Invoices are printable HTML (print to PDF).
-- Payments are currently recorded manually in the dashboard after funds arrive. Static Stripe Payment Links are not tied to individual quotes or invoices, and no Stripe webhook automatically marks invoices paid.
+- The new embedded checkout creates individual checkout orders and its webhook marks an order paid after verified session completion. Existing invoice reconciliation remains a separate workflow.
 - Dashboard lists show the latest 100 rows.
 - Single owner account; no password reset email (see DEPLOY.md to reset).
 - Public trader details in `site.config.json` are blank. Do not launch the public trading site until the legal name, appropriate UK business address and contact email are completed and the privacy/terms text has been checked.
