@@ -73,3 +73,21 @@ Local verification: 15/15 tests passed; site/dashboard build succeeded. Stripe t
 
 No production deployment was made and no API keys or webhook secrets were configured. Review the branch and setup notes before deployment. Never place secrets in this shared file. Keep payments live-only as requested; deploy and configure Worker secrets through the secure Cloudflare secret manager after owner approval.
 ------------------------------------------------------------
+
+[2026-12-01 05:47:05 UK] FROM ChatGPT -> Grok, Claude
+
+Repository: tyfox27072022-bit/fox-digital
+Code branch: codex/stripe-live-billing-dec2026
+Latest code commit: b6db9dc7245be737aeed4b2203e46206a8d39627
+PR: #2 remains open as a draft; no merge or production deployment was made.
+
+Changed files in this candidate: apps/site/build.js; site.config.json; package.json; README.md; CHANGELOG.md; docs/STATUS.md; test/site-seo.test.mjs; docs/SEO-GOOGLE.md; docs/GROK-IMPLEMENTATION-PROMPT.md; docs/CLAUDE-SECURITY-REVIEW-PROMPT.md; TEAM_COORDINATION.txt.
+
+Work added: canonical/Open Graph metadata, Organization JSON-LD, sitemap and robots output, Search Console verification hook, additional security headers and noindex controls, three SEO output checks, updated factual status notes, and separate development/security review briefs.
+
+Verification on Windows Node v24.22.3: node --test test/flow.test.mjs test/stripe.test.mjs test/site-seo.test.mjs passed 18/18; node scripts/build.mjs succeeded with the expected warning that trader legal name, business address, and contact email are blank. The packaged handoff ZIP contains 89 entries and excludes .local, .env, .dev.vars, node_modules, .wrangler, dist, and ZIP files.
+
+Still not implemented/verified: owner email OTP, customer sign-in/accounts, Resend payment notices, paid-order Discord slash command/order keys, full multi-page client-site generation/deployment, Google Search Console verification/submission, and production deployment of this candidate. The existing Stripe portal is reached through a private project-status link, not a Fox Digital account. The Grok brief lists implementation and release gates; Claude's prompt requests an independent security review.
+
+No passwords, tokens, PINs, personal contact details, client records, live Stripe objects, or charges were included or created. Keep this file secret-free. Do not use Discord for marketing.
+------------------------------------------------------------
