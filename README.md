@@ -13,20 +13,12 @@ Windows (PowerShell):
     powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
     powershell -ExecutionPolicy Bypass -File scripts\dev.ps1
 
-<<<<<<< HEAD
 Linux (including Parrot):
-=======
-Linux:
->>>>>>> 6a1b627eb60ac703542396777be639213fa21831
 
     npm test
     npm run dev
 
-<<<<<<< HEAD
 Open http://localhost:8787/ (public site) and http://localhost:8787/app/ (dashboard). The setup token is printed in the terminal. Local data lives in `.local/`.
-=======
-Open http://localhost:8787/ (public site) and http://localhost:8787/app/ (dashboard).
->>>>>>> 6a1b627eb60ac703542396777be639213fa21831
 
 ## Layout
 
@@ -47,13 +39,3 @@ Open http://localhost:8787/ (public site) and http://localhost:8787/app/ (dashbo
 - [Android / PWA](docs/ANDROID.md)
 - [Legal and policies](docs/LEGAL.md)
 - [What is and is not verified](docs/STATUS.md)
-<<<<<<< HEAD
-=======
-
-## Live URLs (after deploy)
-- Site: `https://fox-digital-site.pages.dev`
-- Dashboard: `https://fox-digital-dashboard.pages.dev`
-- API: `https://fox-digital-api.<your-subdomain>.workers.dev`
-
-Custom domains: attach any domain you own in Cloudflare DNS (free). Truly free custom TLDs are rare; use Pages/Workers free hostnames first.
->>>>>>> 6a1b627eb60ac703542396777be639213fa21831

@@ -249,13 +249,14 @@ export const STEPS = {
   ads: ['ads', (env) => contentStep(env, 'ads', ['facebook', 'reddit', 'classifieds', 'discord', 'x', 'linkedin'], 'ad')],
   finance: ['finance', finance],
 };
-// Cron groups: each group runs in its own invocation (see wrangler.toml).
+// One cron trigger (see wrangler.toml). The minute chooses the group, so each runs in its own invocation.
+export const CRON = '0,7,14,21,28 */6 * * *';
 export const CRON_GROUPS = {
-  '0 */6 * * *': ['research', 'hot_leads'],
-  '7 */6 * * *': ['build'],
-  '14 */6 * * *': ['qa', 'invoices'],
-  '21 */6 * * *': ['support', 'marketing'],
-  '28 */6 * * *': ['ads', 'finance'],
+  0: ['research', 'hot_leads'],
+  7: ['build'],
+  14: ['qa', 'invoices'],
+  21: ['support', 'marketing'],
+  28: ['ads', 'finance'],
 };
 
 export async function runStep(env, name, actor = 'cron') {

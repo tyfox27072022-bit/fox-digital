@@ -38,7 +38,7 @@ createServer(async (req, res) => {
     }
     if (url.pathname === '/app') { res.writeHead(302, { Location: '/app/' }).end(); return; }
     const isApp = url.pathname.startsWith('/app/');
-    const base = join(root, isApp ? 'apps/dashboard/dist' : 'apps/site/dist');
+    const base = join(root, isApp ? 'dist/public/app' : 'dist/public');
     let file = normalize(join(base, decodeURIComponent(url.pathname.slice(isApp ? 5 : 1)) || 'index.html'));
     if (!file.startsWith(base + sep)) throw new Error('outside root');
     const data = await readFile(file);

@@ -26,21 +26,13 @@ const findDb = () => JSON.parse(wrangler(['d1', 'list', '--json'], { capture: tr
 let db = findDb();
 if (!db) { wrangler(['d1', 'create', 'fox-digital'], { input: 'n\n' }); db = findDb(); }
 if (!db) { console.error('Could not find the D1 database.'); process.exit(1); }
-const projects = ['fox-digital-site', 'fox-digital-dashboard'];
-for (const p of projects) wrangler(['pages', 'project', 'create', p, '--production-branch', 'main'], { allowFail: true, capture: true });
-console.log('\nCheck the real addresses under Workers & Pages in the Cloudflare dashboard (names can get a suffix).');
-cfg.siteUrl = (await ask('Public site URL', cfg.siteUrl || `https://${projects[0]}.pages.dev`)).replace(/\/$/, '');
-cfg.dashboardUrl = (await ask('Dashboard URL', cfg.dashboardUrl || `https://${projects[1]}.pages.dev`)).replace(/\/$/, '');
+writeFileSync('wrangler.toml', readFileSync('wrangler.toml', 'utf8').replace(/database_id = ".*"/, `database_id = "${db.uuid}"`));
+rl.close();
 
-let toml = readFileSync('wrangler.toml', 'utf8');
-toml = toml.replace(/database_id = ".*"/, `database_id = "${db.uuid}"`).replace(/ALLOWED_ORIGINS = ".*"/, `ALLOWED_ORIGINS = "${cfg.siteUrl},${cfg.dashboardUrl}"`);
-writeFileSync('wrangler.toml', toml);
-
+process.env.API_URL = ''; // site, dashboard and API share one address
+await import('./build.mjs');
 wrangler(['d1', 'migrations', 'apply', 'fox-digital', '--remote']);
-const out = wrangler(['deploy'], { capture: true });
-console.log(out);
-cfg.apiUrl = out.match(/https:\/\/[a-z0-9.-]+\.workers\.dev/i)?.[0] || (await ask('Worker URL', cfg.apiUrl || 'https://fox-digital-api.YOUR-SUBDOMAIN.workers.dev'));
-writeFileSync('site.config.json', JSON.stringify(cfg, null, 2) + '\n');
+wrangler(['deploy']);
 
 const existing = wrangler(['secret', 'list'], { capture: true });
 if (!existing.includes('AUTH_PEPPER')) wrangler(['secret', 'put', 'AUTH_PEPPER'], { input: randomBytes(32).toString('hex') });
@@ -49,9 +41,4 @@ if (!existing.includes('SETUP_TOKEN')) {
   wrangler(['secret', 'put', 'SETUP_TOKEN'], { input: token });
   console.log(`\nSETUP TOKEN (copy now, used once to create your owner account):\n${token}\n`);
 }
-rl.close();
-process.env.API_URL = cfg.apiUrl;
-await import('./build.mjs');
-wrangler(['pages', 'deploy', 'apps/site/dist', '--project-name', projects[0], '--branch', 'main']);
-wrangler(['pages', 'deploy', 'apps/dashboard/dist', '--project-name', projects[1], '--branch', 'main']);
-console.log(`\nDone.\nSite:      ${cfg.siteUrl}\nDashboard: ${cfg.dashboardUrl}\nAPI:       ${cfg.apiUrl}`);
+console.log('\nDone. Open the workers.dev address shown above. The dashboard is at /app/.');

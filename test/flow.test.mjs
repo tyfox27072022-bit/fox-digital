@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../apps/api/src/index.js';
-import { STEPS, CRON_GROUPS, runStep, adCopy, autoQuote, CHANNELS } from '../apps/api/src/agents.js';
+import { STEPS, CRON, CRON_GROUPS, runStep, adCopy, autoQuote, CHANNELS } from '../apps/api/src/agents.js';
 import { qaCheck, buildWebsite } from '../apps/api/src/builders.js';
 import { SERVICES, depositFor } from '../packages/shared/pricing.js';
 import { createD1 } from '../scripts/d1-shim.mjs';
@@ -135,9 +135,9 @@ test('busy cron runs and cycles stay within the 50-query free limit', async () =
   const api = await owner(env);
   for (let i = 0; i < 14; i++) await api('POST', '/api/leads', { businessName: `Lead ${i}`, email: `l${i}@example.com`, serviceType: ['website', 'discord', 'automation'][i % 3], goals: 'x'.repeat(200), pages: 'a,b,c' });
   await env.DB.prepare("UPDATE settings SET value='0' WHERE key='hot_score'").run();
-  for (let round = 0; round < 5; round++) for (const [cron, steps] of Object.entries(CRON_GROUPS)) {
+  for (let round = 0; round < 5; round++) for (const [minute, steps] of Object.entries(CRON_GROUPS)) {
     env.DB.stats.queries = 0;
-    let job; await worker.scheduled({ cron }, env, { waitUntil: (p) => (job = p) }); await job;
+    let job; await worker.scheduled({ scheduledTime: Date.UTC(2026, 0, 1, 6, Number(minute)) }, env, { waitUntil: (p) => (job = p) }); await job;
     assert.ok(env.DB.stats.queries <= 50, `${steps}: ${env.DB.stats.queries} queries`);
   }
   assert.ok((await api.rows('marketing')).length > 0);
@@ -188,7 +188,8 @@ test('pricing, quotes, ads, QA and cron config agree', () => {
   }
   assert.equal(qaCheck('website', []).passed, false);
   const toml = readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8');
-  for (const cron of Object.keys(CRON_GROUPS)) assert.ok(toml.includes(`"${cron}"`));
+  assert.ok(toml.includes(`crons = ["${CRON}"]`));
+  assert.equal(CRON.split(' ')[0], Object.keys(CRON_GROUPS).join(','));
   assert.deepEqual(Object.values(CRON_GROUPS).flat().sort(), Object.keys(STEPS).sort());
 });
 
@@ -237,9 +238,9 @@ test('busy runs with AI on stay within the query limit', async () => {
   env.AI_DAILY_LIMIT = '999';
   const api = await owner(env);
   for (let i = 0; i < 10; i++) await call(env, 'POST', '/api/public/intake', enquiry(), null, { 'cf-connecting-ip': `10.0.0.${i}` });
-  for (let round = 0; round < 3; round++) for (const [cron, steps] of Object.entries(CRON_GROUPS)) {
+  for (let round = 0; round < 3; round++) for (const [minute, steps] of Object.entries(CRON_GROUPS)) {
     env.DB.stats.queries = 0;
-    let job; await worker.scheduled({ cron }, env, { waitUntil: (p) => (job = p) }); await job;
+    let job; await worker.scheduled({ scheduledTime: Date.UTC(2026, 0, 1, 6, Number(minute)) }, env, { waitUntil: (p) => (job = p) }); await job;
     assert.ok(env.DB.stats.queries <= 50, `${steps}: ${env.DB.stats.queries} queries`);
   }
   assert.ok((await api.rows('tasks')).every((t) => t.status === 'done'));

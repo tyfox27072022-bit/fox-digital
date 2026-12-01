@@ -1,11 +1,11 @@
-name = "fox-digital-api"
+name = "fox-digital"
 main = "apps/api/src/index.js"
 compatibility_date = "2026-06-01"
 workers_dev = true
 
 [vars]
-# Comma separated, exact origins of your two Pages sites. scripts/deploy.mjs fills this in.
-ALLOWED_ORIGINS = "https://fox-digital-site.pages.dev,https://fox-digital-dashboard.pages.dev"
+# Only needed if another website calls this API. The built-in site and dashboard do not.
+ALLOWED_ORIGINS = ""
 # Lower only if sign-in fails with Cloudflare error 1102 (see docs/DEPLOY.md).
 PBKDF2_ITERATIONS = "100000"
 # Stops one day's free AI allowance being used up.
@@ -18,13 +18,18 @@ binding = "AI"
 [[d1_databases]]
 binding = "DB"
 database_name = "fox-digital"
-database_id = "REPLACE_WITH_DATABASE_ID"
+database_id = "b2188c94-3497-49e8-bd93-d741f457f26a"
 migrations_dir = "apps/api/migrations"
 
-# Every 6 hours, split into five invocations to stay inside free-plan limits.
-# Must match CRON_GROUPS in apps/api/src/agents.js. Uses all 5 free cron triggers.
+# Public site at /, owner dashboard at /app/, API at /api/ (all one Worker).
+[assets]
+directory = "./dist/public"
+run_worker_first = ["/api/*"]
+
+# One cron trigger, fired five times every 6 hours; each firing runs one small group of steps.
+# Must match CRON and CRON_GROUPS in apps/api/src/agents.js.
 [triggers]
-crons = ["0 */6 * * *", "7 */6 * * *", "14 */6 * * *", "21 */6 * * *", "28 */6 * * *"]
+crons = ["0,7,14,21,28 */6 * * *"]
 
 [observability]
 enabled = true

@@ -21,3 +21,10 @@ writeFileSync(`${out}/_headers`, `/*
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' ${api}; frame-src 'self' about:; base-uri 'none'; frame-ancestors 'none'
 `);
 console.log('Dashboard built to apps/dashboard/dist');
+
+// What the Worker serves: public site at /, dashboard at /app/. The site's _headers file covers both.
+const web = path('dist/public');
+rmSync(web, { recursive: true, force: true });
+cpSync(path('apps/site/dist'), web, { recursive: true });
+cpSync(out, `${web}/app`, { recursive: true, filter: (f) => !f.endsWith('_headers') });
+console.log('Combined web files in dist/public');

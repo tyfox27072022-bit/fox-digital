@@ -428,6 +428,6 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil((async () => { for (const step of CRON_GROUPS[event.cron] || []) await runStep(env, step); })());
+    ctx.waitUntil((async () => { for (const step of CRON_GROUPS[new Date(event.scheduledTime).getUTCMinutes()] || []) await runStep(env, step); })());
   },
 };
