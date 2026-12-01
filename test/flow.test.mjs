@@ -338,7 +338,7 @@ test('delayed embedded checkout events update only their matching unpaid order',
     eventNumber += 1;
     const timestamp = Math.floor(Date.now() / 1000);
     const event = { id: 'evt_delayed_' + eventNumber, object: 'event', type, livemode: false,
-      data: { object: { id: sessionId, object: 'checkout.session', payment_status: paymentStatus,
+      data: { object: { id: sessionId, object: 'checkout.session', client_reference_id: orderId, amount_total: 5000, currency: 'gbp', payment_status: paymentStatus,
         customer: 'cus_delayed_test', metadata: { order_id: orderId } } } };
     const raw = JSON.stringify(event);
     const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
