@@ -323,3 +323,43 @@ test('embedded checkout charges the agreed 50 percent deposit for projects over 
   assert.equal(deposit.get('line_items[0][price_data][unit_amount]'),'12500');
   assert.equal(deposit.get('metadata[payment_kind]'),'deposit');
 });
+
+
+test('delayed embedded checkout events update only their matching unpaid order', async () => {
+  const env = makeEnv();
+  env.STRIPE_WEBHOOK_SECRET = 'whsec_delayed_test';
+  const orderId = 'order_delayed_test';
+  const sessionId = 'cs_delayed_test_001';
+  await env.DB.prepare('INSERT INTO checkout_orders (id,email,contact_name,business_name,items,total,contract_total,currency,status,stripe_session_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(orderId,'buyer@example.com','Buyer','Example Ltd','[]',5000,5000,'gbp','pending_payment',sessionId,new Date().toISOString()).run();
+
+  let eventNumber = 0;
+  const send = async (type, paymentStatus) => {
+    eventNumber += 1;
+    const timestamp = Math.floor(Date.now() / 1000);
+    const event = { id: 'evt_delayed_' + eventNumber, object: 'event', type, livemode: false,
+      data: { object: { id: sessionId, object: 'checkout.session', payment_status: paymentStatus,
+        customer: 'cus_delayed_test', metadata: { order_id: orderId } } } };
+    const raw = JSON.stringify(event);
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const sig = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${timestamp}.${raw}`)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    return worker.fetch(new Request('https://api.example/api/stripe/webhook', {
+      method: 'POST', headers: { 'stripe-signature': `t=${timestamp},v1=${sig}`, 'content-type': 'application/json' }, body: raw,
+    }), env);
+  };
+
+  const failed = await send('checkout.session.async_payment_failed', 'unpaid');
+  assert.equal(failed.status, 200);
+  assert.equal((await env.DB.prepare('SELECT status FROM checkout_orders WHERE id=?').bind(orderId).first()).status, 'payment_failed');
+
+  const succeeded = await send('checkout.session.async_payment_succeeded', 'paid');
+  assert.equal(succeeded.status, 200);
+  const paid = await env.DB.prepare('SELECT status,paid_at,stripe_customer_id FROM checkout_orders WHERE id=?').bind(orderId).first();
+  assert.equal(paid.status, 'paid');
+  assert.ok(paid.paid_at);
+  assert.equal(paid.stripe_customer_id, 'cus_delayed_test');
+
+  const lateFailure = await send('checkout.session.async_payment_failed', 'unpaid');
+  assert.equal(lateFailure.status, 200);
+  assert.equal((await env.DB.prepare('SELECT status FROM checkout_orders WHERE id=?').bind(orderId).first()).status, 'paid');
+});
