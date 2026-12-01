@@ -79,7 +79,10 @@ async function provisionOrder(env, interaction, key, interactionToken) {
       ]);
       await followup(env.DISCORD_APPLICATION_ID, interactionToken, `Setup complete. Created ${result.created.length} roles/channels. Review permissions and assign the Staff role before inviting members.`);
     } else {
-      await env.DB.prepare("UPDATE discord_interactions SET status='partial', detail=?, updated_at=? WHERE interaction_id=?").bind(`Created ${result.created.length}; ${result.remaining} remaining. Run /foxsetup again with the same key.`, stamp, interactionId).run();
+      await env.DB.batch([
+        env.DB.prepare('UPDATE discord_order_keys SET reserved_interaction_id=NULL WHERE id=? AND reserved_interaction_id=? AND consumed_at IS NULL').bind(order.key_id, interactionId),
+        env.DB.prepare("UPDATE discord_interactions SET status='partial', detail=?, updated_at=? WHERE interaction_id=?").bind(`Created ${result.created.length}; ${result.remaining} remaining. Run /foxsetup again with the same key.`, stamp, interactionId),
+      ]);
       await followup(env.DISCORD_APPLICATION_ID, interactionToken, `Partially complete: created ${result.created.length} items; ${result.remaining} remain. Run /foxsetup again with the same key to continue.`);
     }
   } catch (error) {
