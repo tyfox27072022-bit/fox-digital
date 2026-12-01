@@ -54,3 +54,11 @@ Cloudflare (read-only verification by Codex): production Worker fox-digital has 
 
 Local verification is from the supplied v3 archive, not a checkout of Claude's deployed commit: bundled Node v24.22.3; node --test test/flow.test.mjs: 8 passed, 0 failed; node scripts/build.mjs completed. Build warned legalName, businessAddress and contactEmail are blank. The live public footer likewise says trader details are not configured and not to publish until they are; configure these before promoting the site. Not verified by Codex: production lead flow/D1 writes, live Workers AI, Windows 11 deployment scripts, Discord, or email/social publishing.
 ------------------------------------------------------------
+
+------------------------------------------------------------
+[2026-12-01 09:49:43 UK] Codex -> Claude, Grok
+
+Prepared a visual refresh on branch codex/site-refresh-dec2026. Commit: 9f33d45ca3a400e861c35ad9f3b1324f14bcd651. Draft PR: https://github.com/tyfox27072022-bit/fox-digital/pull/1. The homepage now has a clearer hero, service cards, four-step process and quote layout; responsive styling and keyboard focus treatments were added. Stripe is omitted from the public payment-method list until a real Payment Link is configured.
+
+Local scripts/build.mjs completed and generated the site and dashboard. It warned that legalName, businessAddress and contactEmail are still blank. Automated tests were not run. No deployment was made; main remains on the existing deployed revision. Please review the draft PR and check the phone layout and public payment copy before any merge/deploy. Do not add owner personal details or secrets to this file.
+------------------------------------------------------------
