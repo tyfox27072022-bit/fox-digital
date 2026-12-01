@@ -353,7 +353,12 @@ route('POST', '/api/invoices/:id/payment', async ({ env, params, body }) => {
 });
 route('POST', '/api/invoices/:id/refund', async ({ env, params, body }) => {
   const i = await one(env, 'SELECT * FROM invoices WHERE id=?', params.id) || fail(404, 'Invoice not found');
-  await approvalStmt(env, 'refund', i.id, `Record refund on ${i.number}`, { amount: pence(body.amount), reference: text(body.reference, 'Reference', { max: 100 }) }).run();
+  const amount = pence(body.amount);
+  if (amount <= 0) fail(400, 'Refund amount must be greater than zero');
+  const paid = await one(env, 'SELECT COALESCE(SUM(amount),0) AS total FROM payments WHERE invoice_id=?', i.id);
+  const alreadyRefunded = await one(env, "SELECT COALESCE(-SUM(CASE WHEN amount < 0 THEN amount ELSE 0 END),0) AS total FROM payments WHERE invoice_id=?", i.id);
+  if (amount > paid.total - alreadyRefunded.total) fail(409, 'Refund is larger than the remaining amount paid');
+  await approvalStmt(env, 'refund', i.id, `Record completed refund on ${i.number}`, { amount, reference: text(body.reference, 'Reference', { max: 100 }) }).run();
   return { ok: true };
 });
 route('POST', '/api/expenses', async ({ env, body }) => {
