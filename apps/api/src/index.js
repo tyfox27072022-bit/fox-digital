@@ -8,6 +8,7 @@ import { provision } from './discord.js';
 import { handleDiscordInteraction } from './discord-interactions.js';
 import { invoiceHtml } from './invoice.js';
 import { ask, askDetailed, callsToday, dailyLimit, providerStatus } from './ai.js';
+import { handleStripeWebhook } from './stripe.js';
 
 const routes = [];
 const route = (method, path, handler, { open = false } = {}) =>
@@ -158,6 +159,7 @@ const LISTS = {
   tasks: 'SELECT * FROM agent_tasks ORDER BY created_at DESC',
   logs: 'SELECT * FROM audit_logs ORDER BY created_at DESC',
   deployments: 'SELECT * FROM website_deployments ORDER BY created_at DESC',
+  stripe_events: 'SELECT event_id, event_type, object_id, object_type, amount, currency, payment_status, customer_id, customer_email, payment_link_id, metadata, payload_summary, status, received_at, processed_at FROM stripe_webhook_events ORDER BY received_at DESC',
 };
 route('GET', '/api/list/:name', async ({ env, params, url }) => {
   if (!Object.hasOwn(LISTS, params.name)) fail(404, 'Unknown list');
@@ -429,6 +431,7 @@ function corsHeaders(request, env) {
 export default {
   async fetch(request, env, ctx) {
     const requestUrl = new URL(request.url);
+    if (requestUrl.pathname === '/api/stripe/webhook') return handleStripeWebhook(request, env);
     if (requestUrl.pathname === '/api/discord/interactions') {
       if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
       return handleDiscordInteraction(request, env, ctx);
