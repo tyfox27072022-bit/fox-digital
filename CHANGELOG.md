@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-12-01 â€” site refresh and Stripe live payments
+## 2026-12-01 Ã¢â‚¬â€ site refresh and Stripe live payments
 
 - Refreshed the public homepage and mobile layout; added clearer services, process, and quote sections.
 - Added a geometric fox logo and two-sided business-card SVGs using the website's navy and orange palette.
@@ -15,14 +15,14 @@
 - `node scripts/build.mjs`: succeeded; it still warns that `legalName`, `businessAddress`, and `contactEmail` need owner values.
 - No live Stripe object or charge was created. Production deployment and Stripe credential/webhook setup are not yet complete.
 
-## 2026-12-01 â€” Google discovery and AI handoff
+## 2026-12-01 Ã¢â‚¬â€ Google discovery and AI handoff
 
 - Added canonical and social sharing metadata, Organization JSON-LD, `robots.txt`, and a public-page sitemap; private status and owner pages are marked noindex.
 - Added an optional Search Console verification-token setting and documented the steps to submit the sitemap after deployment.
 - Added three SEO/security-output regression checks and separate implementation/review briefs for Grok and Claude covering the requested OTP, customer account, payment alert, Discord order key, and dashboard work.
-- These account, email, Discord interaction, and owner-notification features remain requested implementation work; they are not claimed as working in this candidate.
+- At the time of this entry, these items remained requested implementation work. See the later owner security/customer accounts entry for the candidate implementation and `docs/STATUS.md` for what is and is not verified in production.
 
-## 2026-12-01 — Search Console handoff
+## 2026-12-01 â€” Search Console handoff
 
 - Created the Search Console URL-prefix property and added its public verification meta value to the local build configuration. Verification and sitemap submission remain pending deployment.
 
@@ -41,3 +41,4 @@
 - `node --test test/flow.test.mjs test/stripe.test.mjs test/site-seo.test.mjs test/auth.test.mjs`: 27 passed.
 - `node scripts/build.mjs`: succeeded; it still warns that `legalName`, `businessAddress`, and `contactEmail` must be supplied before publishing.
 - `node --check scripts/deploy.mjs`: succeeded. Cloudflare migrations, secret setup, and live deployment remain unverified.
+
