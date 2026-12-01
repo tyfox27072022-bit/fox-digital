@@ -75,7 +75,7 @@ export async function askDetailed(env, task, brief, properties) {
     } catch (e) {
       const reason = String(e?.message || 'provider failed').slice(0, 220);
       failures.push(`${provider.id}: ${reason}`);
-      await audit(env, 'ai', 'ai.provider_failed', `${provider.id}: ${reason}`);
+      await audit(env, 'ai_provider', 'ai.provider_failed', `${provider.id}: ${reason}`);
     }
   }
   return { output: null, provider: null, reason: failures.join(' | ') || 'All AI providers failed.' };
