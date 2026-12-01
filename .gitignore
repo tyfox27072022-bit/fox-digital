@@ -1,7 +1,15 @@
 node_modules/
+<<<<<<< HEAD
 dist/
 .wrangler/
 .local/
 .dev.vars
 *.zip
 apps/android/android/
+=======
+.local/
+.env
+*.log
+.DS_Store
+dist-local/
+>>>>>>> 6a1b627eb60ac703542396777be639213fa21831
