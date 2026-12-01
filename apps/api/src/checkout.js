@@ -13,7 +13,6 @@ export function buildCheckoutParams({ orderId, email, items, origin, paymentKind
   const p = new URLSearchParams();
   p.set('mode', recurring ? 'subscription' : 'payment');
   p.set('ui_mode', 'embedded_page');
-  p.set('redirect_on_completion', 'if_required');
   p.set('return_url', origin + '/checkout.html?session_id={CHECKOUT_SESSION_ID}');
   p.set('customer_email', email);
   p.set('client_reference_id', orderId);
