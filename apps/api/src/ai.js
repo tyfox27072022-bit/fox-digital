@@ -19,7 +19,7 @@ const providers = (env) => [
 ];
 
 async function requestProvider(env, provider, messages, properties) {
-  const schema = { type: 'object', properties, required: Object.keys(properties) };
+  const geminiSchema = (value) => { if (Array.isArray(value)) return value.map(geminiSchema); if (!value || typeof value !== 'object') return value; const out = {}; for (const [key, item] of Object.entries(value)) out[key] = key === 'type' && typeof item === 'string' ? item.toUpperCase() : geminiSchema(item); return out; };\n  const schema = geminiSchema({ type: 'object', properties, required: Object.keys(properties) });
   const prompt = messages.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join('\n\n');
   let response, data;
   if (provider.id === 'groq') {
