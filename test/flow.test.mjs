@@ -317,3 +317,9 @@ test('embedded Stripe checkout uses server catalogue prices and monthly mode', (
   assert.equal(monthly.get('line_items[0][price_data][recurring][interval]'), 'month');
   assert.equal(monthly.get('subscription_data[metadata][order_id]'), 'order_test_2');
 });
+
+test('embedded checkout charges the agreed 50 percent deposit for projects over threshold', () => {
+  const deposit = buildCheckoutParams({orderId:'order_deposit',email:'buyer@example.com',origin:'https://fox.example',paymentKind:'deposit',items:[{code:'business_site',name:'Business Website',min:25000,blurb:'Site'}]});
+  assert.equal(deposit.get('line_items[0][price_data][unit_amount]'),'12500');
+  assert.equal(deposit.get('metadata[payment_kind]'),'deposit');
+});
