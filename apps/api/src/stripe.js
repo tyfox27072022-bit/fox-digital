@@ -87,15 +87,18 @@ export async function handleStripeWebhook(request, env) {
     'INSERT OR IGNORE INTO stripe_webhook_events (event_id,event_type,object_id,object_type,amount,currency,payment_status,customer_id,customer_email,payment_link_id,metadata,payload_summary,status,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
   ).bind(event.id,event.type,s.objectId,s.objectType,s.amount,s.currency,s.paymentStatus,s.customerId,s.customerEmail,s.paymentLinkId,s.metadata,s.payloadSummary,'pending_review',now()).run();
   const checkoutSession = event.data.object;
+  // A fast payment can trigger its webhook before createEmbeddedCheckout has saved
+  // the returned session ID. A verified event may safely attach that ID only while
+  // the order has no session yet (or already has this exact session).
   if (orderId && typeof checkoutSession.id === 'string' && event.type === 'checkout.session.async_payment_failed') {
-    await env.DB.prepare("UPDATE checkout_orders SET status='payment_failed' WHERE id=? AND stripe_session_id=? AND status!='paid'")
-      .bind(orderId, checkoutSession.id).run();
+    await env.DB.prepare("UPDATE checkout_orders SET stripe_session_id=?, status='payment_failed' WHERE id=? AND (stripe_session_id IS NULL OR stripe_session_id=?) AND status!='paid'")
+      .bind(checkoutSession.id, orderId, checkoutSession.id).run();
   }
   if (orderId && typeof checkoutSession.id === 'string'
     && ['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type)
     && checkoutSession.payment_status === 'paid') {
-    await env.DB.prepare("UPDATE checkout_orders SET status='paid', paid_at=?, stripe_customer_id=? WHERE id=? AND stripe_session_id=?")
-      .bind(now(), typeof checkoutSession.customer === 'string' ? checkoutSession.customer : null, orderId, checkoutSession.id).run();
+    await env.DB.prepare("UPDATE checkout_orders SET stripe_session_id=?, status='paid', paid_at=?, stripe_customer_id=? WHERE id=? AND (stripe_session_id IS NULL OR stripe_session_id=?)")
+      .bind(checkoutSession.id, now(), typeof checkoutSession.customer === 'string' ? checkoutSession.customer : null, orderId, checkoutSession.id).run();
   }
   if (result.meta.changes) {
     await env.DB.batch([
