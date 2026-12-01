@@ -7,6 +7,7 @@ import { projectType, discordPlan } from './builders.js';
 import { provision } from './discord.js';
 import { invoiceHtml } from './invoice.js';
 import { ask, callsToday, dailyLimit } from './ai.js';
+import { createCustomerPortal, createInvoiceCheckout, createSiteCareCheckout, findClientByToken, handleStripeWebhook, stripeStatus } from './stripe.js';
 
 const routes = [];
 const route = (method, path, handler, { open = false } = {}) =>
@@ -65,17 +66,27 @@ route('POST', '/api/public/intake', async ({ env, body, request }) => {
 
 route('POST', '/api/public/status', async ({ env, body }) => {
   const hash = await L.sha256(text(body.token, 'Token', { max: 100, required: true }));
-  const lead = await one(env, 'SELECT id, business_name, stage, created_at FROM leads WHERE status_token_hash=?', hash);
+  const lead = await one(env, 'SELECT id, business_name, stage, created_at, customer_id FROM leads WHERE status_token_hash=?', hash);
   if (!lead) fail(404, 'No enquiry found for that link');
   const quote = await one(env, "SELECT items, total, deposit, status FROM quotes WHERE lead_id=? AND status IN ('sent','accepted') ORDER BY updated_at DESC LIMIT 1", lead.id);
   const project = await one(env, 'SELECT p.id, p.type, p.status, (SELECT url FROM website_deployments WHERE project_id=p.id ORDER BY created_at DESC LIMIT 1) AS url FROM projects p WHERE lead_id=?', lead.id);
-  const invoices = project ? await all(env, "SELECT id, number, amount, status FROM invoices WHERE project_id=? AND status IN ('issued','paid','refunded')", project.id) : [];
+  const invoices = project ? await all(env, `SELECT i.id, i.number, i.amount, i.status,
+    CASE WHEN i.status='issued' AND i.stripe_checkout_amount=(i.amount-(SELECT COALESCE(SUM(amount),0) FROM payments WHERE invoice_id=i.id))
+      AND i.stripe_checkout_expires_at>? THEN i.stripe_checkout_url ELSE NULL END AS stripe_checkout_url
+    FROM invoices i WHERE i.project_id=? AND i.status IN ('issued','paid','refunded')`, Math.floor(Date.now() / 1000), project.id) : [];
+  const care = quote?.status === 'accepted' ? JSON.parse(quote.items).find((item) => item.code === 'care') : null;
+  const activeCare = lead.customer_id ? await one(env, "SELECT 1 AS active FROM stripe_subscriptions WHERE customer_id=? AND status IN ('active','trialing','past_due') LIMIT 1", lead.customer_id) : null;
+  const stripeCustomer = lead.customer_id ? await one(env, 'SELECT stripe_customer_id FROM stripe_customers WHERE customer_id=?', lead.customer_id) : null;
   const progress = !project ? null : project.status === 'delivered' ? 'Delivered' : quote?.status === 'accepted' ? 'In progress' : 'Being prepared';
   return {
     business: lead.business_name, received: lead.created_at, stage: lead.stage,
     quote: quote && { ...quote, items: JSON.parse(quote.items) },
     project: project && { type: project.type, progress, url: project.status === 'delivered' ? project.url : null },
     invoices,
+    siteCareAvailable: !!(project && care?.amount > 0 && lead.customer_id && !activeCare),
+    siteCareAmount: care?.amount || null,
+    portalAvailable: !!(stripeCustomer && activeCare),
+    stripeAvailable: stripeStatus(env).ready,
   };
 }, { open: true });
 
@@ -84,6 +95,25 @@ route('POST', '/api/public/invoice', async ({ env, body }) => {
   const row = await one(env, "SELECT i.id FROM invoices i JOIN projects p ON p.id=i.project_id JOIN leads l ON l.id=p.lead_id WHERE l.status_token_hash=? AND i.id=? AND i.status IN ('issued','paid','refunded')", hash, text(body.invoiceId, 'Invoice', { max: 50 }));
   if (!row) fail(404, 'Invoice not found');
   return { html: await invoiceHtml(env, row.id) };
+}, { open: true });
+
+route('POST', '/api/public/site-care-checkout', async ({ env, body, request }) => {
+  const token = text(body.token, 'Token', { max: 100, required: true });
+  const client = await findClientByToken(env, token);
+  if (!client?.customer_id || !client.project_id) fail(409, 'Accept a quote before setting up site care');
+  const quote = await one(env, "SELECT items FROM quotes WHERE lead_id=? AND status='accepted' ORDER BY updated_at DESC LIMIT 1", client.lead_id);
+  const care = quote ? JSON.parse(quote.items).find((item) => item.code === 'care') : null;
+  if (!care || !Number.isSafeInteger(care.amount) || care.amount <= 0) fail(409, 'This accepted quote does not include monthly site care');
+  return createSiteCareCheckout(env, { customerId: client.customer_id, projectId: client.project_id, amount: care.amount, email: client.email, token, requestUrl: request.url });
+}, { open: true });
+
+route('POST', '/api/public/stripe-portal', async ({ env, body, request }) => {
+  const token = text(body.token, 'Token', { max: 100, required: true });
+  const client = await findClientByToken(env, token);
+  if (!client?.customer_id) fail(404, 'No customer account found for that link');
+  const activeCare = await one(env, "SELECT 1 AS active FROM stripe_subscriptions WHERE customer_id=? AND status IN ('active','trialing','past_due') LIMIT 1", client.customer_id);
+  if (!activeCare) fail(409, 'There is no active site care subscription to manage');
+  return createCustomerPortal(env, { customerId: client.customer_id, token, requestUrl: request.url });
 }, { open: true });
 
 // ---------------- auth ----------------
@@ -149,6 +179,7 @@ const LISTS = {
   quotes: 'SELECT qt.*, l.business_name FROM quotes qt JOIN leads l ON l.id=qt.lead_id ORDER BY qt.created_at DESC',
   projects: 'SELECT * FROM projects ORDER BY updated_at DESC',
   invoices: 'SELECT i.*, c.business_name, (SELECT COALESCE(SUM(amount),0) FROM payments WHERE invoice_id=i.id) AS paid FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id ORDER BY i.created_at DESC',
+  stripe_subscriptions: 'SELECT s.*, c.business_name, p.title AS project_title FROM stripe_subscriptions s JOIN customers c ON c.id=s.customer_id LEFT JOIN projects p ON p.id=s.project_id ORDER BY s.updated_at DESC',
   payments: 'SELECT p.*, i.number FROM payments p JOIN invoices i ON i.id=p.invoice_id ORDER BY p.created_at DESC',
   expenses: 'SELECT * FROM expenses ORDER BY created_at DESC',
   marketing: 'SELECT * FROM marketing_content ORDER BY created_at DESC',
@@ -311,13 +342,14 @@ route('POST', '/api/projects/:id/invoice', async ({ env, params, body }) => {
   return { id };
 });
 route('GET', '/api/invoices/:id/html', async ({ env, params }) => ({ html: await invoiceHtml(env, params.id) }));
+route('POST', '/api/invoices/:id/stripe-checkout', async ({ env, params, request }) => createInvoiceCheckout(env, params.id, request.url));
 // Owner records money that has really arrived. Nothing here moves money.
 route('POST', '/api/invoices/:id/payment', async ({ env, params, body }) => {
   const i = await one(env, "SELECT i.*, (SELECT COALESCE(SUM(amount),0) FROM payments WHERE invoice_id=i.id) AS paid FROM invoices i WHERE id=?", params.id) || fail(404, 'Invoice not found');
   if (i.status !== 'issued') fail(409, 'Payments can only be recorded on issued invoices');
   const amount = pence(body.amount);
   if (amount > i.amount - i.paid) fail(400, 'Payment is more than the amount due');
-  const method = pick(body.method, ['bank', 'stripe', 'paypal'], 'bank');
+  const method = pick(body.method, ['bank', 'paypal'], 'bank');
   const stmts = [q(env, 'INSERT INTO payments (id, invoice_id, amount, method, reference, created_at) VALUES (?,?,?,?,?,?)', uid(), i.id, amount, method, text(body.reference, 'Reference', { max: 100 }), now()),
     auditStmt(env, 'owner', 'payment.recorded', `${i.number} ${amount}`)];
   if (amount === i.amount - i.paid) stmts.push(q(env, "UPDATE invoices SET status='paid' WHERE id=?", i.id));
@@ -360,7 +392,7 @@ route('POST', '/api/emergency-stop', async ({ env, body }) => {
   await env.DB.batch([q(env, "UPDATE settings SET value=? WHERE key='emergency_stop'", on ? '1' : '0'), auditStmt(env, 'owner', on ? 'emergency_stop.on' : 'emergency_stop.off')]);
   return { stopped: on };
 });
-route('GET', '/api/settings', async ({ env }) => ({ settings: await L.getSettings(env), services: SERVICES, discordBot: !!env.DISCORD_BOT_TOKEN, ai: { connected: !!env.AI, usedToday: await callsToday(env), dailyLimit: dailyLimit(env) } }));
+route('GET', '/api/settings', async ({ env }) => ({ settings: await L.getSettings(env), services: SERVICES, discordBot: !!env.DISCORD_BOT_TOKEN, stripe: stripeStatus(env), ai: { connected: !!env.AI, usedToday: await callsToday(env), dailyLimit: dailyLimit(env) } }));
 route('POST', '/api/ai/test', async ({ env }) => {
   await notStopped(env);
   if (!env.AI) fail(409, 'AI is not connected here. It works after deploying to Cloudflare.');
@@ -402,6 +434,7 @@ export default {
     try {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
       const url = new URL(request.url);
+      if (request.method === 'POST' && url.pathname === '/api/stripe/webhook') return json(await handleStripeWebhook(request, env));
       let match;
       const r = routes.find((x) => x.method === request.method && (match = url.pathname.match(x.re)));
       if (!r) return json({ error: 'Not found' }, 404);

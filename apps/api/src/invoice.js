@@ -6,6 +6,7 @@ export async function invoiceHtml(env, invoiceId) {
   if (!i) fail(404, 'Invoice not found');
   const s = await getSettings(env);
   const due = i.status === 'issued' ? i.amount - i.paid : 0;
+  const stripeCheckout = i.stripe_checkout_url && i.stripe_checkout_amount === due && i.stripe_checkout_expires_at > Math.floor(Date.now() / 1000) ? i.stripe_checkout_url : s.stripe_link;
   const date = (d) => (d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/London' }) : 'Not issued');
   const bank = s.bank_account_number && s.bank_sort_code
     ? `<h2>Pay by UK bank transfer (preferred)</h2><p>Account name: ${esc(s.bank_account_name)}<br>Sort code: ${esc(s.bank_sort_code)}<br>Account number: ${esc(s.bank_account_number)}<br>Reference: <strong>${esc(i.number)}</strong></p>` : '';
@@ -16,6 +17,6 @@ ${i.status !== 'issued' ? `<p class="stamp">${esc(i.status.toUpperCase())}</p>` 
 <h2>Invoice ${esc(i.number)}</h2><p>Date: ${date(i.issued_at)}<br>Due: ${date(i.due_at)}</p>
 <h2>Billed to</h2><p>${esc(i.client)}<br>${esc(i.contact_name)}<br>${esc(i.email)}</p>
 <table><tr><th>Description</th><th>Amount</th></tr><tr><td>${esc(i.title)} (${i.kind === 'deposit' ? '50% deposit' : 'balance on delivery'})</td><td>${gbp(i.amount)}</td></tr><tr><td>Received</td><td>${gbp(i.paid)}</td></tr><tr><th>Amount due</th><th>${gbp(due)}</th></tr></table>
-${due > 0 ? bank : ''}${due > 0 && s.stripe_link ? `<h2>Pay online</h2><p><a href="${esc(s.stripe_link)}">${esc(s.stripe_link)}</a><br>Quote reference ${esc(i.number)}.</p>` : ''}${due > 0 && s.paypal_note ? `<p>${esc(s.paypal_note)}</p>` : ''}
+${due > 0 ? bank : ''}${due > 0 && stripeCheckout ? `<h2>Pay online</h2><p><a href="${esc(stripeCheckout)}">Pay securely with Stripe</a><br>Quote reference ${esc(i.number)}.</p>` : ''}${due > 0 && s.paypal_note ? `<p>${esc(s.paypal_note)}</p>` : ''}
 </body></html>`;
 }

@@ -9,6 +9,7 @@ Fill in legalName, businessAddress and contactEmail in `site.config.json` (see L
 - Build command `npm run build`, deploy command `npx wrangler deploy`, branch `main`.
 - `database_id` in wrangler.toml must be your real D1 database ID.
 - **Database changes are not applied by this.** After adding a file in apps/api/migrations, run `npx wrangler d1 migrations apply fox-digital --remote` before merging.
+- The Stripe live-payments migration and secret setup are documented in [STRIPE-LIVE-SETUP.md](STRIPE-LIVE-SETUP.md). Apply migration `0003_stripe.sql` before deploying the Stripe code. Never commit Stripe secrets.
 - Add secrets in Cloudflare: Workers & Pages > fox-digital > Settings > Variables and Secrets. Type **Secret**: `SETUP_TOKEN` (random, 16+ characters) and `AUTH_PEPPER` (a different random value, 32+ characters). Use a password manager to generate them.
 - Never change or delete `AUTH_PEPPER` after creating your account: your password would stop working.
 

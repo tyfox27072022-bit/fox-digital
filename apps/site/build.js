@@ -34,17 +34,17 @@ ${file === 'status.html' ? '<meta name="robots" content="noindex">' : ''}
 </head>
 <body>
 <a class="skip-link" href="#main-content">Skip to content</a>
-<header><div class="wrap bar"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">F</span><span class="brand-copy"><strong>${esc(name)}</strong><small>Websites · automation · digital setup</small></span></a><nav aria-label="Main">${NAV.map(([h, t]) => `<a href="${h}">${t}</a>`).join('')}</nav></div></header>
+<header><div class="wrap bar"><a class="brand" href="index.html"><img class="brand-mark" src="fox-digital-mark.svg" alt=""><span class="brand-copy"><strong>${esc(name)}</strong><small>Websites · automation · digital setup</small></span></a><nav aria-label="Main">${NAV.map(([h, t]) => `<a href="${h}">${t}</a>`).join('')}</nav></div></header>
 <main id="main-content">${body}</main>
 <footer><div class="wrap">${trader}<p><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · No fake reviews: we never write, buy or invent reviews or testimonials.</p></div></footer>
-${script ? `<script src="config.js"></script><script src="${script}"></script>` : ''}${analytics}
+${script ? `<script src="config.js"></script><script src="${script}"></script>` : file === 'payment.html' ? '<script src="payment.js"></script>' : ''}${analytics}
 </body>
 </html>
 `);
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const f of ['styles.css', 'intake.js', 'status.js']) copyFileSync(join(here, 'assets', f), join(out, f));
+for (const f of ['styles.css', 'intake.js', 'status.js', 'payment.js', 'fox-digital-mark.svg', 'fox-digital-logo.svg', 'fox-digital-logo-dark.svg']) copyFileSync(join(here, 'assets', f), join(out, f));
 writeFileSync(join(out, 'config.js'), `window.FOX_API = ${JSON.stringify(apiUrl)};\n`);
 writeFileSync(join(out, '_headers'), `/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${apiUrl} https://cloudflareinsights.com; base-uri 'none'; frame-ancestors 'none'\n`);
 
@@ -86,7 +86,7 @@ page('privacy.html', 'Privacy', 'How your data is used.', `<section><div class="
 <h2>Who we are</h2>${trader}
 <h2>What we collect</h2><p>The details you type into the enquiry form, messages about your project, and invoice and payment records. A one-way hash of your IP address is kept to limit spam.</p>
 <h2>Why, and our lawful basis</h2><p>To quote and carry out work you ask for (contract, or steps before a contract), to keep financial records (legal obligation) and to protect the service (legitimate interests).</p>
-<h2>Where it is held</h2><p>On Cloudflare services, which may process data outside the UK under their data protection terms. Payment providers handle payments under their own policies. Enquiry details may be processed by an AI model on Cloudflare (Workers AI) to help draft quotes, replies and website text, which a person reviews. Your data is not sold.</p>
+<h2>Where it is held</h2><p>On Cloudflare services, which may process data outside the UK under their data protection terms. Stripe processes card payments and monthly site care billing under its own policies. Enquiry details may be processed by an AI model on Cloudflare (Workers AI) to help draft quotes, replies and website text, which a person reviews. Your data is not sold.</p>
 <h2>How long</h2><p>Enquiries that do not become work: up to 12 months. Financial records: as long as tax law requires.</p>
 <h2>Cookies</h2><p>This site sets no tracking cookies.${cfg.cloudflareAnalyticsToken ? ' It uses Cloudflare Web Analytics, which is cookie-free.' : ''}</p>
 <h2>Your rights</h2><p>You can ask to see, correct or erase your data, or object to its use. Contact ${contact}. You can also complain to the Information Commissioner’s Office (ico.org.uk).</p></div></section>`);
@@ -100,10 +100,10 @@ page('terms.html', 'Terms', 'Short terms and conditions.', `<section><div class=
 <li><strong>Accounts.</strong> Domains, hosting and servers should be in your name. Never send us passwords.</li>
 <li><strong>Third parties.</strong> We cannot guarantee free services, search rankings or sales results.</li>
 <li><strong>Cancellation.</strong> If you are a consumer, you may have a 14-day cancellation right. If you ask us to start sooner, you pay for work done. Deposits are refunded less work done.</li>
+<li><strong>Monthly site care.</strong> If included in your accepted quote, the first 30 days are included in the project price. After that, the agreed amount renews monthly through Stripe until you cancel in the secure billing portal. Cancelling before the next renewal stops the next charge. Your statutory rights are not affected.</li>
 <li><strong>Problems.</strong> Tell us within 14 days of delivery and we will fix faults in our work. Your statutory rights are not affected.</li>
 <li><strong>Law.</strong> The law of the part of the UK where the business is established applies. Consumers keep their local rights.</li>
 <li><strong>Reviews.</strong> No fake, paid or invented reviews, ever.</li></ol></div></section>`);
 
 console.log(`Site built to apps/site/dist (API: ${apiUrl || 'same origin'})`);
 if (missing.length) console.warn(`WARNING: set ${missing.join(', ')} in site.config.json before publishing.`);
-

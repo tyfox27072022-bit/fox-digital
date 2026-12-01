@@ -25,7 +25,7 @@ a:hover{color:var(--navy)}
 header{position:relative;z-index:5;background:var(--navy);color:#fff}
 .bar{min-height:84px;display:flex;align-items:center;justify-content:space-between;gap:1.5rem;padding-block:.8rem}
 .brand{display:flex;align-items:center;gap:.75rem;color:#fff;text-decoration:none;flex-shrink:0}
-.brand-mark{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:var(--orange);color:var(--deep);font-weight:900;font-size:1.25rem;transform:rotate(-5deg)}
+.brand-mark{display:block;flex:none;width:46px;height:46px;object-fit:contain}
 .brand-copy{display:grid;line-height:1.15}
 .brand-copy strong{font-size:1rem;letter-spacing:.08em;text-transform:uppercase}
 .brand-copy small{margin-top:.35rem;color:#c2d0d0;font-size:.72rem;letter-spacing:.025em}
@@ -187,4 +187,3 @@ footer .warning{color:#714c0d}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
-

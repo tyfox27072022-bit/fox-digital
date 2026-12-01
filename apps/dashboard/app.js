@@ -188,10 +188,15 @@ async function finance(o) {
 }
 
 async function invoices() {
+  const [o, subscriptions] = await Promise.all([api('/api/settings'), list('stripe_subscriptions')]);
   const printInvoice = async (id, number) => download(new Blob([(await api(`/api/invoices/${id}/html`)).html], { type: 'text/html' }), `${number}.html`);
-  return [h('p', { class: 'muted' }, 'Download an invoice, open it, then print or save as PDF. Record a payment only after you see the money arrive.'), table([['Number', (i) => i.number], ['Client', (i) => i.business_name || '–'], ['Kind', (i) => i.kind], ['Amount', (i) => money(i.amount)], ['Paid', (i) => money(i.paid)], ['Status', (i) => pill(i.status)], ['', (i) => h('div', { class: 'row' }, act('Download', () => printInvoice(i.id, i.number), { refresh: false, cls: 'ghost' }),
-    i.status === 'issued' && act('Record payment', async () => { const v = prompt('Amount received in £', ((i.amount - i.paid) / 100).toFixed(2)); if (!v) return false; const method = prompt('Method: bank, stripe or paypal', 'bank'); if (!method) return false; await api(`/api/invoices/${i.id}/payment`, { amount: toPence(v), method }); }),
-    i.paid > 0 && act('Refund', async () => { const v = prompt('Refund amount in £'); if (!v) return false; await api(`/api/invoices/${i.id}/refund`, { amount: toPence(v) }); }, { cls: 'ghost', done: 'Added to Approvals' }))]], await list('invoices'), 'No invoices yet.')];
+  return [h('p', { class: 'muted' }, 'Download an invoice, open it, then print or save as PDF. Bank and PayPal payments are recorded after the money arrives; Stripe payments update automatically.'),
+    !o.stripe?.ready && h('p', { class: 'muted' }, 'Live Stripe is not ready yet. Add the live API key and webhook signing secret in Cloudflare Worker secrets.'),
+    table([['Number', (i) => i.number], ['Client', (i) => i.business_name || '–'], ['Kind', (i) => i.kind], ['Amount', (i) => money(i.amount)], ['Paid', (i) => money(i.paid)], ['Status', (i) => pill(i.status)], ['', (i) => h('div', { class: 'row' }, act('Download', () => printInvoice(i.id, i.number), { refresh: false, cls: 'ghost' }),
+    i.status === 'issued' && o.stripe?.ready && (i.stripe_checkout_url && i.stripe_checkout_expires_at > Date.now() / 1000 ? h('a', { class: 'button ghost', href: i.stripe_checkout_url, target: '_blank', rel: 'noopener' }, 'Open Stripe link') : act('Create / renew Stripe link', () => api(`/api/invoices/${i.id}/stripe-checkout`, {}), { done: 'Stripe link saved to the client invoice' })),
+    i.status === 'issued' && act('Record bank / PayPal payment', async () => { const v = prompt('Amount received in £', ((i.amount - i.paid) / 100).toFixed(2)); if (!v) return false; const method = prompt('Method: bank or paypal', 'bank'); if (!method) return false; await api(`/api/invoices/${i.id}/payment`, { amount: toPence(v), method }); }),
+    i.paid > 0 && act('Refund', async () => { const v = prompt('Refund amount in £'); if (!v) return false; await api(`/api/invoices/${i.id}/refund`, { amount: toPence(v) }); }, { cls: 'ghost', done: 'Added to Approvals' }))]], await list('invoices'), 'No invoices yet.'),
+    h('h3', {}, 'Monthly site care subscriptions'), table([['Customer', (s) => s.business_name], ['Project', (s) => s.project_title || '–'], ['Monthly', (s) => money(s.monthly_amount)], ['Status', (s) => pill(s.status)], ['Updated', (s) => when(s.updated_at)]], subscriptions, 'No Stripe subscriptions yet.')];
 }
 
 async function approvals() {
@@ -224,7 +229,8 @@ const agents = async (o) => [h('div', { class: 'row' }, act('Run full business c
 const LABELS = { business_name: 'Trading name', legal_name: 'Your legal name (required on invoices and site)', business_address: 'Business address (required on invoices and site)', contact_email: 'Contact email', bank_account_name: 'Bank account name', bank_sort_code: 'Sort code', bank_account_number: 'Account number', stripe_link: 'Stripe Payment Link (https)', paypal_note: 'PayPal note', site_url: 'Public site URL (https)', hot_score: 'Hot lead score (0–100)', ai_enabled: 'AI writing (1 = on, 0 = off)' };
 async function settings(o) {
   const ai = o.ai;
-  return [h('div', { class: 'card' }, h('strong', {}, 'AI writing'), h('p', {}, !ai.connected ? 'Not connected: templates are used. AI works after deploying to Cloudflare.' : o.settings.ai_enabled === '1' ? `On. ${ai.usedToday} of ${ai.dailyLimit} calls used today (UTC).` : 'Switched off: templates are used.'), ai.connected && act('Test AI', () => api('/api/ai/test', {}), { done: 'AI answered' })),
+  return [h('div', { class: 'card' }, h('strong', {}, 'Payments and Billing'), h('p', {}, o.stripe?.ready ? 'Live Stripe is connected. Invoice payments and monthly site care are enabled.' : 'Live Stripe is not configured yet. Add the live API key and webhook signing secret as Cloudflare Worker secrets.'), h('p', { class: 'muted' }, 'Stripe credentials are not stored in dashboard settings or the repository.')),
+    h('div', { class: 'card' }, h('strong', {}, 'AI writing'), h('p', {}, !ai.connected ? 'Not connected: templates are used. AI works after deploying to Cloudflare.' : o.settings.ai_enabled === '1' ? `On. ${ai.usedToday} of ${ai.dailyLimit} calls used today (UTC).` : 'Switched off: templates are used.'), ai.connected && act('Test AI', () => api('/api/ai/test', {}), { done: 'AI answered' })),
     h('p', { class: 'muted' }, 'No API keys are used. Setting changes need approval.'),
     form(Object.entries(LABELS).map(([k, l]) => field(l, k, { value: o.settings[k], type: k === 'business_address' ? 'textarea' : 'text' })), 'Request change', async (v) => { await api('/api/settings', { changes: v }); toast('Added to Approvals'); await render(); })];
 }

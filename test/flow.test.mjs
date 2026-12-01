@@ -77,7 +77,7 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   await api.approve('issue_invoice');
   const final = (await api.rows('invoices')).find((i) => i.kind === 'final');
   await api('POST', `/api/invoices/${final.id}/payment`, { amount: final.amount + 1 }, 400);
-  await api('POST', `/api/invoices/${final.id}/payment`, { amount: final.amount, method: 'stripe' });
+  await api('POST', `/api/invoices/${final.id}/payment`, { amount: final.amount, method: 'bank' });
   assert.equal((await api('GET', '/api/overview')).finance.revenue, quote.total);
   assert.match((await api('GET', `/api/invoices/${final.id}/html`)).html, /A Owner/);
 

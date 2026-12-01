@@ -20,6 +20,17 @@
     else box.append(el('p', 'Your quote is being reviewed.'));
     box.append(el('h2', 'Project'), el('p', d.project ? d.project.progress : 'Not started yet.'));
     if (d.project && d.project.url && /^https:\/\//.test(d.project.url)) { var a = el('a', d.project.url); a.href = d.project.url; box.append(a); }
+    if (d.siteCareAvailable && d.stripeAvailable) {
+      box.append(el('h2', 'Monthly site care'), el('p', 'Your accepted quote includes site care at ' + gbp(d.siteCareAmount) + ' per month. The first month is included in the project quote; the first subscription payment is due after 30 days.'));
+      var start = el('button', 'Start site care securely'); start.className = 'button';
+      start.onclick = async function () { start.disabled = true; try { var out = await post('/api/public/site-care-checkout', { token: token }); location.assign(out.url); } catch (e) { box.append(el('p', e.message || 'Could not start site care.')); start.disabled = false; } };
+      box.append(start);
+    }
+    if (d.portalAvailable && d.stripeAvailable) {
+      var manage = el('button', 'Manage monthly site care'); manage.className = 'button ghost';
+      manage.onclick = async function () { manage.disabled = true; try { var out = await post('/api/public/stripe-portal', { token: token }); location.assign(out.url); } catch (e) { box.append(el('p', e.message || 'Could not open billing settings.')); manage.disabled = false; } };
+      box.append(manage);
+    }
     if (d.invoices.length) {
       box.append(el('h2', 'Invoices'), table(d.invoices.map(function (i) {
         var b = el('button', 'Download ' + i.number); b.className = 'button';
@@ -27,7 +38,9 @@
           var out = await post('/api/public/invoice', { token: token, invoiceId: i.id });
           var link = el('a'); link.href = URL.createObjectURL(new Blob([out.html], { type: 'text/html' })); link.download = i.number + '.html'; document.body.append(link); link.click(); link.remove();
         };
-        return [b, gbp(i.amount) + ' · ' + i.status];
+        var cells = [b, gbp(i.amount) + ' · ' + i.status];
+        if (i.stripe_checkout_url) { var pay = el('a', 'Pay securely'); pay.href = i.stripe_checkout_url; pay.rel = 'noopener'; pay.target = '_blank'; cells.push(pay); }
+        return cells;
       })));
     }
   }).catch(function (e) { box.textContent = e.message || 'Could not load your status.'; });
