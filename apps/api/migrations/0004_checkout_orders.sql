@@ -6,6 +6,7 @@ CREATE TABLE checkout_orders (
   business_name TEXT NOT NULL,
   items TEXT NOT NULL,
   total INTEGER NOT NULL CHECK(total > 0),
+  contract_total INTEGER NOT NULL CHECK(contract_total > 0),
   currency TEXT NOT NULL DEFAULT 'gbp',
   status TEXT NOT NULL DEFAULT 'pending_payment',
   stripe_session_id TEXT UNIQUE,
