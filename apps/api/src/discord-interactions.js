@@ -37,12 +37,18 @@ async function provisionOrder(env, interaction, key, interactionToken) {
 
   const hash = await keyHash(env.AUTH_PEPPER, key);
   const order = await env.DB.prepare(
-    'SELECT k.id AS key_id, k.project_id, k.expires_at, k.consumed_at, k.reserved_interaction_id, k.guild_id, k.revoked_at, p.lead_id, p.status, p.customer_id FROM discord_order_keys k JOIN projects p ON p.id=k.project_id WHERE k.key_hash=?'
+    'SELECT k.id AS key_id, k.project_id, k.expires_at, k.consumed_at, k.reserved_interaction_id, k.guild_id, k.revoked_at, p.lead_id, p.status, p.customer_id, p.guild_id AS project_guild_id FROM discord_order_keys k JOIN projects p ON p.id=k.project_id WHERE k.key_hash=?'
   ).bind(hash).first();
 
   if (!order || order.revoked_at || order.consumed_at || order.expires_at <= new Date().toISOString()) {
     return followup(env.DISCORD_APPLICATION_ID, interactionToken, 'That order key is invalid, expired, revoked, or already used. Check the key with Fox Digital.');
   }
+  if (order.project_guild_id && order.project_guild_id !== guildId) {
+    return followup(env.DISCORD_APPLICATION_ID, interactionToken, 'This project is already linked to a different Discord server. Contact Fox Digital before continuing.');
+  }
+  const stopped = await env.DB.prepare("SELECT value FROM settings WHERE key='emergency_stop'").first();
+  if (stopped?.value === '1') return followup(env.DISCORD_APPLICATION_ID, interactionToken, 'Discord setup is temporarily paused by the owner. Please try again later.');
+
   if (order.status !== 'delivered' || !order.customer_id) {
     return followup(env.DISCORD_APPLICATION_ID, interactionToken, 'This Discord order is not marked as delivered yet. Please contact Fox Digital.');
   }
