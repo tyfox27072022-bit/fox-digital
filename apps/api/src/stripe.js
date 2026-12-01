@@ -86,9 +86,16 @@ export async function handleStripeWebhook(request, env) {
   const result = await env.DB.prepare(
     'INSERT OR IGNORE INTO stripe_webhook_events (event_id,event_type,object_id,object_type,amount,currency,payment_status,customer_id,customer_email,payment_link_id,metadata,payload_summary,status,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
   ).bind(event.id,event.type,s.objectId,s.objectType,s.amount,s.currency,s.paymentStatus,s.customerId,s.customerEmail,s.paymentLinkId,s.metadata,s.payloadSummary,'pending_review',now()).run();
-  if (event.type === 'checkout.session.completed' && event.data.object?.payment_status === 'paid' && orderId) {
+  const checkoutSession = event.data.object;
+  if (orderId && typeof checkoutSession.id === 'string' && event.type === 'checkout.session.async_payment_failed') {
+    await env.DB.prepare("UPDATE checkout_orders SET status='payment_failed' WHERE id=? AND stripe_session_id=? AND status!='paid'")
+      .bind(orderId, checkoutSession.id).run();
+  }
+  if (orderId && typeof checkoutSession.id === 'string'
+    && ['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type)
+    && checkoutSession.payment_status === 'paid') {
     await env.DB.prepare("UPDATE checkout_orders SET status='paid', paid_at=?, stripe_customer_id=? WHERE id=? AND stripe_session_id=?")
-      .bind(now(), typeof event.data.object.customer === 'string' ? event.data.object.customer : null, orderId, event.data.object.id).run();
+      .bind(now(), typeof checkoutSession.customer === 'string' ? checkoutSession.customer : null, orderId, checkoutSession.id).run();
   }
   if (result.meta.changes) {
     await env.DB.batch([
