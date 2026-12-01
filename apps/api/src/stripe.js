@@ -58,7 +58,7 @@ async function siteOrigin(env, requestUrl) {
   return origin;
 }
 
-export async function createInvoiceCheckout(env, invoiceId, requestUrl) {
+export async function createInvoiceCheckout(env, invoiceId, requestUrl, { statusToken } = {}) {
   requireLiveStripe(env);
   const invoice = await one(env, `SELECT i.*, p.title, c.email,
       (SELECT COALESCE(SUM(amount),0) FROM payments WHERE invoice_id=i.id) AS paid
@@ -81,11 +81,15 @@ export async function createInvoiceCheckout(env, invoiceId, requestUrl) {
     }
   }
   const origin = await siteOrigin(env, requestUrl);
+  const returnPath = statusToken
+    ? `/checkout.html`
+    : `/payment.html`;
+  const returnFragment = statusToken ? `#${encodeURIComponent(statusToken)}` : '';
   const params = {
     mode: 'payment',
     client_reference_id: invoice.id,
-    success_url: `${origin}/payment.html?stripe=success&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${origin}/payment.html?stripe=cancelled`,
+    success_url: `${origin}${returnPath}?stripe=success&session_id={CHECKOUT_SESSION_ID}${returnFragment}`,
+    cancel_url: `${origin}${returnPath}?stripe=cancelled${returnFragment}`,
     'line_items[0][price_data][currency]': 'gbp',
     'line_items[0][price_data][unit_amount]': String(amountDue),
     'line_items[0][price_data][product_data][name]': `Fox Digital invoice ${invoice.number}`,
@@ -302,4 +306,3 @@ export async function findClientByToken(env, token) {
   return one(env, `SELECT l.id AS lead_id, l.email, l.customer_id, p.id AS project_id
     FROM leads l LEFT JOIN projects p ON p.lead_id=l.id WHERE l.status_token_hash=?`, tokenHash);
 }
-
