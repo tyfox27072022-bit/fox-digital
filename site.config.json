@@ -4,6 +4,18 @@
   "businessAddress": "",
   "contactEmail": "",
   "stripeLink": "",
+  "paymentLinks": {
+    "landing": "https://buy.stripe.com/5kQ8wP8cZ31OgQn9tAebu01",
+    "starter_site": "https://buy.stripe.com/14AdR9fFrauggQneNUebu03",
+    "business_site": "https://buy.stripe.com/14AdR9fFrauggQneNUebu03",
+    "refresh": "https://buy.stripe.com/fZu8wPctf45S7fNaxEebu04",
+    "discord": "https://buy.stripe.com/00w5kDeBneKw2Zx5dkebu05",
+    "discord_flows": "https://buy.stripe.com/dRm14nbpbeKwdEb6hoebu06",
+    "automation": "https://buy.stripe.com/8x25kD50N8m8dEb5dkebu07",
+    "care": "https://buy.stripe.com/6oU14n2SF45SgQn5dkebu08",
+    "seo": "https://buy.stripe.com/4gMfZhbpb6e08jRdJQebu09",
+    "rush": "https://buy.stripe.com/8x2dR9bpbfOA9nVaxEebu0a"
+  },
   "cloudflareAnalyticsToken": "",
   "apiUrl": "",
   "siteUrl": "",
