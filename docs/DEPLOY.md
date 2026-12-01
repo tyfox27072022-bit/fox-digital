@@ -43,3 +43,31 @@ Cloudflare Workers AI remains available as the final fallback. Gemini and Groq a
 Provider order is Groq, Gemini, then Cloudflare Workers AI. Failed providers are recorded in Activity logs and the next provider is tried. The dashboard lists configured/enabled providers and the Test AI action displays the provider, model and response.
 
 **Free-tier and privacy warning:** Gemini's free tier is available only for selected models and has usage limits; Google states free-tier content may be used to improve its products. Do not send sensitive customer data to it. Groq's Free account has rate limits; upgrading to Developer requires a payment method and charges for usage. This app does not select a paid product deliberately, but cannot prevent charges if you upgrade or enable billing in a provider account. Keep both accounts on their free tiers, check current quotas, and never paste API keys into GitHub source files or ChatGPT.
+
+
+## Stripe webhook inbox
+
+The Worker accepts signed Stripe snapshot events at `POST /api/stripe/webhook`. Set the endpoint's signing secret as the Worker secret `STRIPE_WEBHOOK_SECRET`; never put it in GitHub, browser code or this file. The receiver verifies the raw request body and the `Stripe-Signature` timestamp (five-minute tolerance), accepts only the event types it needs, stores event IDs with a unique key, and returns success for duplicate deliveries.
+
+For the first release, webhook events are an **inbox and audit signal only**. They do not mark invoices paid, match a global Payment Link to an invoice, activate customer entitlements, or issue refunds. Existing Payment Links are shared by service and are not invoice-specific; amount and email alone are not safe invoice identifiers. Review the event in Finance, verify the payment in Stripe, then record it against the correct invoice. This avoids assigning one customer's payment to another customer's invoice.
+
+In Stripe Workbench, create a live webhook destination pointing to:
+
+`https://fox-digital.quinnlanfox20.workers.dev/api/stripe/webhook`
+
+Subscribe only to the required event types:
+- `checkout.session.completed`
+- `checkout.session.async_payment_succeeded`
+- `checkout.session.async_payment_failed`
+- `payment_intent.succeeded`
+- `payment_intent.payment_failed`
+- `invoice.paid`
+- `invoice.payment_failed`
+- `customer.subscription.created`
+- `customer.subscription.updated`
+- `customer.subscription.deleted`
+- `charge.refunded`
+- `charge.dispute.created`
+- `charge.dispute.closed`
+
+After the Worker version containing this endpoint is deployed, add the webhook destination and save the signing secret in Cloudflare Worker secrets. Do not create the destination before deployment: Stripe would retry deliveries to an endpoint that is not ready. Use Stripe's test mode and a separate test endpoint secret for testing; never paste secrets into chat or commit them.

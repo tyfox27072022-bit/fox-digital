@@ -8,6 +8,7 @@ import { SERVICES, depositFor } from '../packages/shared/pricing.js';
 import { createD1 } from '../scripts/d1-shim.mjs';
 import { DEFAULT_MODEL, safeText } from '../apps/api/src/ai.js';
 import { readFileSync } from 'node:fs';
+import { verifyStripeSignature } from '../apps/api/src/stripe.js';
 
 const makeEnv = () => ({ DB: createD1().migrate(), SETUP_TOKEN: 'test-setup-token-123', AUTH_PEPPER: 'pepper', ALLOWED_ORIGINS: 'https://dash.example' });
 let maxQueries = 0;
@@ -244,4 +245,55 @@ test('busy runs with AI on stay within the query limit', async () => {
     assert.ok(env.DB.stats.queries <= 50, `${steps}: ${env.DB.stats.queries} queries`);
   }
   assert.ok((await api.rows('tasks')).every((t) => t.status === 'done'));
+});
+
+
+test('Stripe webhook: signature verification, timestamp tolerance and idempotent inbox', async () => {
+  const env = makeEnv();
+  env.STRIPE_WEBHOOK_SECRET = 'whsec_test_secret';
+  const timestamp = Math.floor(Date.now() / 1000);
+  const event = {
+    id: 'evt_fox_test_001',
+    object: 'event',
+    type: 'checkout.session.completed',
+    livemode: true,
+    data: { object: {
+      id: 'cs_test_001', object: 'checkout.session', amount_total: 7500,
+      currency: 'gbp', payment_status: 'paid', customer: 'cus_test_001',
+      customer_details: { email: 'buyer@example.com' }, payment_link: 'plink_test_001',
+      metadata: { fox_digital_service: 'landing', payment_kind: 'full' },
+    } },
+  };
+  const raw = JSON.stringify(event);
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${timestamp}.${raw}`)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const header = `t=${timestamp},v1=${signature}`;
+  assert.equal(await verifyStripeSignature(raw, header, env.STRIPE_WEBHOOK_SECRET, timestamp), true);
+  assert.equal(await verifyStripeSignature(raw, header, env.STRIPE_WEBHOOK_SECRET, timestamp + 301), false);
+  assert.equal(await verifyStripeSignature(raw, `t=${timestamp},v1=${'0'.repeat(64)}`, env.STRIPE_WEBHOOK_SECRET, timestamp), false);
+
+  const send = () => worker.fetch(new Request('https://api.example/api/stripe/webhook', {
+    method: 'POST', headers: { 'stripe-signature': header, 'content-type': 'application/json' }, body: raw,
+  }), env);
+  const first = await send();
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).duplicate, false);
+  const second = await send();
+  assert.equal(second.status, 200);
+  assert.equal((await second.json()).duplicate, true);
+  const rows = await env.DB.prepare('SELECT event_id,event_type,amount,currency,customer_email,payment_link_id,status FROM stripe_webhook_events').all();
+  assert.equal(rows.results.length, 1);
+  assert.deepEqual({ ...rows.results[0] }, {
+    event_id: 'evt_fox_test_001', event_type: 'checkout.session.completed',
+    amount: 7500, currency: 'gbp', customer_email: 'buyer@example.com',
+    payment_link_id: 'plink_test_001', status: 'pending_review',
+  });
+  const bad = await worker.fetch(new Request('https://api.example/api/stripe/webhook', {
+    method: 'POST', headers: { 'stripe-signature': `t=${timestamp},v1=${'0'.repeat(64)}` }, body: raw,
+  }), env);
+  assert.equal(bad.status, 400);
+  const unauthorized = await call(env, 'GET', '/api/list/stripe_events');
+  assert.equal(unauthorized.status, 401);
+  const api = await owner(env);
+  assert.equal((await api.rows('stripe_events')).length, 1);
 });
