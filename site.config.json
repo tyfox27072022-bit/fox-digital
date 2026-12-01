@@ -5,7 +5,9 @@
   "contactEmail": "",
   "stripeLink": "",
   "cloudflareAnalyticsToken": "",
+  "googleSiteVerification": "",
   "apiUrl": "",
   "siteUrl": "",
   "dashboardUrl": ""
 }
+
