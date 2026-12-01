@@ -10,6 +10,7 @@ await import('../apps/site/build.js');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const output = join(root, 'apps/site/dist');
 const read = (name) => readFileSync(join(output, name), 'utf8');
+const config = JSON.parse(readFileSync(join(root, 'site.config.json'), 'utf8'));
 
 test('public site emits canonical metadata, sitemap and safe indexing controls', () => {
   const home = read('index.html');
@@ -18,6 +19,7 @@ test('public site emits canonical metadata, sitemap and safe indexing controls',
   assert.match(home, new RegExp(`<link rel="canonical" href="${canonical.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}">`));
   assert.match(home, /property="og:title"/);
   assert.match(home, /property="og:image"/);
+  assert.match(home, new RegExp(`name="google-site-verification" content="${config.googleSiteVerification}"`));
   assert.match(status, /name="robots" content="noindex, nofollow"/);
   assert.doesNotMatch(status, /application\/ld\+json/);
 
@@ -54,4 +56,3 @@ test('built site includes framing, content-type, permissions and dashboard index
   assert.match(headers, /Permissions-Policy: camera=\(\), microphone=\(\), geolocation=\(\)/);
   assert.match(headers, /\/app\/\*[\s\S]*?X-Robots-Tag: noindex, nofollow/);
 });
-
