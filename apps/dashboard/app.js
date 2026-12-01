@@ -182,7 +182,10 @@ async function support() {
 async function finance(o) {
   const f = o.finance;
   const stripeEvents = await list('stripe_events');
+  const orders = await list('orders');
   return [h('div', { class: 'cards' }, stat('Received', money(f.revenue)), stat('Outstanding', money(f.outstanding)), stat('Approved spend', money(f.expenses)), stat('Net', money(f.revenue - f.expenses))),
+    h('h3', {}, 'Online orders'),
+    table([['Date', (o) => when(o.created_at)], ['Order', (o) => o.id.slice(0,8).toUpperCase()], ['Customer', (o) => o.business_name + ' · ' + o.email], ['Items', (o) => { try { return JSON.parse(o.items).map(x => x.name).join(', '); } catch { return '–'; } }], ['Total', (o) => money(o.total)], ['Status', (o) => pill(o.status)]], orders, 'No online orders yet.'),
     h('h3', {}, 'Stripe event inbox'),
     h('p', { class: 'muted' }, 'Verified Stripe notifications appear here. They are not automatically matched to invoices or marked paid: check the amount, customer and payment in Stripe before recording it against the correct invoice. Duplicate deliveries are stored once.'),
     table([['Received', (e) => when(e.received_at)], ['Event', (e) => e.event_type], ['Payment / object', (e) => e.object_id || '–'], ['Amount', (e) => e.amount == null ? '–' : money(e.amount)], ['Currency', (e) => (e.currency || '–').toUpperCase()], ['Customer', (e) => e.customer_email || e.customer_id || '–'], ['Payment link', (e) => e.payment_link_id || '–'], ['Status', (e) => pill(e.status)]], stripeEvents, 'No Stripe events received. Configure a Stripe webhook endpoint to send events to this Worker.'),
