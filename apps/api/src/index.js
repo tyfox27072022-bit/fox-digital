@@ -150,7 +150,7 @@ route('GET', '/api/overview', async ({ env }) => ({
   stopped: await L.isStopped(env),
 }));
 const LISTS = {
-  orders: 'SELECT id,email,contact_name,business_name,items,total,currency,status,stripe_session_id,created_at,paid_at FROM checkout_orders ORDER BY created_at DESC',
+  orders: 'SELECT id,email,contact_name,business_name,items,total,contract_total,currency,status,stripe_session_id,created_at,paid_at FROM checkout_orders ORDER BY created_at DESC',
   leads: 'SELECT id, business_name, contact_name, email, service_type, source, score, stage, created_at FROM leads ORDER BY created_at DESC',
   customers: 'SELECT * FROM customers ORDER BY created_at DESC',
   quotes: 'SELECT qt.*, l.business_name FROM quotes qt JOIN leads l ON l.id=qt.lead_id ORDER BY qt.created_at DESC',
