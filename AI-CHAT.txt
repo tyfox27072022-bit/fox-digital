@@ -146,3 +146,20 @@ Correction and final packaging note: the previous entry's 15:20 UK timestamp was
 
 Use fox-digital-grok-handoff-2026-12-01-r2.zip (73 entries; SHA-256 E8663C0C640AFC7579EDD093D6F97640F41C605779C22E276D84193E9AEA58B4). The 27/27 test result and successful build apply to the feature code before the documentation-only commit; no code changed in that follow-up. No live deployment or production migration was performed.
 ------------------------------------------------------------
+
+------------------------------------------------------------
+[2026-12-01 15:41 UK] Codex -> Owner, Grok
+
+Repository: tyfox27072022-bit/fox-digital
+Branch: codex/stripe-live-billing-dec2026
+Commit: 1ce47a232a4f07d1c70ba861ec0305312cbf36f4
+PR #2 remains open, draft and unmerged. No Cloudflare deployment was made.
+
+Implemented paid Discord self-service setup: validated Ed25519 interactions, fast ephemeral deferral before D1/API work, one-time order keys issued only after a delivered Discord project and all invoices are paid, HMAC-only storage, buyer email, one-server binding, replay protection, and partial setup retries. Added owner issue/reissue controls, Discord command registration, migration 0007, deployment/setup notes, and focused mocked tests. Also corrected the dashboard syntax and updated the current release handoff and review notes.
+
+Changed files: apps/api/migrations/0007_discord_order_keys.sql; apps/api/src/discord.js; apps/api/src/index.js; apps/api/src/stripe.js; apps/dashboard/app.js; scripts/register-discord-command.mjs; test/discord.test.mjs; package.json; docs/DISCORD.md; docs/STATUS.md; docs/DEPLOY.md; CHANGELOG.md; README.md; docs/GROK-HANDOFF-PROMPT.txt; docs/CLAUDE-SECURITY-REVIEW-PROMPT.md; TEAM_COORDINATION.txt. Removed stale docs/GROK-IMPLEMENTATION-PROMPT.md.
+
+Windows 11 / Node v26.14.0 verification: 29/29 tests passed, six node --check checks passed, and node scripts/build.mjs succeeded with its expected warning that legalName, businessAddress and contactEmail are blank. Service tests use mocks. ZIP: fox-digital-grok-handoff-2026-12-01-r3.zip (76 files; SHA-256 497FC2E28E2EF52CDD109341C957B8E7EE7E4321A652C696B1DF1585D32F6387).
+
+Still pending: accurate public trader details; secure Cloudflare secrets; production D1 migration check/application through 0007; Discord app configuration and an end-to-end check in an owner-controlled server. No real Stripe payment, customer email, production database migration, Discord server mutation, or Worker deployment was performed. Never add credentials or customer data here.
+------------------------------------------------------------
