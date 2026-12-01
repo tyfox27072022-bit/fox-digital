@@ -406,7 +406,7 @@ route('POST', '/api/ai/test', async ({ env }) => {
   if (!result.output) fail(502, result.reason || 'No AI provider returned a response.');
   return { ok: true, text: result.output.text || '', provider: result.provider, model: result.model };
 });
-const SETTINGS = ['ai_enabled', 'hot_score', 'business_name', 'legal_name', 'business_address', 'contact_email', 'bank_account_name', 'bank_sort_code', 'bank_account_number', 'stripe_link', 'paypal_note', 'site_url'];
+const SETTINGS = ['ai_enabled', 'hot_score', 'business_name', 'legal_name', 'business_address', 'contact_email', 'bank_account_name', 'bank_sort_code', 'bank_account_number', 'paypal_note', 'site_url'];
 route('POST', '/api/settings', async ({ env, body }) => {
   const current = await L.getSettings(env), changes = {};
   for (const key of SETTINGS) {
