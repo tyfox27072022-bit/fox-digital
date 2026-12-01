@@ -1,0 +1,17 @@
+name = "fox-digital-api"
+main = "apps/api/src/index.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+
+[vars]
+ALLOWED_ORIGINS = "https://fox-digital-site.pages.dev,https://fox-digital-dashboard.pages.dev"
+PBKDF2_ITERATIONS = "100000"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fox-digital"
+database_id = "REPLACE_AFTER_D1_CREATE"
+migrations_dir = "apps/api/migrations"
+
+[triggers]
+crons = ["0 */6 * * *"]
