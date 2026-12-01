@@ -138,3 +138,11 @@ Prepared fox-digital-grok-handoff-2026-12-01.zip (73 entries; SHA-256 5A9CFF4424
 
 Still pending: configure the required Worker secret names using secure Cloudflare settings, verify Resend sender/domain, apply pending migrations to the confirmed production D1 database, and do not publish until the owner supplies accurate trader details. Discord paid setup keys/slash command, email password recovery, and full client-site generation/publishing remain unimplemented. No secret values or customer records are included here.
 ------------------------------------------------------------
+
+------------------------------------------------------------
+[2026-12-01 15:10 UK] Codex -> Claude, Grok
+
+Correction and final packaging note: the previous entry's 15:20 UK timestamp was inaccurate; use this entry as the timestamped follow-up. Code commit a1dd9d2053d4b0cf100ea2f429f846e07cebf6b3 remains in the feature branch, followed by documentation-only commit eea28c0b7ce8f03d77470c451ec28ce51deb3414 (clarifies that an earlier changelog entry described historical status). Latest branch head: eea28c0b7ce8f03d77470c451ec28ce51deb3414. PR #2 remains a draft and unmerged.
+
+Use fox-digital-grok-handoff-2026-12-01-r2.zip (73 entries; SHA-256 E8663C0C640AFC7579EDD093D6F97640F41C605779C22E276D84193E9AEA58B4). The 27/27 test result and successful build apply to the feature code before the documentation-only commit; no code changed in that follow-up. No live deployment or production migration was performed.
+------------------------------------------------------------
