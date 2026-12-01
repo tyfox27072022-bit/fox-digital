@@ -297,3 +297,23 @@ test('Stripe webhook: signature verification, timestamp tolerance and idempotent
   const api = await owner(env);
   assert.equal((await api.rows('stripe_events')).length, 1);
 });
+
+import { buildCheckoutParams } from '../apps/api/src/checkout.js';
+
+test('embedded Stripe checkout uses server catalogue prices and monthly mode', () => {
+  const oneOff = buildCheckoutParams({
+    orderId: 'order_test_1', email: 'buyer@example.com', origin: 'https://fox.example',
+    items: [{ code: 'landing', name: 'Landing Page', min: 7500, blurb: 'One page' }],
+  });
+  assert.equal(oneOff.get('ui_mode'), 'embedded_page');
+  assert.equal(oneOff.get('mode'), 'payment');
+  assert.equal(oneOff.get('line_items[0][price_data][unit_amount]'), '7500');
+  assert.equal(oneOff.get('metadata[order_id]'), 'order_test_1');
+  const monthly = buildCheckoutParams({
+    orderId: 'order_test_2', email: 'buyer@example.com', origin: 'https://fox.example',
+    items: [{ code: 'care', name: 'Website Care', min: 2000, monthly: true, blurb: 'Monthly care' }],
+  });
+  assert.equal(monthly.get('mode'), 'subscription');
+  assert.equal(monthly.get('line_items[0][price_data][recurring][interval]'), 'month');
+  assert.equal(monthly.get('subscription_data[metadata][order_id]'), 'order_test_2');
+});
