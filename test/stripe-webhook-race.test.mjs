@@ -19,6 +19,9 @@ test('verified checkout webhook attaches a session when it arrives before sessio
     data: { object: {
       id: sessionId,
       object: 'checkout.session',
+      client_reference_id: orderId,
+      amount_total: 7500,
+      currency: 'gbp',
       payment_status: 'paid',
       customer: 'cus_webhook_race',
       metadata: { order_id: orderId },
