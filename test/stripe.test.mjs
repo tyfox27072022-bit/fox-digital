@@ -122,6 +122,41 @@ test('invoice Checkout is created for the outstanding amount and an open link is
   assert.equal(saved.stripe_checkout_amount, 10000);
 });
 
+test('private checkout creates Stripe Checkout only for an issued invoice owned by the status token', async (t) => {
+  const env = { DB: createD1().migrate(), STRIPE_MODE: 'live', STRIPE_SECRET_KEY: 'rk_live_example', STRIPE_WEBHOOK_SECRET: 'whsec_local_test' };
+  const token = await seedCustomerProject(env, { withCare: false });
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  let created = 0;
+  globalThis.fetch = async (_url, init) => {
+    created += 1;
+    const form = new URLSearchParams(init.body);
+    assert.equal(form.get('mode'), 'payment');
+    assert.equal(form.get('line_items[0][price_data][unit_amount]'), '10000');
+    assert.equal(form.get('metadata[fox_invoice_id]'), 'invoice_1');
+    assert.equal(form.get('success_url'), 'https://fox.example/checkout.html?stripe=success&session_id={CHECKOUT_SESSION_ID}#' + token);
+    return new Response(JSON.stringify({ id: 'cs_live_public', url: 'https://checkout.stripe.com/c/pay/cs_live_public', expires_at: Math.floor(Date.now() / 1000) + 3600 }), { status: 200 });
+  };
+  const wrongOwner = await worker.fetch(new Request('https://fox.example/api/public/invoice/checkout', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: 'another-customers-token', invoiceId: 'invoice_1' }),
+  }), env);
+  assert.equal(wrongOwner.status, 404);
+  assert.equal(created, 0);
+
+  const payable = await worker.fetch(new Request('https://fox.example/api/public/invoice/checkout', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, invoiceId: 'invoice_1' }),
+  }), env);
+  assert.equal(payable.status, 200);
+  assert.equal((await payable.json()).url, 'https://checkout.stripe.com/c/pay/cs_live_public');
+  assert.equal(created, 1);
+
+  const repeat = await worker.fetch(new Request('https://fox.example/api/public/invoice/checkout', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, invoiceId: 'missing' }),
+  }), env);
+  assert.equal(repeat.status, 404);
+  assert.equal(created, 1);
+});
+
 test('site-care subscription and customer portal use live hosted Stripe sessions', async (t) => {
   const env = { DB: createD1().migrate(), STRIPE_MODE: 'live', STRIPE_SECRET_KEY: 'rk_live_example', STRIPE_WEBHOOK_SECRET: 'whsec_local_test' };
   const token = await seedCustomerProject(env);
