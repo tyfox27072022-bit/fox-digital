@@ -11,6 +11,14 @@ export const SERVICES = [
   { code: 'care', name: 'Website Care', min: 2000, max: 2000, type: 'maintenance', monthly: true, blurb: 'Monthly checks, small edits and backups.' },
   { code: 'seo', name: 'SEO Setup', min: 4000, max: 4000, type: 'addon', blurb: 'Titles, descriptions and a search checklist.' },
   { code: 'rush', name: 'Rush Delivery', min: 3000, max: 3000, type: 'addon', blurb: 'Priority scheduling, subject to availability.' },
+  { code: 'social_media_pack', name: 'Social Media Starter Pack', min: 5000, max: 5000, type: 'marketing', blurb: '10 branded social media posts, profile optimisation, captions, hashtags and a content calendar.' },
+  { code: 'branding_pack', name: 'Business Branding Pack', min: 6000, max: 6000, type: 'branding', blurb: 'Logo design, brand colours, font selection and basic brand guidelines.' },
+  { code: 'google_business', name: 'Google Business Setup', min: 4500, max: 4500, type: 'marketing', blurb: 'Google Business Profile setup, business information, opening hours, categories and profile optimisation.' },
+  { code: 'ai_chatbot', name: 'AI Customer Support Chatbot', min: 12500, max: 12500, type: 'automation', blurb: 'Website chatbot setup with FAQs, business information and customer enquiry collection. Third-party AI usage costs are separate.' },
+  { code: 'online_store', name: 'Online Store Setup', min: 20000, max: 20000, type: 'website', blurb: 'Online shop setup with up to 10 products, payment integration and basic shop design. Platform and payment fees are separate.' },
+  { code: 'email_marketing', name: 'Email Marketing Setup', min: 6500, max: 6500, type: 'marketing', blurb: 'Business email campaign setup, branded email template, welcome email and mailing list setup.' },
+  { code: 'business_templates', name: 'Business Template Pack', min: 1500, max: 1500, type: 'digital', blurb: 'Invoice, quotation, business expense tracker and customer record templates.' },
+  { code: 'mini_crm', name: 'Mini CRM Setup', min: 10000, max: 10000, type: 'automation', blurb: 'Customer database, lead tracking, sales pipeline and follow-up reminders.' },
 ];
 
 export const DEPOSIT_THRESHOLD = 15000; // jobs OVER £150 need a deposit
