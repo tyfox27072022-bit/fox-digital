@@ -38,7 +38,7 @@ Cloudflare Workers AI remains available as the final fallback. Gemini and Groq a
    `npx.cmd wrangler secret put GROQ_API_KEY --name fox-digital`
    `npx.cmd wrangler secret put GEMINI_API_KEY --name fox-digital`
 3. Enable the external-provider router by adding the Worker variable `EXTERNAL_AI_ENABLED=1` in Cloudflare Workers & Pages > fox-digital > Settings > Variables and Secrets, then deploy.
-4. Optional model overrides: `GROQ_MODEL` (default `llama-3.3-70b-versatile`) and `GEMINI_MODEL` (default `gemini-2.5-flash`).
+4. Optional model overrides: `GROQ_MODEL` (default `openai/gpt-oss-120b`) and `GEMINI_MODEL` (default `gemini-2.5-flash`).
 
 Provider order is Groq, Gemini, then Cloudflare Workers AI. Failed providers are recorded in Activity logs and the next provider is tried. The dashboard lists configured/enabled providers and the Test AI action displays the provider, model and response.
 
