@@ -73,8 +73,6 @@ export async function handleStripeWebhook(request, env) {
   if (raw.length > 256_000) return Response.json({ error: 'Payload too large' }, { status: 413 });
   const signature = request.headers.get('stripe-signature');
   if (!(await verifyStripeSignature(raw, signature, env.STRIPE_WEBHOOK_SECRET))) {
-    await env.DB.prepare("INSERT INTO audit_logs (id, actor, action, detail, created_at) VALUES (?,?,?,?,?)")
-      .bind(uid(), 'stripe', 'webhook.signature_rejected', 'Invalid signature or timestamp', now()).run();
     return Response.json({ error: 'Invalid signature' }, { status: 400 });
   }
   let event;
