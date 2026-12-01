@@ -3,21 +3,24 @@
 ## Verified in the live environment (1 December 2026)
 
 - Fox Digital Worker is deployed at `https://fox-digital.quinnlanfox20.workers.dev`.
-- Cloudflare Workers Builds is connected to the GitHub repository's `main` branch. The latest build for commit `c163621d696ac50c8ad24b0245d864e0e33cd57a` completed successfully.
-- The successful build ran `npm run build`, generated the public site and dashboard, read 25 files from `dist/public`, and completed `npx wrangler deploy`. The resulting Worker version received 100% of traffic.
+- Cloudflare Workers Builds is connected to the GitHub repository's `main` branch.
+- The latest build for commit `c39f8d2a9d4d18537be28e188a75b0249af7906d` completed with `build_outcome=success`. This is the deployment containing the delayed Stripe payment-event handling and privacy notice changes from PRs #17 and #18.
+- Earlier successful builds also completed `npm run build`, read the generated public assets from `dist/public`, and completed `npx wrangler deploy`; the resulting Worker version received 100% of traffic. The latest build record reports success; no separate browser-level verification was performed for that build.
 - The Worker is configured with the D1 database and static asset binding. The public site is served at `/`, the owner dashboard at `/app/`, and API routes at `/api/`.
 - Production D1 contains the checkout orders table and Stripe webhook inbox table; the migration history includes migrations `0008` and `0009`.
 - The production database contains one owner user. The initial owner account has therefore already been created; do not repeat first-time setup or reset the account unless deliberately requested.
 - External AI routing is enabled. Previous live D1 audit records showed successful responses from Groq using `openai/gpt-oss-120b`. Gemini is configured as a fallback but has not been independently forced and verified.
 - Read-only inspection of the connected Stripe account confirmed the configured live payment links are active, in GBP, and match the fixed prices in `packages/shared/pricing.js`. These legacy links are no longer used by the public catalogue.
 - The Stripe webhook destination was configured with the required event types. Its signing secret is stored as a Cloudflare Worker secret, but the secret value cannot be read back to independently verify that it matches the endpoint.
+- The latest read-only Worker settings inspection did not find a `STRIPE_PUBLISHABLE_KEY` binding. A genuine publishable key must be copied from the Stripe Dashboard and configured as a Worker variable before embedded checkout can be used.
 - These checks did not create a payment, subscription, refund, or other Stripe transaction.
 
-## Tested (Node 22, Linux)
+## Tested (historical verification)
 
 - 6 end-to-end tests: real Worker code and migrations on Node's SQLite (D1 stand-in), full enquiry-to-payment flow, security checks, emergency stop, query limits, Discord logic against a fake Discord API.
 - Browser run (Chromium): enquiry form, status page, owner setup, full cycle, every dashboard section opens, ZIP download, phone width.
 - GitHub Actions CI for PR #8 passed on Ubuntu and Windows.
+- PR #18 adds a regression test for delayed payment failure/success ordering. The GitHub connector returned no workflow runs and no combined status checks for its merge commit at the time of this verification; this does not establish that the test was executed.
 
 ## Not tested
 
