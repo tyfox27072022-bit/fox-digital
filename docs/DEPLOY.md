@@ -33,7 +33,7 @@ Open `/app/`, enter the setup token, create the owner account, then AI / setting
 
 Cloudflare Workers AI remains available as the final fallback. Gemini and Groq are optional and are **disabled unless explicitly enabled**.
 
-1. Create your own API keys in the official provider consoles. Keep both accounts on a free tier and do not enable billing.
+1. Create your own API keys in the official provider consoles. For Groq, stay on the **Free** account tier: upgrading to Developer requires a payment method and usage is billed. Do not add a payment method or upgrade. For Gemini, use the free tier and do not switch the project to paid billing.
 2. From PowerShell in the repository folder, add each key as a Worker secret (paste the key only into the Wrangler prompt; never into chat or Git):
    `npx.cmd wrangler secret put GROQ_API_KEY --name fox-digital`
    `npx.cmd wrangler secret put GEMINI_API_KEY --name fox-digital`
@@ -42,4 +42,4 @@ Cloudflare Workers AI remains available as the final fallback. Gemini and Groq a
 
 Provider order is Groq, Gemini, then Cloudflare Workers AI. Failed providers are recorded in Activity logs and the next provider is tried. The dashboard lists configured/enabled providers and the Test AI action displays the provider, model and response.
 
-**Free-tier warning:** the app never intentionally selects a paid product or sends requests when external AI is disabled. However, API providers control account billing and free-tier eligibility; software cannot guarantee that an account with billing enabled will not incur charges. Keep billing disabled and check each provider's current quota and terms. Never paste API keys into GitHub source files or ChatGPT.
+**Free-tier and privacy warning:** Gemini's free tier is available only for selected models and has usage limits; Google states free-tier content may be used to improve its products. Do not send sensitive customer data to it. Groq's Free account has rate limits; upgrading to Developer requires a payment method and charges for usage. This app does not select a paid product deliberately, but cannot prevent charges if you upgrade or enable billing in a provider account. Keep both accounts on their free tiers, check current quotas, and never paste API keys into GitHub source files or ChatGPT.
