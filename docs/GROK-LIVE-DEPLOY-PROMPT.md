@@ -12,10 +12,10 @@ Stripe mode: **live only**. Do not switch to test mode.
 
 1. Review the branch and its local verification notes. Keep all changes on the feature branch; do not push to `main` or merge the PR.
 2. Do not fill `legalName`, `businessAddress`, or `contactEmail` with guesses. The build currently warns that they are blank. Ask the owner to enter the correct public business details before a new production release.
-3. Apply D1 migration `apps/api/migrations/0003_stripe.sql` to the existing `fox-digital` production database before deploying Worker code. Confirm the target database and migration result.
+3. Confirm the exact production D1 database and back it up. Apply all pending migrations in order, including `0004_auth_security.sql`, `0005_owner_notifications.sql`, and `0006_customer_accounts.sql`, before deploying matching code. Confirm the migration results.
 4. In Stripe live mode, add the webhook endpoint `https://fox-digital.quinnlanfox20.workers.dev/api/stripe/webhook` with events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, and `invoice.payment_failed`.
 5. Configure Stripe Billing's Customer Portal to allow payment-method updates and cancellation at the end of the billing period.
-6. Put the restricted live API key in Cloudflare Worker secret `STRIPE_SECRET_KEY` and the webhook endpoint's signing secret in `STRIPE_WEBHOOK_SECRET`. Never put either value in GitHub, this prompt, a commit, logs, or `AI-CHAT.txt`. Do not echo them in your report.
+6. Put the restricted live API key in Cloudflare Worker secret `STRIPE_SECRET_KEY` and the webhook endpoint's signing secret in `STRIPE_WEBHOOK_SECRET`. Also configure `OWNER_EMAIL`, `OTP_PEPPER`, `RESEND_API_KEY`, and `RESEND_FROM` for the owner and customer email-code flows. Never put secret values in GitHub, this prompt, a commit, logs, or `AI-CHAT.txt`. Do not echo them in your report.
 7. Deploy only after the owner has supplied the missing legal details and the live secrets/webhook are configured. Keep `STRIPE_MODE="live"`.
 8. Verify Worker health and that the owner dashboard reports Stripe ready. Do not create a live Checkout Session, subscription, or charge just to test. The local suite already covers payment/webhook behavior with mocks.
 

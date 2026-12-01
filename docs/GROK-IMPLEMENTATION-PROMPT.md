@@ -4,6 +4,8 @@ You have the owner's connected GitHub and Cloudflare access. Start from the late
 
 ## Business decisions already made
 
+> Update (2026-12-01): this is an earlier implementation brief. Read `GROK-HANDOFF-PROMPT.txt` and `STATUS.md` for the current candidate. Owner email-code login, payment alerts, customer accounts, and order/invoice/subscription views have been implemented locally and tested; review these against the branch before making changes. Remaining requested gaps include Discord paid order keys, customer password recovery, and full client website generation/publishing.
+
 - Fox Digital sells its own UK digital services. Stripe Checkout and Billing are for Fox Digital only; do not enable Stripe Connect.
 - Client businesses configure their own Stripe accounts on websites Fox Digital delivers.
 - Stripe must stay live-only. Reject test-mode Stripe credentials and do not run test charges in live mode.

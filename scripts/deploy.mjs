@@ -34,11 +34,26 @@ await import('./build.mjs');
 wrangler(['d1', 'migrations', 'apply', 'fox-digital', '--remote']);
 wrangler(['deploy']);
 
-const existing = wrangler(['secret', 'list'], { capture: true });
-if (!existing.includes('AUTH_PEPPER')) wrangler(['secret', 'put', 'AUTH_PEPPER'], { input: randomBytes(32).toString('hex') });
-if (!existing.includes('SETUP_TOKEN')) {
-  const token = randomBytes(16).toString('hex');
-  wrangler(['secret', 'put', 'SETUP_TOKEN'], { input: token });
-  console.log(`\nSETUP TOKEN (copy now, used once to create your owner account):\n${token}\n`);
+let existing = wrangler(['secret', 'list'], { capture: true });
+const hasSecret = (name) => new RegExp(`\\b${name}\\b`).test(existing);
+for (const name of ['AUTH_PEPPER', 'OTP_PEPPER']) {
+  if (!hasSecret(name)) {
+    wrangler(['secret', 'put', name], { input: randomBytes(32).toString('hex') });
+    existing += `\n${name}`;
+  }
 }
+let firstSetupToken = '';
+if (!hasSecret('SETUP_TOKEN')) {
+  firstSetupToken = randomBytes(16).toString('hex');
+  wrangler(['secret', 'put', 'SETUP_TOKEN'], { input: firstSetupToken });
+  existing += '\nSETUP_TOKEN';
+}
+for (const name of ['OWNER_EMAIL', 'RESEND_API_KEY', 'RESEND_FROM']) {
+  if (!hasSecret(name)) {
+    console.log(`\nCloudflare will securely prompt for ${name}. Use your verified owner inbox, Resend API key, and verified sender address.`);
+    wrangler(['secret', 'put', name]);
+    existing += `\n${name}`;
+  }
+}
+if (firstSetupToken) console.log(`\nSETUP TOKEN (copy now, used once to create your owner account):\n${firstSetupToken}\n`);
 console.log('\nDone. Open the workers.dev address shown above. The dashboard is at /app/.');

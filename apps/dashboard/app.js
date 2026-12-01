@@ -1,18 +1,11 @@
 // Owner dashboard. All data is inserted as text nodes (never innerHTML), so lead input cannot inject markup.
 const API = (window.FOX_API || '').replace(/\/$/, '');
 const root = document.getElementById('app');
-// Token is kept in localStorage, with an in-memory fallback if storage is unavailable.
-let memoryToken = null;
-const store = {
-  get: () => { try { return localStorage.getItem('fox_token') || memoryToken; } catch { return memoryToken; } },
-  set: (v) => { memoryToken = v; try { v ? localStorage.setItem('fox_token', v) : localStorage.removeItem('fox_token'); } catch {} },
-};
 
 async function api(path, body) {
-  const res = await fetch(API + path, { method: body === undefined ? 'GET' : 'POST', headers: { ...(body !== undefined && { 'Content-Type': 'application/json' }), ...(store.get() && { Authorization: `Bearer ${store.get()}` }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(API + path, { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', headers: { ...(body !== undefined && { 'Content-Type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && store.get() && !path.startsWith('/api/auth/')) { store.set(null); render(); }
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) { const error = new Error(data.error || `Request failed (${res.status})`); error.status = res.status; throw error; }
   return data;
 }
 
@@ -50,11 +43,11 @@ const table = (cols, rows, empty = 'Nothing here yet.') => rows.length
   : h('p', { class: 'muted' }, empty);
 const list = async (name) => (await api(`/api/list/${name}`)).rows;
 
-function field(label, name, { type = 'text', value = '', options, required } = {}) {
+function field(label, name, { type = 'text', value = '', options, required, autocomplete } = {}) {
   let input;
   if (type === 'textarea') input = h('textarea', { name, required }, value);
   else if (options) input = h('select', { name }, options.map(([v, t]) => h('option', { value: v, selected: v === value }, t)));
-  else input = h('input', { name, type, value, required, autocomplete: type === 'password' ? 'current-password' : 'off' });
+  else input = h('input', { name, type, value, required, autocomplete: autocomplete || (type === 'password' ? 'current-password' : 'off') });
   return h('label', {}, label, input);
 }
 function form(fields, submit, onSubmit) {
@@ -101,7 +94,7 @@ const agentTable = (agents, toggles) => table([['Agent', (a) => a.name], ['Statu
 async function overview(o) {
   const f = o.finance;
   return [h('div', { class: 'row' }, act('Run full business cycle', runCycle)),
-    h('h3', {}, 'Business'), h('div', { class: 'cards' }, stat('Revenue received', money(f.revenue)), stat('This month (target £500–£1,000)', money(f.revenue_month)), stat('Outstanding', money(f.outstanding)), stat('Customers', f.customers), stat('Leads', f.leads), stat('Open projects', f.open_projects), stat('Open invoices', f.open_invoices), stat('Pending approvals', f.pending_approvals)),
+    h('h3', {}, 'Business'), h('div', { class: 'cards' }, stat('Revenue received', money(f.revenue)), stat('This month (target £500–£1,000)', money(f.revenue_month)), stat('Outstanding', money(f.outstanding)), stat('Customers', f.customers), stat('Customer accounts', o.customerAccounts || 0), stat('Payment alerts', o.notifications?.unread || 0), stat('Leads', f.leads), stat('Open projects', f.open_projects), stat('Open invoices', f.open_invoices), stat('Pending approvals', f.pending_approvals)),
     h('h3', {}, 'Agent status'), agentTable(o.agents)];
 }
 
@@ -236,37 +229,70 @@ async function settings(o) {
 }
 async function security(o) {
   return [h('div', { class: 'card' }, h('p', {}, o.stopped ? 'Emergency stop is ON. Autonomous actions and approvals are paused.' : 'Autonomous actions are running.'), act(o.stopped ? 'Turn emergency stop off' : 'EMERGENCY STOP', async () => { if (o.stopped && !confirm('Resume autonomous actions?')) return false; await api('/api/emergency-stop', { on: !o.stopped }); }, { cls: o.stopped ? '' : 'danger' })),
-    h('h3', {}, 'Change password'), form([field('Current password', 'current', { type: 'password', required: true }), field('New password (12+ characters)', 'next', { type: 'password', required: true })], 'Change and sign out', async (v) => { await api('/api/auth/password', v); store.set(null); render(); }),
-    h('h3', {}, 'Session'), act('Sign out', async () => { await api('/api/auth/logout', {}); store.set(null); }, { cls: 'ghost' })];
+    h('h3', {}, 'Change password'), form([field('Current password', 'current', { type: 'password', required: true }), field('New password (12+ characters)', 'next', { type: 'password', required: true, autocomplete: 'new-password' })], 'Change and sign out', async (v) => { await api('/api/auth/password', v); await render(); }),
+    h('h3', {}, 'Session'), act('Sign out', async () => { await api('/api/auth/logout', {}); }, { cls: 'ghost' })];
 }
 
-const PAGES = { overview: ['Overview', overview], agents: ['AI agents', agents], leads: ['Leads', leads], customers: ['Customers', customers], pipeline: ['Sales pipeline', pipeline], projects: ['Projects', projects], website: ['Website builder', websitePage], discord: ['Discord', discordPage], marketing: ['Marketing', marketing], support: ['Support', support], finance: ['Finance', finance], invoices: ['Invoices', invoices], approvals: ['Approvals', approvals], logs: ['Activity logs', logs], settings: ['AI / settings', settings], security: ['Security', security], lead: ['Lead', leadPage, 'leads'], project: ['Project', projectPage, 'projects'] };
+async function paymentAlerts(o) {
+  const rows = o.notifications?.rows || [];
+  const content = rows.length ? h('div', { class: 'cards' }, rows.map((n) => h('article', { class: 'card' },
+    h('div', { class: 'row' }, h('strong', {}, 'Payment received'), pill(n.read_at ? 'read' : 'new')),
+    h('p', {}, 'Invoice ' + n.invoice_number + ' ? ' + money(n.amount_pence)),
+    h('p', { class: 'muted' }, 'Received ' + when(n.created_at) + ' ? Email: ' + String(n.email_status).replace(/_/g, ' ')),
+    h('div', { class: 'row' },
+      !n.read_at && act('Mark read', () => api('/api/notifications/' + n.id + '/read'), { cls: 'ghost' }),
+      n.email_status !== 'sent' && o.email?.ownerNotices && act('Retry owner email', () => api('/api/notifications/' + n.id + '/email'), { cls: 'ghost', done: 'Email status updated' }),
+    )))) : h('p', { class: 'muted' }, 'No paid Stripe invoices have arrived yet.');
+  return [h('p', { class: 'muted' }, o.email?.ownerNotices ? 'Paid Stripe invoices are recorded here and sent to the configured owner email.' : 'Paid order notices will still appear here. Configure Resend and the owner email to enable email alerts.'), content];
+}
 
+const PAGES = { overview: ['Overview', overview], alerts: ['Payment alerts', paymentAlerts], agents: ['AI agents', agents], leads: ['Leads', leads], customers: ['Customers', customers], pipeline: ['Sales pipeline', pipeline], projects: ['Projects', projects], website: ['Website builder', websitePage], discord: ['Discord', discordPage], marketing: ['Marketing', marketing], support: ['Support', support], finance: ['Finance', finance], invoices: ['Invoices', invoices], approvals: ['Approvals', approvals], logs: ['Activity logs', logs], settings: ['AI / settings', settings], security: ['Security', security], lead: ['Lead', leadPage, 'leads'], project: ['Project', projectPage, 'projects'] };
+
+let pendingOwnerChallenge = null;
 async function loginPage() {
   const { needsSetup } = await api('/api/auth/state');
-  root.replaceChildren(h('div', { class: 'login' }, h('h2', {}, 'Fox Digital AI'), h('p', { class: 'muted' }, needsSetup ? 'Create the owner account.' : 'Owner sign in.'),
-    form([needsSetup && field('Setup token', 'setupToken', { type: 'password', required: true }), field('Email', 'email', { type: 'email', required: true }), field(needsSetup ? 'Password (12+ characters)' : 'Password', 'password', { type: 'password', required: true })], needsSetup ? 'Create account' : 'Sign in',
-      async (v) => { store.set((await api(needsSetup ? '/api/auth/setup' : '/api/auth/login', v)).token); await render(); })));
+  if (pendingOwnerChallenge) {
+    const pin = h('input', { name: 'pin', type: 'text', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: 6, autocomplete: 'one-time-code', required: true, autofocus: true });
+    root.replaceChildren(h('div', { class: 'login' }, h('h2', {}, 'Check the owner email'), h('p', { class: 'muted' }, 'Enter the six-digit code sent to the configured owner email. The code expires in 10 minutes and works once.'),
+      form(h('label', {}, 'Email verification code', pin), 'Verify and sign in', async (v) => {
+        await api('/api/auth/verify', { challengeId: pendingOwnerChallenge, pin: v.pin });
+        pendingOwnerChallenge = null;
+        await render();
+      })));
+    pin.focus();
+    return;
+  }
+  root.replaceChildren(h('div', { class: 'login' }, h('h2', {}, 'Fox Digital'), h('p', { class: 'muted' }, needsSetup ? 'Create the owner account.' : 'Sign in with your password. We will email a verification code for this session.'),
+    form([needsSetup && field('Setup token', 'setupToken', { type: 'password', required: true }), field('Owner email', 'email', { type: 'email', required: true, autocomplete: 'username' }), field(needsSetup ? 'Password (12+ characters)' : 'Password', 'password', { type: 'password', required: true, autocomplete: needsSetup ? 'new-password' : 'current-password' })], needsSetup ? 'Create account' : 'Continue to email code',
+      async (v) => {
+        const result = await api(needsSetup ? '/api/auth/setup' : '/api/auth/login', v);
+        pendingOwnerChallenge = result.challengeId;
+        await loginPage();
+      })));
 }
 
 let renderId = 0, lastRoute = '';
 async function render() {
   const mine = ++renderId;
   try {
-    if (!store.get()) return await loginPage();
+    await api('/api/auth/session');
     const [key = 'overview', id] = location.hash.slice(1).split('/');
     const [title, page, parent] = PAGES[key] || PAGES.overview;
-    const [o, s] = await Promise.all([api('/api/overview'), api('/api/settings')]);
-    const content = await page({ ...o, ...s }, id);
+    const [o, s, notifications] = await Promise.all([api('/api/overview'), api('/api/settings'), api('/api/notifications')]);
+    const content = await page({ ...o, ...s, notifications }, id);
     if (mine !== renderId) return;
-    const nav = h('nav', { 'aria-label': 'Sections' }, Object.entries(PAGES).filter(([, v]) => !v[2]).map(([k, [t]]) => h('a', { href: `#${k}`, 'aria-current': (parent || key) === k ? 'page' : false }, t, k === 'approvals' && o.finance.pending_approvals > 0 && h('span', { class: 'badge' }, String(o.finance.pending_approvals)))));
+    const nav = h('nav', { 'aria-label': 'Sections' }, Object.entries(PAGES).filter(([, v]) => !v[2]).map(([k, [t]]) => h('a', { href: '#' + k, 'aria-current': (parent || key) === k ? 'page' : false }, t,
+      k === 'approvals' && o.finance.pending_approvals > 0 && h('span', { class: 'badge' }, String(o.finance.pending_approvals)),
+      k === 'alerts' && notifications.unread > 0 && h('span', { class: 'badge' }, String(notifications.unread)))));
     const y = scrollY;
     root.replaceChildren(h('div', { class: 'layout' }, h('aside', {}, h('h1', {}, 'Fox Digital AI'), nav), h('main', {}, o.stopped && h('div', { class: 'alert' }, 'Emergency stop is on.'), h('h2', {}, title), [content].flat(Infinity).filter(Boolean))));
     root.querySelector('[aria-current=page]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
     scrollTo(0, lastRoute === location.hash ? y : 0); lastRoute = location.hash;
   } catch (e) {
-    if (!store.get()) return;
-    root.replaceChildren(h('div', { class: 'login' }, h('p', {}, e.message), h('div', { class: 'row' }, act('Try again', () => true), act('Sign out', () => store.set(null), { cls: 'ghost' }))));
+    if (e.status === 401) {
+      try { return await loginPage(); } catch (loginError) { e = loginError; }
+    }
+    root.replaceChildren(h('div', { class: 'login' }, h('p', {}, e.message), h('div', { class: 'row' }, act('Try again', () => true))));
   }
 }
 addEventListener('hashchange', render);

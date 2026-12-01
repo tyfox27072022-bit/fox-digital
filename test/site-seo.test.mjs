@@ -15,12 +15,17 @@ const config = JSON.parse(readFileSync(join(root, 'site.config.json'), 'utf8'));
 test('public site emits canonical metadata, sitemap and safe indexing controls', () => {
   const home = read('index.html');
   const status = read('status.html');
+  const account = read('account.html');
   const canonical = 'https://fox-digital.quinnlanfox20.workers.dev/';
   assert.match(home, new RegExp(`<link rel="canonical" href="${canonical.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}">`));
   assert.match(home, /property="og:title"/);
   assert.match(home, /property="og:image"/);
   assert.match(home, new RegExp(`name="google-site-verification" content="${config.googleSiteVerification}"`));
   assert.match(status, /name="robots" content="noindex, nofollow"/);
+  assert.match(account, /name="robots" content="noindex, nofollow"/);
+  assert.match(account, /Customer account/);
+  assert.match(account, /account\.js/);
+  assert.match(read('account.js'), /customer\/dashboard/);
   assert.doesNotMatch(status, /application\/ld\+json/);
 
   const robots = read('robots.txt');
@@ -34,6 +39,7 @@ test('public site emits canonical metadata, sitemap and safe indexing controls',
     'https://fox-digital.quinnlanfox20.workers.dev/portfolio.html',
     'https://fox-digital.quinnlanfox20.workers.dev/payment.html',
   ]);
+  assert.equal(urls.some((url) => url.endsWith('/account.html')), false, 'account page is private and not in the public sitemap');
 });
 
 test('home page Organization JSON-LD is valid and does not invent ratings or addresses', () => {

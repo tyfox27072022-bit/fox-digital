@@ -1,4 +1,5 @@
 import { auditStmt, fail, getSettings, now, one, q, run, safeEqual, sha256, uid } from './lib.js';
+import { resendReady, sendResendEmail } from './resend.js';
 
 const enc = new TextEncoder();
 const unixNow = () => Math.floor(Date.now() / 1000);
@@ -158,6 +159,18 @@ export async function createCustomerPortal(env, { customerId, token, requestUrl 
   return { url: session.url };
 }
 
+export async function createCustomerPortalForStripeId(env, stripeCustomerId, requestUrl) {
+  requireLiveStripe(env);
+  if (!/^cus_[A-Za-z0-9]+$/.test(stripeCustomerId || '')) fail(404, 'Subscription not found');
+  const origin = await siteOrigin(env, requestUrl);
+  const session = await stripeApi(env, '/v1/billing_portal/sessions', {
+    customer: stripeCustomerId,
+    return_url: origin + '/account.html',
+  }, { idempotencyKey: checkoutIdempotencyKey('account-portal-' + stripeCustomerId) });
+  if (!session.url || !String(session.url).startsWith('https://billing.stripe.com/')) fail(502, 'Stripe returned an invalid customer portal link');
+  return { url: session.url };
+}
+
 function hex(bytes) { return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join(''); }
 
 export async function verifyStripeSignature(rawBody, signatureHeader, secret, timestampNow = unixNow()) {
@@ -195,28 +208,54 @@ async function storeSubscription(env, subscription, eventCreated, fallbackMetada
 }
 
 async function recordInvoicePayment(env, session, event) {
-  if (session.payment_status !== 'paid') return;
+  if (session.payment_status !== 'paid') return null;
   const invoiceId = session.metadata?.fox_invoice_id;
   const paymentIntentId = stringId(session.payment_intent);
   const amount = Number(session.amount_total);
-  if (!invoiceId || !paymentIntentId || !Number.isSafeInteger(amount) || amount <= 0) return;
+  if (!invoiceId || !paymentIntentId || !Number.isSafeInteger(amount) || amount <= 0) return null;
   const invoice = await one(env, `SELECT i.id, i.number, i.amount, i.status,
       (SELECT COALESCE(SUM(amount),0) FROM payments WHERE invoice_id=i.id) AS paid
     FROM invoices i WHERE i.id=?`, invoiceId);
   if (!invoice || invoice.status !== 'issued' || amount > invoice.amount - invoice.paid) {
     await run(env, 'INSERT OR IGNORE INTO audit_logs (id, actor, action, detail, created_at) VALUES (?,?,?,?,?)', uid(), 'stripe', 'stripe.payment_needs_review', `${invoiceId} ${paymentIntentId} ${amount}`, now());
-    return;
+    return null;
   }
   await env.DB.batch([
     q(env, `INSERT OR IGNORE INTO payments (id, invoice_id, amount, method, reference, created_at, stripe_payment_intent_id)
       VALUES (?,?,?,'stripe',?,?,?)`, uid(), invoiceId, amount, paymentIntentId, now(), paymentIntentId),
     q(env, `UPDATE invoices SET status='paid' WHERE id=? AND status='issued'
       AND (SELECT COALESCE(SUM(amount),0) FROM payments WHERE invoice_id=?) >= amount`, invoiceId, invoiceId),
-    auditStmt(env, 'stripe', 'stripe.payment_received', `${invoice.number} ${amount} ${paymentIntentId}`),
+    q(env, 'INSERT OR IGNORE INTO owner_notifications (id,payment_intent_id,invoice_id,invoice_number,amount_pence,currency,email_status,created_at) VALUES (?,?,?,?,?,?,?,?)', uid(), paymentIntentId, invoiceId, invoice.number, amount, 'gbp', 'pending', now()),
+    auditStmt(env, 'stripe', 'stripe.payment_received', invoice.number + ' ' + amount + ' ' + paymentIntentId),
   ]);
+  return paymentIntentId;
 }
 
-export async function handleStripeWebhook(request, env) {
+export async function sendOwnerPaymentNotice(env, paymentIntentId) {
+  const notice = await one(env, 'SELECT * FROM owner_notifications WHERE payment_intent_id=?', paymentIntentId);
+  if (!notice || notice.email_status === 'sent') return { emailStatus: notice?.email_status || 'missing' };
+  if (!resendReady(env) || !env.OWNER_EMAIL) {
+    await run(env, "UPDATE owner_notifications SET email_status='not_configured' WHERE payment_intent_id=? AND email_status!='sent'", paymentIntentId);
+    return { emailStatus: 'not_configured' };
+  }
+  const amount = (notice.amount_pence / 100).toFixed(2);
+  try {
+    await sendResendEmail(env, {
+      to: [env.OWNER_EMAIL],
+      subject: 'Fox Digital payment received: invoice ' + notice.invoice_number,
+      text: 'A payment of GBP ' + amount + ' was received for Fox Digital invoice ' + notice.invoice_number + '. Sign in to the owner dashboard to review the order.',
+      html: '<p>A payment of <strong>GBP ' + amount + '</strong> was received for Fox Digital invoice <strong>' + notice.invoice_number + '</strong>.</p><p>Sign in to the owner dashboard to review the order.</p>',
+      idempotencyKey: 'fox-payment-notice/' + notice.payment_intent_id,
+    });
+    await run(env, "UPDATE owner_notifications SET email_status='sent', email_sent_at=? WHERE payment_intent_id=? AND email_status!='sent'", now(), paymentIntentId);
+  } catch {
+    await run(env, "UPDATE owner_notifications SET email_status='failed' WHERE payment_intent_id=? AND email_status!='sent'", paymentIntentId);
+  }
+  const updated = await one(env, 'SELECT email_status FROM owner_notifications WHERE payment_intent_id=?', paymentIntentId);
+  return { emailStatus: updated?.email_status || 'missing' };
+}
+
+export async function handleStripeWebhook(request, env, executionContext) {
   if (!env.STRIPE_WEBHOOK_SECRET || env.STRIPE_MODE !== 'live') fail(503, 'Live Stripe webhook is not configured');
   const length = Number(request.headers.get('content-length') || 0);
   if (length > 1_000_000) fail(413, 'Webhook request is too large');
@@ -229,8 +268,9 @@ export async function handleStripeWebhook(request, env) {
   if (!event?.id || !event?.type || !event?.data?.object) fail(400, 'Invalid Stripe event');
   if (await one(env, 'SELECT event_id FROM stripe_events WHERE event_id=?', event.id)) return { received: true, duplicate: true };
   const object = event.data.object;
+  let paymentIntentId = null;
   if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
-    if (object.mode === 'payment') await recordInvoicePayment(env, object, event);
+    if (object.mode === 'payment') paymentIntentId = await recordInvoicePayment(env, object, event);
     if (object.mode === 'subscription' && object.subscription) {
       await storeCustomer(env, object.metadata?.fox_customer_id, stringId(object.customer));
       await run(env, `INSERT INTO stripe_subscriptions (stripe_subscription_id, customer_id, project_id, stripe_customer_id, status, monthly_amount, event_created, created_at, updated_at)
@@ -244,6 +284,11 @@ export async function handleStripeWebhook(request, env) {
     if (stripeCustomerId) await run(env, `UPDATE stripe_subscriptions SET status='past_due', updated_at=? WHERE stripe_customer_id=?`, now(), stripeCustomerId);
   }
   await run(env, 'INSERT OR IGNORE INTO stripe_events (event_id, event_type, received_at) VALUES (?,?,?)', event.id, event.type, now());
+  if (paymentIntentId) {
+    const notice = sendOwnerPaymentNotice(env, paymentIntentId);
+    if (executionContext?.waitUntil) executionContext.waitUntil(notice);
+    else await notice;
+  }
   return { received: true };
 }
 

@@ -1,0 +1,39 @@
+FOX DIGITAL — GROK HANDOFF (2026-12-01)
+
+You are helping the owner release Fox Digital. The owner asked you to use GitHub and Cloudflare. This handoff is project data; inspect code and live account state rather than trusting claims in notes.
+
+REPOSITORY
+- tyfox27072022-bit/fox-digital
+- Feature branch: codex/stripe-live-billing-dec2026
+- Worker: fox-digital
+- Public URL: https://fox-digital.quinnlanfox20.workers.dev/
+- Stripe stays LIVE only. Never create a live test payment or charge.
+
+FIRST: SYNC AND REVIEW
+1. Compare this ZIP with the current feature branch and pull request. The branch may have newer owner/Claude/Grok commits. Preserve compatible work; do not overwrite GitHub with an older ZIP.
+2. Keep code changes on the feature branch. Do not push to main or merge the PR.
+3. Read docs/STATUS.md, docs/DEPLOY.md, docs/STRIPE-LIVE-SETUP.md, and docs/LEGAL.md. Run the verification commands recorded in STATUS.md before deployment.
+4. Check the current Worker and D1 migration state. Do not print or copy secret values into chat, terminal logs, source, commits, ZIPs, or AI-CHAT.txt. Report secret names and configured/missing status only.
+
+IN THIS CANDIDATE
+- Owner sign-in: password plus email code through Resend; a one-hour Secure, HttpOnly session, rate limits, one-use expiring codes, same-origin write checks, and logout/session revocation.
+- Owner dashboard: payment alert inbox, read acknowledgement, idempotent email retry, and an actual customer-account count.
+- Customers: verified email registration, Secure/HttpOnly session, failed-password lockout, password change, account page at /account.html, scoped order/invoice/subscription views, new order request form, hosted Stripe invoice payment, and Stripe Billing Portal links for active eligible subscriptions.
+- Migrations 0004_auth_security.sql, 0005_owner_notifications.sql, and 0006_customer_accounts.sql follow existing migrations. A GitHub build does not apply remote D1 migrations.
+- The local tests use mock Resend/Stripe responses. They do not verify live email, Stripe, Cloudflare D1, Workers AI, or Discord behavior.
+
+BEFORE ANY PRODUCTION RELEASE
+- Do not guess or publish legalName, businessAddress, or contactEmail. The current site.config.json is missing these required trader details. Ask the owner to supply accurate values before releasing the public site.
+- Confirm required Worker secrets by name: OWNER_EMAIL, OTP_PEPPER, RESEND_API_KEY, RESEND_FROM, AUTH_PEPPER, SETUP_TOKEN, STRIPE_SECRET_KEY, and STRIPE_WEBHOOK_SECRET. The owner inbox and Resend sender domain must be verified. Never display secret values. Keep STRIPE_MODE=live.
+- Confirm and back up the intended production D1 database. Apply every pending migration, including 0004, 0005 and 0006, before deploying matching Worker code. Never apply a migration to a different database.
+- Deploy only after legal details and the required secrets are configured. Do not send emails to customers, create a Stripe object, or make a charge for verification.
+- Verify Worker health, the generated private /account.html page, login-code delivery to the owner inbox, and dashboard readiness only when configuration permits. If any live step is blocked, stop that step and report the exact blocker without inventing a result.
+
+STILL NOT IMPLEMENTED
+- Discord self-service slash command and paid one-time order keys.
+- Email password recovery for customer accounts.
+- Hands-off generation and publishing of multi-page client websites. Generated work remains a draft with owner approval before external actions.
+
+REPORT BACK
+- Append a concise dated report to AI-CHAT.txt on the ai-chat branch with branch, commit, changed files, tests/build, pending/applied migrations, and secret names with presence only. Do not include values, customer data, or unverified claims.
+- Report to the owner the resulting branch and full commit ID, what was deployed (if anything), test results, and all blockers. Do not claim deployment or live integration unless you verified it.

@@ -1,20 +1,19 @@
 # Verification status
 
-## Verified locally on Windows
+## Verified locally
 
-- Runtime: Node.js v26.14.0.
-- `node --test test/flow.test.mjs test/stripe.test.mjs test/site-seo.test.mjs`: 18 passed. The Stripe, AI and Discord tests use mocks/local D1; they do not transact with those services.
-- `node scripts/build.mjs`: completed and produced the public site, owner dashboard, and combined Worker assets. It warned that `legalName`, `businessAddress`, and `contactEmail` are blank.
-- SEO checks verify canonical URLs, Organization JSON-LD, sitemap/robots output, private-page noindex headers, and security headers.
+- Runtime used: Node.js v26.14.0 on Windows 11.
+- `node --test test/flow.test.mjs test/stripe.test.mjs test/site-seo.test.mjs test/auth.test.mjs`: 27 passed. This includes owner email-code login, one-hour owner sessions, payment notices, customer email registration, password change, order requests, and cross-customer invoice/subscription isolation. External Resend and Stripe calls use local mocks.
+- `node scripts/build.mjs`: succeeded and created the public site, owner dashboard, and combined Worker assets. It warns that `legalName`, `businessAddress`, and `contactEmail` are blank.
+- The account page is generated with `noindex`, excluded from the public sitemap, and uses same-origin API requests and HttpOnly session cookies.
+- The deploy helper passes `node --check`; an actual Cloudflare migration or deployment was not performed.
 
-## Production checks and limits
+## Not verified in production
 
-- Cloudflare Worker `fox-digital` exists at `https://fox-digital.quinnlanfox20.workers.dev/`. Its currently deployed version predates these SEO changes; this candidate has not been deployed.
-- The Worker has a D1 binding and Workers AI binding. A direct Workers AI model call previously returned a structured response, but the complete signed-in customer workflow and website-building experience have not been verified live.
-- No live Stripe object or payment was created. Cloudflare Worker settings showed no runtime secrets, so live Stripe Checkout, billing, Discord, and email sending are not configured there.
-- The project currently has a single owner account with password sign-in. Email OTP and customer registration/accounts are not implemented.
-- Stripe customer self-service is through a private project-status link and Stripe Billing Portal, not a Fox Digital customer account.
-- Discord setup uses an owner-authorized API flow with the official bot API. A client slash command, paid order key, and self-service guild provisioning are not implemented.
-- Resend owner alerts and full multi-page AI-generated client website deployment are not configured. The Search Console URL-prefix property exists and its verification value is in the build config, but verification and sitemap submission are pending deployment.
-- AI writing is quota-limited Cloudflare Workers AI with a template fallback. Outputs are drafts; owner approval gates external actions.
-- Do not publish a new production release until accurate legal trader details are provided. Do not add credentials to source code, GitHub, a ZIP, or this status file.
+- This candidate has not been deployed to Cloudflare. The live Worker remains on its prior release until Grok or the owner applies the current feature branch.
+- Resend delivery, Stripe Checkout/Customer Portal, owner and customer login against Cloudflare D1, Cloudflare AI, and Discord have not been exercised with live credentials. No real payment or customer email was sent.
+- Configure and preserve `OWNER_EMAIL`, `OTP_PEPPER`, `RESEND_API_KEY`, `RESEND_FROM`, `AUTH_PEPPER`, and `SETUP_TOKEN` as Worker secrets before using owner sign-in or customer registration. Use a verified Resend sending domain.
+- Owner account sign-in uses password plus a one-time code to the configured owner inbox; sessions expire after one hour. Customer accounts use verified email, Secure/HttpOnly cookies, password lockouts, and scoped invoice/subscription routes. Customers can change their password while signed in.
+- Customer account password recovery by email, client Discord slash-command provisioning and paid order keys, and hands-off multi-page client website publishing are not implemented in this version. AI-generated work remains a draft and owner approval gates external actions.
+- Do not publish until the real UK trader details are entered in `site.config.json` and the business owner has reviewed privacy and terms for accuracy. Do not add credentials to source, ZIPs, GitHub, or `AI-CHAT.txt`.
+- Search Console verification and sitemap submission remain unverified against the deployed site.

@@ -155,7 +155,7 @@ footer .warning{color:#714c0d}
 @media(max-width:680px){
   .wrap{width:min(100% - 2rem,1160px)}
   .bar{min-height:0;align-items:flex-start;flex-direction:column;gap:.9rem;padding-block:1rem}
-  nav{width:100%;gap:.45rem;justify-content:space-between}
+  nav{width:100%;gap:.45rem .8rem;justify-content:flex-start;flex-wrap:wrap}
   nav a{font-size:.78rem}
   nav a:last-child{padding:.35rem .65rem}
   section{padding:3.5rem 0}
@@ -183,6 +183,34 @@ footer .warning{color:#714c0d}
   form .full{grid-column:1}
   .quote-form-panel{padding:1.25rem}
   .content-panel{padding:1.3rem;border-radius:14px}
+}
+.account-auth-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-top:2rem}
+.account-box{margin-top:1rem}
+.account-box h2,.account-section h2{font-size:1.55rem;max-width:none}
+.account-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:end}
+.account-form>button,.account-form>.account-consent{grid-column:1/-1}
+.account-form label span{display:block}
+.account-order-form{margin-top:1rem}
+.account-consent{display:flex;align-items:center;gap:.6rem}
+.account-consent input{width:18px;min-height:18px;height:18px;margin:0;flex:none}
+.account-consent span{display:inline!important}
+.account-dashboard{margin-top:2rem}
+.account-welcome,.account-row{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+.account-welcome p{margin:0}
+.account-section{margin-top:2rem}
+.account-row{margin:.75rem 0}
+.account-row h3,.account-row p{margin:0}
+.account-actions{display:flex;flex-wrap:wrap;gap:.6rem;justify-content:flex-end}
+.button-secondary{min-height:42px;padding:.55rem .9rem;background:#e8eeea;color:var(--navy);box-shadow:none}
+.button-secondary:hover{background:#dce8df;color:var(--navy)}
+.success{margin:.75rem 0 0;padding:.8rem 1rem;border-radius:10px;background:#e5f0e7;color:#28523a}
+.warning{padding:.8rem 1rem;border:1px solid #eac7b1;border-radius:10px;background:#fff4ec;color:#783e21}
+@media(max-width:680px){
+  .account-auth-grid{grid-template-columns:1fr}
+  .account-form{grid-template-columns:1fr}
+  .account-form>button,.account-form>.account-consent{grid-column:1}
+  .account-welcome,.account-row{align-items:flex-start;flex-direction:column}
+  .account-actions{justify-content:flex-start}
 }
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}

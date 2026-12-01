@@ -9,10 +9,9 @@
     "setup": "node scripts/setup.mjs",
     "dev": "node scripts/local.mjs",
     "build": "node scripts/build.mjs",
-    "test": "node --test test/flow.test.mjs test/stripe.test.mjs test/site-seo.test.mjs",
+    "test": "node --test test/flow.test.mjs test/stripe.test.mjs test/site-seo.test.mjs test/auth.test.mjs",
     "deploy": "node scripts/deploy.mjs",
     "zip": "node scripts/package.mjs"
   },
   "devDependencies": { "wrangler": "^4.0.0" }
 }
-

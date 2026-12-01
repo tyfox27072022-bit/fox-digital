@@ -172,6 +172,11 @@ test('site-care subscription and customer portal use live hosted Stripe sessions
 
 test('paid Checkout webhook posts one payment and marks an invoice paid idempotently', async () => {
   const env = { DB: createD1().migrate(), STRIPE_MODE: 'live', STRIPE_SECRET_KEY: 'rk_live_example', STRIPE_WEBHOOK_SECRET: 'whsec_local_test' };
+  const sentNotices = [];
+  env.OWNER_EMAIL = 'owner@example.com';
+  env.RESEND_API_KEY = 're_test_only';
+  env.RESEND_FROM = 'Fox Digital <payments@example.test>';
+  env.RESEND_FETCH = async (_url, init) => { sentNotices.push({ payload: JSON.parse(init.body), key: init.headers['Idempotency-Key'] }); return new Response('{"id":"mail_payment"}', { status: 200 }); };
   await seedCustomerProject(env, { withCare: false });
   const event = { id: 'evt_payment_1', type: 'checkout.session.completed', created: Math.floor(Date.now() / 1000), data: { object: {
     id: 'cs_live_paid', mode: 'payment', payment_status: 'paid', payment_intent: 'pi_live_1', amount_total: 10000,
@@ -183,4 +188,10 @@ test('paid Checkout webhook posts one payment and marks an invoice paid idempote
   const payments = await env.DB.prepare('SELECT COUNT(*) AS n FROM payments WHERE invoice_id=?').bind('invoice_1').first();
   assert.equal(invoice.status, 'paid');
   assert.equal(payments.n, 1);
+  assert.equal(sentNotices.length, 1);
+  assert.deepEqual(sentNotices[0].payload.to, ['owner@example.com']);
+  assert.equal(sentNotices[0].payload.subject, 'Fox Digital payment received: invoice FD-0001');
+  assert.match(sentNotices[0].key, /^fox-payment-notice\//);
+  const notice = await env.DB.prepare('SELECT invoice_number,amount_pence,email_status,read_at FROM owner_notifications WHERE payment_intent_id=?').bind('pi_live_1').first();
+  assert.deepEqual({ ...notice }, { invoice_number: 'FD-0001', amount_pence: 10000, email_status: 'sent', read_at: null });
 });

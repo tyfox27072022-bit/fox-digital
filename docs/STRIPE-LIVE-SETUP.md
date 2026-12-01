@@ -7,7 +7,7 @@ The Worker is deliberately live-only: `STRIPE_MODE="live"` is set in `wrangler.t
 ## Live account setup
 
 1. In the live Stripe Dashboard, create a restricted secret key for this Worker. Grant only the live API permissions required for Checkout Sessions, Billing Portal Sessions, customer access, and subscription status. Prefer a restricted `rk_live_` key over a full secret key.
-2. Deploy the Worker code after applying `apps/api/migrations/0003_stripe.sql` to the existing D1 database.
+2. Apply all pending D1 migrations to the verified production database before deploying code. This candidate adds `0004_auth_security.sql`, `0005_owner_notifications.sql`, and `0006_customer_accounts.sql` after `0003_stripe.sql`.
 3. In Stripe's live Webhooks settings, add `https://fox-digital.quinnlanfox20.workers.dev/api/stripe/webhook` and subscribe to:
    - `checkout.session.completed`
    - `checkout.session.async_payment_succeeded`
@@ -18,7 +18,7 @@ The Worker is deliberately live-only: `STRIPE_MODE="live"` is set in `wrangler.t
 4. Copy that endpoint's live signing secret into the Cloudflare Worker secret `STRIPE_WEBHOOK_SECRET`.
 5. Add the restricted live key as the Cloudflare Worker secret `STRIPE_SECRET_KEY`. Never place either secret in `wrangler.toml`, source code, `site.config.json`, GitHub, AI-CHAT.txt, or chat.
 6. In Stripe Billing's Customer Portal settings, enable payment-method updates and subscription cancellation. Set cancellation to take effect at the end of the current billing period, matching the site terms.
-7. Sign in to `/app/` and confirm Settings and Invoices show live Stripe as connected.
+7. Configure owner email verification as described in [DEPLOY.md](DEPLOY.md), then sign in to `/app/` and confirm Settings and Invoices show live Stripe as connected.
 
 `wrangler secret put` deploys a new Worker version immediately. The Cloudflare dashboard's Worker Variables and Secrets page is also suitable. Make sure the webhook endpoint and secrets are both in live mode; Stripe keeps test and live webhook secrets separate.
 
@@ -37,6 +37,8 @@ Before deploying the new Worker code, apply the migration to the existing produc
 npx wrangler d1 migrations apply fox-digital --remote
 npx wrangler deploy
 ```
+
+Also configure Worker secrets `OWNER_EMAIL`, `OTP_PEPPER`, `RESEND_API_KEY`, and `RESEND_FROM` for owner sign-in and customer email verification. `AUTH_PEPPER` and `SETUP_TOKEN` remain required. Do not start using customer accounts before the migration and verified Resend sender are confirmed.
 
 The migration adds Stripe references and webhook records to D1. It does not create customers, products, subscriptions, or payments. If deployment is driven by GitHub, run the migration first; the normal build alone does not apply remote D1 migrations.
 

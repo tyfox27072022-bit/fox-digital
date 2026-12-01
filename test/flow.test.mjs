@@ -9,11 +9,28 @@ import { createD1 } from '../scripts/d1-shim.mjs';
 import { DEFAULT_MODEL, safeText } from '../apps/api/src/ai.js';
 import { readFileSync } from 'node:fs';
 
-const makeEnv = () => ({ DB: createD1().migrate(), SETUP_TOKEN: 'test-setup-token-123', AUTH_PEPPER: 'pepper', ALLOWED_ORIGINS: 'https://dash.example' });
+const makeEnv = () => {
+  const env = {
+    DB: createD1().migrate(),
+    SETUP_TOKEN: 'test-setup-token-123',
+    AUTH_PEPPER: 'pepper',
+    OTP_PEPPER: 'test-owner-otp-pepper-32-bytes-minimum',
+    OWNER_EMAIL: 'owner@example.com',
+    RESEND_API_KEY: 're_test_only',
+    RESEND_FROM: 'Fox Digital <auth@example.test>',
+    ALLOWED_ORIGINS: 'https://dash.example',
+    sentOwnerEmails: [],
+  };
+  env.RESEND_FETCH = async (_url, init) => {
+    env.sentOwnerEmails.push(JSON.parse(init.body));
+    return new Response('{"id":"email_test"}', { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  return env;
+};
 let maxQueries = 0;
-async function call(env, method, path, body, token, headers = {}) {
+async function call(env, method, path, body, cookie, headers = {}) {
   env.DB.stats.queries = 0;
-  const res = await worker.fetch(new Request('https://api.example' + path, { method, headers: { ...(body && { 'content-type': 'application/json' }), ...(token && { authorization: `Bearer ${token}` }), ...headers }, body: body && JSON.stringify(body) }), env);
+  const res = await worker.fetch(new Request('https://api.example' + path, { method, headers: { ...(body && { 'content-type': 'application/json' }), ...(method === 'POST' && { origin: 'https://api.example' }), ...(cookie && { cookie }), ...headers }, body: body && JSON.stringify(body) }), env);
   maxQueries = Math.max(maxQueries, env.DB.stats.queries);
   return { status: res.status, headers: res.headers, data: res.status === 204 ? null : await res.json() };
 }
@@ -22,8 +39,12 @@ const enquiry = (over = {}) => ({ businessName: 'Test Bakery', contactName: 'Sam
 async function owner(env) {
   const r = await call(env, 'POST', '/api/auth/setup', { setupToken: env.SETUP_TOKEN, email: 'owner@example.com', password: 'correct horse battery' });
   assert.equal(r.status, 200, r.data.error);
-  const token = r.data.token;
-  const api = async (method, path, body, expected = 200) => { const x = await call(env, method, path, body, token); assert.equal(x.status, expected, `${path}: ${JSON.stringify(x.data)}`); return x.data; };
+  const code = env.sentOwnerEmails.at(-1).text.match(/\b\d{6}\b/)?.[0];
+  assert.ok(code, 'owner verification email is prepared by the isolated test mailer');
+  const verified = await call(env, 'POST', '/api/auth/verify', { challengeId: r.data.challengeId, pin: code });
+  assert.equal(verified.status, 200, verified.data.error);
+  const cookie = verified.headers.get('set-cookie').split(';')[0];
+  const api = async (method, path, body, expected = 200) => { const x = await call(env, method, path, body, cookie); assert.equal(x.status, expected, `${path}: ${JSON.stringify(x.data)}`); return x.data; };
   api.rows = async (n) => (await api('GET', `/api/list/${n}`)).rows;
   api.approve = async (type, input = {}, expected = 200) => { const a = (await api.rows('approvals')).find((x) => x.type === type && x.status === 'pending'); assert.ok(a, `no pending ${type}`); return api('POST', `/api/approvals/${a.id}`, { approve: true, ...input }, expected); };
   api.cycle = async () => { for (const s of Object.keys(STEPS)) { const r = await api('POST', `/api/cycle/${s}`, {}); assert.notEqual(r.status, 'failed', s); } };
