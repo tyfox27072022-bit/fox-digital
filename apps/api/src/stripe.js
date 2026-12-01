@@ -82,9 +82,14 @@ export async function handleStripeWebhook(request, env) {
   }
   if (!SUPPORTED.has(event.type)) return Response.json({ received: true, ignored: true });
   const s = summary(event);
+  const orderId = typeof event.data.object?.metadata?.order_id === 'string' ? event.data.object.metadata.order_id : null;
   const result = await env.DB.prepare(
     'INSERT OR IGNORE INTO stripe_webhook_events (event_id,event_type,object_id,object_type,amount,currency,payment_status,customer_id,customer_email,payment_link_id,metadata,payload_summary,status,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
   ).bind(event.id,event.type,s.objectId,s.objectType,s.amount,s.currency,s.paymentStatus,s.customerId,s.customerEmail,s.paymentLinkId,s.metadata,s.payloadSummary,'pending_review',now()).run();
+  if (event.type === 'checkout.session.completed' && event.data.object?.payment_status === 'paid' && orderId) {
+    await env.DB.prepare("UPDATE checkout_orders SET status='paid', paid_at=?, stripe_customer_id=? WHERE id=? AND stripe_session_id=?")
+      .bind(now(), typeof event.data.object.customer === 'string' ? event.data.object.customer : null, orderId, event.data.object.id).run();
+  }
   if (result.meta.changes) {
     await env.DB.batch([
       auditStmt(env, 'stripe', 'webhook.received', `${event.type} ${event.id}`),
