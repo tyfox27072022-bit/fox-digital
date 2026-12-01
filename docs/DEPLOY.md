@@ -2,15 +2,23 @@
 
 One Worker serves the public site at `/`, the owner dashboard at `/app/`, and API routes at `/api/`.
 
+## Current production state
+
+- Public Worker: https://fox-digital.quinnlanfox20.workers.dev/
+- Owner dashboard: https://fox-digital.quinnlanfox20.workers.dev/app/
+- Latest site configuration and legal trader details are committed in `site.config.json`.
+- The latest Workers Build for commit `a2f7dac4e12e43ce69907acd2bfd9b27f8514e66` completed successfully, and Cloudflare reports a 100%-traffic deployment.
+- Deployment success is not the same as a browser-level or end-to-end verification. See [STATUS.md](STATUS.md).
+
 ## Before accepting customers
 
-Do not open public trading or embedded checkout until the launch blockers in [STATUS.md](STATUS.md) are cleared.
-
-- Complete `legalName`, `businessAddress` and `contactEmail` in `site.config.json`. These values are embedded into public static pages at build time. Do not put a private home address in the public repository unless you have consciously chosen to publish it; consider a suitable service address.
-- Review the privacy notice and terms against the actual business, providers and customer process.
-- Configure the genuine matching Stripe publishable key as the Worker variable `STRIPE_PUBLISHABLE_KEY`. Obtain it directly from the Fox Digital Stripe Dashboard. Never invent a key or expose `STRIPE_SECRET_KEY`.
-- Confirm the secret key and webhook signing secret belong to the intended Stripe account and endpoint. Secret values cannot be read back through the Cloudflare settings API.
-- Keep live checkout closed until a separate, explicitly approved test plan has been completed in Stripe test mode.
+- Review the privacy notice and terms against the actual business, providers and customer process. The current pages are starter drafts, not legal advice.
+- Complete a browser-level check of the public site, enquiry form and dashboard.
+- Review the consumer cancellation process, refund policy and service delivery terms before taking consumer orders.
+- Complete the ICO fee self-assessment and HMRC/self-employment checks where applicable.
+- Review Groq and Gemini privacy/data-processing terms, retention settings, quotas and billing. The public privacy notice states that relevant enquiry/project details may be routed to these providers. Keep it accurate if provider configuration changes.
+- Add edge-level rate limiting and monitoring for public endpoints.
+- Keep all public marketing, customer messages, approvals and money movement subject to owner review.
 
 ## GitHub / Cloudflare Workers Builds
 
@@ -48,17 +56,19 @@ The production D1 already contains one owner account. Do not repeat first-time s
 - Never change `AUTH_PEPPER` after account creation; doing so can invalidate password verification.
 - Keep `PBKDF2_ITERATIONS` at its configured value unless a measured Cloudflare CPU-limit problem requires a deliberate change.
 - Optional: put Cloudflare Access in front of `/app/` for an additional access layer.
+- There is currently no password-reset email flow; protect the owner credentials carefully and document a secure recovery procedure.
 
 ## AI providers
 
-Cloudflare Workers AI is bound as `AI`. Groq and Gemini are optional external providers.
+Cloudflare Workers AI is bound as `AI`. External Groq and Google Gemini routing is enabled.
 
-- External routing is disabled unless Worker variable `EXTERNAL_AI_ENABLED=1` is set.
-- Provider API keys must be stored as Worker secrets named `GROQ_API_KEY` and/or `GEMINI_API_KEY`. Never put keys in Git, public variables, screenshots or chat.
+- External routing is controlled by `EXTERNAL_AI_ENABLED=1`.
+- Provider API keys are stored as Worker secrets named `GROQ_API_KEY` and `GEMINI_API_KEY`. Never put keys in Git, public variables, screenshots or chat.
 - Provider order is Groq, Gemini, then Cloudflare Workers AI when the corresponding providers are enabled and configured.
 - Optional model overrides: `GROQ_MODEL` (default `openai/gpt-oss-120b`) and `GEMINI_MODEL` (default `gemini-2.5-flash`).
-- Provider accounts have their own quotas, terms and billing settings. A free tier is not a guarantee against charges if the account is upgraded or billing is enabled. Review each provider's current terms and privacy settings before sending customer information.
-- The public privacy notice explains that enquiry details may be sent to the configured AI provider. Keep it accurate if provider configuration changes.
+- Provider accounts have their own quotas, terms and billing settings. A free tier is not a guarantee against charges if the account is upgraded or billing is enabled.
+- Relevant enquiry/project details may be sent to the external provider handling an AI task. Do not send passwords, payment-card details or other sensitive information to AI providers.
+- Provider API calls have not yet been tested. Review provider account settings and run a controlled, non-customer-data test before relying on external routing.
 - Review all AI-generated text before sending it to a customer.
 
 ## Stripe webhook and embedded checkout
@@ -67,7 +77,7 @@ The Worker accepts signed Stripe snapshot events at:
 
 `POST https://fox-digital.quinnlanfox20.workers.dev/api/stripe/webhook`
 
-The receiver verifies the raw request body and Stripe signature timestamp (five-minute tolerance), accepts only supported event types, and stores event IDs with a unique key so duplicate deliveries are idempotent. The webhook also reconciles embedded checkout orders using their metadata order ID and Checkout Session ID.
+The receiver verifies the raw request body and Stripe signature timestamp (five-minute tolerance), accepts supported event types, and stores event IDs with a unique key so duplicate deliveries are idempotent. The webhook also reconciles embedded checkout orders using their metadata order ID and Checkout Session ID.
 
 Supported events include:
 
@@ -85,21 +95,26 @@ Supported events include:
 - `charge.dispute.created`
 - `charge.dispute.closed`
 
-Required Worker bindings:
+Configured Worker bindings include:
 
-- `STRIPE_SECRET_KEY`: secret key as a Worker secret.
-- `STRIPE_PUBLISHABLE_KEY`: matching publishable key as a Worker variable. This is currently absent from the verified production settings.
-- `STRIPE_WEBHOOK_SECRET`: signing secret for this exact webhook destination, stored as a Worker secret.
+- `STRIPE_SECRET_KEY`: secret key stored as a Worker secret.
+- `STRIPE_PUBLISHABLE_KEY`: publishable key stored as a Worker secret-text binding.
+- `STRIPE_WEBHOOK_SECRET`: signing secret for the webhook destination, stored as a Worker secret.
 
-The public checkout endpoint limits each normalized email address to five checkout-session creation attempts per rolling hour. This is an abuse-control measure, not a substitute for edge-level rate limiting or fraud monitoring. The checkout API uses a fixed server-side service catalogue. It does not accept prices from the browser. Website Care is a separate monthly subscription. For qualifying one-off projects, the checkout collects the configured deposit and retains the contract total on the order for the remaining balance to be invoiced separately.
+The owner confirmed that the existing Stripe secret and webhook signing secret are for the same account and endpoint. Secret values cannot be read back through the Cloudflare settings API, so this cannot be independently verified from the stored values.
 
-A verified checkout-session success event marks the corresponding checkout order paid only when the event says `payment_status=paid` and the metadata order ID, `client_reference_id`, exact amount, currency and session ID all match the stored order. A verified async failure marks an unpaid matching order as failed; it cannot downgrade an already-paid order. A fast success webhook may attach its session ID if the order has not saved one yet.
+**Important:** With the Stripe keys configured, public checkout may create live Checkout Sessions. It has not been tested end-to-end. No live payment or webhook delivery was made during verification. Do not invite customers to pay until a separately approved Stripe test-mode plan has verified checkout, webhook delivery, order state transitions, refunds/cancellations and subscription lifecycle. Do not use live payment methods for testing.
+
+The public checkout endpoint limits each normalized email address to five checkout-session creation attempts per rolling hour. This is an abuse-control measure, not a substitute for edge-level rate limiting or fraud monitoring. The checkout API uses a fixed server-side service catalogue and does not accept prices from the browser. Website Care is a separate monthly subscription. Qualifying one-off projects collect the configured deposit; the remaining balance must be invoiced separately.
+
+A verified checkout-session success event marks the corresponding order paid only when the event says `payment_status=paid` and the metadata order ID, `client_reference_id`, exact amount, currency and session ID all match the stored order. A verified async failure marks an unpaid matching order as failed; it cannot downgrade an already-paid order. A fast success webhook may attach its session ID if the order has not saved one yet.
 
 The webhook inbox is an audit/reconciliation signal for supported events. An inbox row by itself is not proof that an unrelated invoice, refund or subscription has been fully reconciled.
 
 ## Backups and operations
 
-- Backup D1 before migrations: `npx wrangler d1 export fox-digital --remote --output backup.sql`. Store the backup privately and do not commit it.
+- Back up D1 before migrations: `npx wrangler d1 export fox-digital --remote --output backup.sql`. Store the backup privately and do not commit it.
+- Test the restore procedure using a non-production copy before relying on backups.
 - Check Worker metrics for CPU usage; the free plan has strict per-invocation limits.
-- Review Activity/audit logs and pending approvals regularly.
+- Review activity/audit logs and pending approvals regularly.
 - Do not enable automatic customer messaging, public marketing, or money movement without explicit owner review and approval.
