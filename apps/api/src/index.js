@@ -5,6 +5,7 @@ import { parseLead, autoQuote, proposalText, scoreLead, quoteStmt, projectStmt, 
 import { decide } from './approvals.js';
 import { projectType, discordPlan } from './builders.js';
 import { provision } from './discord.js';
+import { handleDiscordInteraction } from './discord-interactions.js';
 import { invoiceHtml } from './invoice.js';
 import { ask, callsToday, dailyLimit } from './ai.js';
 
@@ -396,7 +397,12 @@ function corsHeaders(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
+    const requestUrl = new URL(request.url);
+    if (requestUrl.pathname === '/api/discord/interactions') {
+      if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+      return handleDiscordInteraction(request, env, ctx);
+    }
     const headers = corsHeaders(request, env);
     const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...headers, 'Content-Type': 'application/json' } });
     try {
