@@ -1,22 +1,21 @@
 # Verification status
 
-## Tested (Node 22, Linux)
-- 6 end-to-end tests: real Worker code and migrations on Node's SQLite (D1 stand-in), full enquiry-to-payment flow, security checks, emergency stop, query limits, Discord logic against a fake Discord API.
-- Browser run (Chromium): enquiry form, status page, owner setup, full cycle, every dashboard section opens, ZIP download, phone width.
+## Verified locally on Windows
 
-## Not tested
-- Real Workers AI calls and writing quality (tests use a stand-in).
-- Real Cloudflare deployment, Wrangler, D1 remote and cron triggers.
-- CPU time against the free 10 ms limit.
-- PowerShell scripts on Windows 11, `npm run zip` on Windows.
-- Live Discord API.
-- Android install and Capacitor build.
+- Runtime: Node.js v24.22.3.
+- `node --test test/flow.test.mjs test/stripe.test.mjs test/site-seo.test.mjs`: 18 passed. The Stripe, AI and Discord tests use mocks/local D1; they do not transact with those services.
+- `node scripts/build.mjs`: completed and produced the public site, owner dashboard, and combined Worker assets. It warned that `legalName`, `businessAddress`, and `contactEmail` are blank.
+- SEO checks verify canonical URLs, Organization JSON-LD, sitemap/robots output, private-page noindex headers, and security headers.
 
-## Known limits
-- Website packs are a single page. AI drafts the main text when deployed; check it. Contact and legal details may still be placeholders. "Pages" in the brief become sections.
-- Automation output is a starter stub to adapt.
-- Quotes and lead scores are simple rules: review each one.
-- "Orders" are accepted quotes. Invoices are printable HTML (print to PDF).
-- Dashboard lists show the latest 100 rows.
-- Single owner account; no password reset email (see DEPLOY.md to reset).
-- Settings other than the dashboard's (site text, trader details on the public site) come from site.config.json and need a redeploy.
+## Production checks and limits
+
+- Cloudflare Worker `fox-digital` exists at `https://fox-digital.quinnlanfox20.workers.dev/`. Its currently deployed version predates these SEO changes; this candidate has not been deployed.
+- The Worker has a D1 binding and Workers AI binding. A direct Workers AI model call previously returned a structured response, but the complete signed-in customer workflow and website-building experience have not been verified live.
+- No live Stripe object or payment was created. Cloudflare Worker settings showed no runtime secrets, so live Stripe Checkout, billing, Discord, and email sending are not configured there.
+- The project currently has a single owner account with password sign-in. Email OTP and customer registration/accounts are not implemented.
+- Stripe customer self-service is through a private project-status link and Stripe Billing Portal, not a Fox Digital customer account.
+- Discord setup uses an owner-authorized API flow with the official bot API. A client slash command, paid order key, and self-service guild provisioning are not implemented.
+- Resend owner alerts, Google Search Console verification/submission, and full multi-page AI-generated client website deployment are not configured.
+- AI writing is quota-limited Cloudflare Workers AI with a template fallback. Outputs are drafts; owner approval gates external actions.
+- Do not publish a new production release until accurate legal trader details are provided. Do not add credentials to source code, GitHub, a ZIP, or this status file.
+
