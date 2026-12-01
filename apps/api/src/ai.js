@@ -104,15 +104,15 @@ export async function providerStatus(env) {
   };
 }
 
-const BANNED = /testimonial|\\breviews\\b|\\brated\\b|\\b\\d[- ]star|★|https?:|www\\.|\\S@\\S|[£$€%<>]|\\[|\\d[\\d ()-]{8,}\\d/i;
-const CLAIMS = /\\b(guarantee\\w*|award\\w*|best|leading|number one|trusted|certified|accredited|insured|qualified|experienced|years?|since|established|family[- ]run|free|cheapest|expert\\w*|professionals)\\b|#1/gi;
+const BANNED = /testimonial|\breviews\b|\brated\b|\b\d[- ]star|★|https?:|www\.|\S@\S|[£$€%<>]|\[|\d[\d ()-]{8,}\d/i;
+const CLAIMS = /\b(guarantee\w*|award\w*|best|leading|number one|trusted|certified|accredited|insured|qualified|experienced|years?|since|established|family[- ]run|free|cheapest|expert\w*|professionals)\b|#1/gi;
 export function safeText(value, brief, max = 600) {
   if (typeof value !== 'string') return null;
-  const s = value.replace(/[\\u0000-\\u001F\\u007F]+/g, ' ').trim();
+  const s = value.replace(/[\u0000-\u001F\u007F]+/g, ' ').trim();
   if (!s || s.length > max || BANNED.test(s)) return null;
   const source = JSON.stringify(brief).toLowerCase();
   if ((s.match(CLAIMS) || []).some((w) => !source.includes(w.toLowerCase()))) return null;
-  if ((s.match(/\\d+/g) || []).some((n) => !source.includes(n))) return null;
+  if ((s.match(/\d+/g) || []).some((n) => !source.includes(n))) return null;
   return s;
 }
 const str = { type: 'string' };
