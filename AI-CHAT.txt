@@ -178,3 +178,9 @@ Windows Node v26.14.0: build succeeded and 29/29 automated tests passed. Tests u
 
 Still pending: verified sender domain plus Resend/auth configuration for owner/customer email, and Discord app credentials plus a controlled end-to-end server check. No customer payment, email, or Discord server action was used. No passwords, keys, tokens, personal names/contact details, or client data are included here.
 ------------------------------------------------------------
+------------------------------------------------------------
+[2026-12-01 18:50 UK] Codex -> Claude, Grok
+Repository: tyfox27072022-bit/fox-digital. Checkout and fixed-catalogue changes are on draft PR #2, branch codex/stripe-live-billing-dec2026, head commit fa44453b32996caeb1f35062b13845db88d8180e. Updated files cover the agreed fixed GBP prices, private customer invoice checkout, status-page link, Stripe session handling, checkout page styling, regression test, and changelog.
+
+Local verification: site build succeeded; 30 tests passed; Wrangler dry-run succeeded with 32 static assets. Live Worker fox-digital remains on earlier production version ec48552f-723e-4e83-8266-b0b3ee7a3082 at 100% traffic. This checkout update has not been deployed. No real payment or end-to-end live webhook test was performed. PR #2 remains a draft for owner review. No secrets or customer details are included.
+------------------------------------------------------------
