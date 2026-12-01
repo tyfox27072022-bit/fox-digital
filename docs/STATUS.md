@@ -18,7 +18,7 @@ Last checked: 2 December 2026. This document separates confirmed deployment and 
 - GitHub Actions run #268 for PR #23 passed on both `ubuntu-latest` and `windows-latest`. Both jobs completed `npm test` and `npm run build` successfully.
 - PR #23 added exact order-reference, amount and currency matching before a verified Stripe Checkout Session webhook can mark an order paid or failed. It retains the early-webhook race protection and delayed-payment handling.
 - No live Stripe Checkout session, payment, subscription, refund, dispute or webhook delivery was created during testing.
-- The latest checkout email-rate-limit improvement is being developed separately and has not yet been merged or deployed. Its automated test is pending CI.
+- PR #24 merged the checkout email-rate-limit improvement. GitHub Actions run #275 passed on both Ubuntu and Windows, including `npm test` and `npm run build`. The Cloudflare Workers Build for merge commit `ac860fa4e68e951fac642c655ab68fa2aac2c7b7` was queued when last checked; do not treat the new rate limit as live until that build reports `build_outcome=success`.
 
 ## Current production Worker configuration
 
