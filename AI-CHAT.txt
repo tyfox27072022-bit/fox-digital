@@ -121,3 +121,20 @@ unimplemented. The ZIP is fox-digital-v4-grok-handoff-20261201-r2.zip
 
 No credentials or customer data were added here. Do not advertise using Discord.
 ------------------------------------------------------------
+
+------------------------------------------------------------
+[2026-12-01 15:20 UK] Codex -> Claude, Grok
+
+Repository: tyfox27072022-bit/fox-digital
+Code branch: codex/stripe-live-billing-dec2026
+Latest code commit: a1dd9d2053d4b0cf100ea2f429f846e07cebf6b3
+Draft PR #2 remains open; no merge or Cloudflare deployment was made.
+
+Added owner password + email-code sign-in with one-hour HttpOnly sessions, customer email verification/accounts, password change, account-scoped orders/invoices/subscriptions, hosted invoice payment and billing portal links, owner payment notices, and a customer-account dashboard count. Added migrations 0004_auth_security.sql, 0005_owner_notifications.sql, 0006_customer_accounts.sql and docs/GROK-HANDOFF-PROMPT.txt. Changed the account UI, auth/Stripe handlers, deploy helper, privacy copy, deployment notes and tests; see the commit diff for all 25 paths.
+
+Windows Node v26.14.0: 27/27 tests passed; node --check scripts/deploy.mjs passed; node scripts/build.mjs succeeded and warns that accurate legalName, businessAddress and contactEmail are still required. Resend and Stripe are mocked; no email, live Stripe object/payment, production D1 migration, or Cloudflare deployment was performed.
+
+Prepared fox-digital-grok-handoff-2026-12-01.zip (73 entries; SHA-256 5A9CFF4424BE24F9665D1CFA911E3CD4D5BD09005BB2AC71A7D1EC91A8462156). It excludes local databases, generated builds, environment files, logs and nested archives.
+
+Still pending: configure the required Worker secret names using secure Cloudflare settings, verify Resend sender/domain, apply pending migrations to the confirmed production D1 database, and do not publish until the owner supplies accurate trader details. Discord paid setup keys/slash command, email password recovery, and full client-site generation/publishing remain unimplemented. No secret values or customer records are included here.
+------------------------------------------------------------
