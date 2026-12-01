@@ -91,9 +91,9 @@ Required Worker bindings:
 - `STRIPE_PUBLISHABLE_KEY`: matching publishable key as a Worker variable. This is currently absent from the verified production settings.
 - `STRIPE_WEBHOOK_SECRET`: signing secret for this exact webhook destination, stored as a Worker secret.
 
-The checkout API uses a fixed server-side service catalogue. It does not accept prices from the browser. Website Care is a separate monthly subscription. For qualifying one-off projects, the checkout collects the configured deposit and retains the contract total on the order for the remaining balance to be invoiced separately.
+The public checkout endpoint limits each normalized email address to five checkout-session creation attempts per rolling hour. This is an abuse-control measure, not a substitute for edge-level rate limiting or fraud monitoring. The checkout API uses a fixed server-side service catalogue. It does not accept prices from the browser. Website Care is a separate monthly subscription. For qualifying one-off projects, the checkout collects the configured deposit and retains the contract total on the order for the remaining balance to be invoiced separately.
 
-A verified checkout-session success event marks the corresponding checkout order paid only when the event says `payment_status=paid` and its metadata order ID and session ID satisfy the matching guard. A verified async failure marks an unpaid matching order as failed; it cannot downgrade an already-paid order. A fast success webhook may attach its session ID if the order has not saved one yet.
+A verified checkout-session success event marks the corresponding checkout order paid only when the event says `payment_status=paid` and the metadata order ID, `client_reference_id`, exact amount, currency and session ID all match the stored order. A verified async failure marks an unpaid matching order as failed; it cannot downgrade an already-paid order. A fast success webhook may attach its session ID if the order has not saved one yet.
 
 The webhook inbox is an audit/reconciliation signal for supported events. An inbox row by itself is not proof that an unrelated invoice, refund or subscription has been fully reconciled.
 

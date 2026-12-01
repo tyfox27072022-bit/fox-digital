@@ -318,6 +318,23 @@ test('embedded Stripe checkout uses server catalogue prices and monthly mode', (
   assert.equal(monthly.get('subscription_data[metadata][order_id]'), 'order_test_2');
 });
 
+test('public embedded checkout rate-limits repeated attempts for one email', async () => {
+  const env = { DB: createD1().migrate(), STRIPE_SECRET_KEY: 'not-called', STRIPE_PUBLISHABLE_KEY: 'pk_test_not_called' };
+  const email = 'repeat@example.com';
+  const recent = new Date().toISOString();
+  for (let i = 0; i < 5; i++) {
+    await env.DB.prepare('INSERT INTO checkout_orders (id,email,contact_name,business_name,items,total,contract_total,currency,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .bind('rate_limit_' + i, email, 'Buyer', 'Example', '[]', 5000, 5000, 'gbp', 'checkout_error', recent).run();
+  }
+  const { createEmbeddedCheckout } = await import('../apps/api/src/checkout.js');
+  const response = await createEmbeddedCheckout(env, {
+    items: ['landing'], email, contactName: 'Buyer', businessName: 'Example',
+  }, new Request('https://fox.example/api/public/checkout/session', { method: 'POST' }));
+  assert.equal(response.status, 429);
+  assert.match((await response.json()).error, /Too many checkout attempts/);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM checkout_orders WHERE email=?').bind(email).first()).n, 5);
+});
+
 test('embedded checkout charges the agreed 50 percent deposit for projects over threshold', () => {
   const deposit = buildCheckoutParams({orderId:'order_deposit',email:'buyer@example.com',origin:'https://fox.example',paymentKind:'deposit',items:[{code:'business_site',name:'Business Website',min:25000,blurb:'Site'}]});
   assert.equal(deposit.get('line_items[0][price_data][unit_amount]'),'12500');
