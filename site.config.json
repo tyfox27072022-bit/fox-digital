@@ -1,5 +1,4 @@
 {
-<<<<<<< HEAD
   "businessName": "Fox Digital",
   "legalName": "",
   "businessAddress": "",
@@ -9,9 +8,4 @@
   "apiUrl": "",
   "siteUrl": "",
   "dashboardUrl": ""
-=======
-  "apiUrl": "",
-  "businessName": "Fox Digital",
-  "cloudflareAnalyticsToken": ""
->>>>>>> 6a1b627eb60ac703542396777be639213fa21831
 }
