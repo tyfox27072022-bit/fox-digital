@@ -1,4 +1,4 @@
-import { SERVICES } from '../../../packages/shared/pricing.js';
+import { SERVICES, DEPOSIT_THRESHOLD, DEPOSIT_PERCENT } from '../../../packages/shared/pricing.js';
 
 const clean = (v, max = 200) => {
   if (typeof v !== 'string') throw new Error('Invalid checkout details');
@@ -8,7 +8,7 @@ const clean = (v, max = 200) => {
 };
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 
-export function buildCheckoutParams({ orderId, email, items, origin }) {
+export function buildCheckoutParams({ orderId, email, items, origin, paymentKind = 'full' }) {
   const recurring = items.length === 1 && items[0].monthly;
   const p = new URLSearchParams();
   p.set('mode', recurring ? 'subscription' : 'payment');
@@ -21,12 +21,13 @@ export function buildCheckoutParams({ orderId, email, items, origin }) {
     const prefix = `line_items[${i}]`;
     p.set(prefix + '[quantity]', '1');
     p.set(prefix + '[price_data][currency]', 'gbp');
-    p.set(prefix + '[price_data][unit_amount]', String(item.min));
+    p.set(prefix + '[price_data][unit_amount]', String(paymentKind === 'deposit' ? Math.round(item.min * DEPOSIT_PERCENT / 100) : item.min));
     p.set(prefix + '[price_data][product_data][name]', item.name);
     p.set(prefix + '[price_data][product_data][description]', item.blurb);
     if (item.monthly) p.set(prefix + '[price_data][recurring][interval]', 'month');
   });
   p.set('metadata[order_id]', orderId);
+  p.set('metadata[payment_kind]', paymentKind);
   if (recurring) p.set('subscription_data[metadata][order_id]', orderId);
   else p.set('payment_intent_data[metadata][order_id]', orderId);
   return p;
@@ -59,13 +60,15 @@ export async function createEmbeddedCheckout(env, body, request) {
 
   const orderId = crypto.randomUUID();
   const createdAt = new Date().toISOString();
-  const total = selected.reduce((sum, s) => sum + s.min, 0);
+  const contractTotal = selected.reduce((sum, s) => sum + s.min, 0);
+  const paymentKind = selected.some(s => s.monthly) ? 'subscription' : contractTotal > DEPOSIT_THRESHOLD ? 'deposit' : 'full';
+  const total = paymentKind === 'deposit' ? Math.round(contractTotal * DEPOSIT_PERCENT / 100) : contractTotal;
   const items = selected.map(({ code, name, min, monthly }) => ({ code, name, amount: min, monthly: !!monthly }));
-  await env.DB.prepare('INSERT INTO checkout_orders (id,email,contact_name,business_name,items,total,currency,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)')
-    .bind(orderId, email, contactName, businessName, JSON.stringify(items), total, 'gbp', 'pending_payment', createdAt).run();
+  await env.DB.prepare('INSERT INTO checkout_orders (id,email,contact_name,business_name,items,total,contract_total,currency,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .bind(orderId, email, contactName, businessName, JSON.stringify(items), total, contractTotal, 'gbp', 'pending_payment', createdAt).run();
 
   const origin = new URL(request.url).origin;
-  const params = buildCheckoutParams({ orderId, email, items: selected, origin });
+  const params = buildCheckoutParams({ orderId, email, items: selected, origin, paymentKind });
   let response;
   try {
     response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
@@ -91,6 +94,8 @@ export async function createEmbeddedCheckout(env, body, request) {
     publishableKey: env.STRIPE_PUBLISHABLE_KEY,
     orderId,
     amount: total,
+    contractTotal,
+    paymentKind,
     currency: 'GBP',
     items,
   });
@@ -98,7 +103,7 @@ export async function createEmbeddedCheckout(env, body, request) {
 
 export async function getCheckoutOrder(env, sessionId) {
   if (typeof sessionId !== 'string' || !/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return json({ error: 'Order not found' }, 404);
-  const row = await env.DB.prepare('SELECT id,email,business_name,items,total,status,created_at,paid_at FROM checkout_orders WHERE stripe_session_id=?').bind(sessionId).first();
+  const row = await env.DB.prepare('SELECT id,email,business_name,items,total,contract_total,status,created_at,paid_at FROM checkout_orders WHERE stripe_session_id=?').bind(sessionId).first();
   if (!row) return json({ error: 'Order not found' }, 404);
-  return json({ order: { id: row.id, businessName: row.business_name, items: JSON.parse(row.items), total: row.total, status: row.status, createdAt: row.created_at, paidAt: row.paid_at } });
+  return json({ order: { id: row.id, businessName: row.business_name, items: JSON.parse(row.items), total: row.total, contractTotal: row.contract_total, status: row.status, createdAt: row.created_at, paidAt: row.paid_at } });
 }
