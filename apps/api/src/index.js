@@ -72,9 +72,8 @@ route('POST', '/api/public/status', async ({ env, body }) => {
   const quote = await one(env, "SELECT items, total, deposit, status FROM quotes WHERE lead_id=? AND status IN ('sent','accepted') ORDER BY updated_at DESC LIMIT 1", lead.id);
   const project = await one(env, 'SELECT p.id, p.type, p.status, (SELECT url FROM website_deployments WHERE project_id=p.id ORDER BY created_at DESC LIMIT 1) AS url FROM projects p WHERE lead_id=?', lead.id);
   const invoices = project ? await all(env, `SELECT i.id, i.number, i.amount, i.status,
-    CASE WHEN i.status='issued' AND i.stripe_checkout_amount=(i.amount-(SELECT COALESCE(SUM(amount),0) FROM payments WHERE invoice_id=i.id))
-      AND i.stripe_checkout_expires_at>? THEN i.stripe_checkout_url ELSE NULL END AS stripe_checkout_url
-    FROM invoices i WHERE i.project_id=? AND i.status IN ('issued','paid','refunded')`, Math.floor(Date.now() / 1000), project.id) : [];
+    (SELECT COALESCE(SUM(amount),0) FROM payments WHERE invoice_id=i.id) AS paid
+    FROM invoices i WHERE i.project_id=? AND i.status IN ('issued','paid','refunded')`, project.id) : [];
   const care = quote?.status === 'accepted' ? JSON.parse(quote.items).find((item) => item.code === 'care') : null;
   const activeCare = lead.customer_id ? await one(env, "SELECT 1 AS active FROM stripe_subscriptions WHERE customer_id=? AND status IN ('active','trialing','past_due') LIMIT 1", lead.customer_id) : null;
   const stripeCustomer = lead.customer_id ? await one(env, 'SELECT stripe_customer_id FROM stripe_customers WHERE customer_id=?', lead.customer_id) : null;
@@ -96,6 +95,17 @@ route('POST', '/api/public/invoice', async ({ env, body }) => {
   const row = await one(env, "SELECT i.id FROM invoices i JOIN projects p ON p.id=i.project_id JOIN leads l ON l.id=p.lead_id WHERE l.status_token_hash=? AND i.id=? AND i.status IN ('issued','paid','refunded')", hash, text(body.invoiceId, 'Invoice', { max: 50 }));
   if (!row) fail(404, 'Invoice not found');
   return { html: await invoiceHtml(env, row.id) };
+}, { open: true });
+
+route('POST', '/api/public/invoice/checkout', async ({ env, body, request }) => {
+  const token = text(body.token, 'Token', { max: 100, required: true });
+  const invoiceId = text(body.invoiceId, 'Invoice', { max: 50, required: true });
+  const hash = await L.sha256(token);
+  const invoice = await one(env, `SELECT i.id FROM invoices i
+    JOIN projects p ON p.id=i.project_id JOIN leads l ON l.id=p.lead_id
+    WHERE l.status_token_hash=? AND i.id=? AND i.status='issued'`, hash, invoiceId);
+  if (!invoice) fail(404, 'Invoice not found or not payable');
+  return createInvoiceCheckout(env, invoice.id, request.url, { statusToken: token });
 }, { open: true });
 
 route('POST', '/api/public/site-care-checkout', async ({ env, body, request }) => {
@@ -789,4 +799,3 @@ export default {
     ctx.waitUntil((async () => { for (const step of CRON_GROUPS[new Date(event.scheduledTime).getUTCMinutes()] || []) await runStep(env, step); })());
   },
 };
-
