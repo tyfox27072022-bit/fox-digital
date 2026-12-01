@@ -7,6 +7,7 @@ A UK sole trader using a business name generally has to disclose **their own nam
 - Data protection: most businesses handling personal data must pay the ICO annual fee. Use the ICO self-assessment. This is a real cost outside the £0 software budget.
 - Register as self-employed with HMRC when required, and keep financial records.
 - Consumers buying at a distance have cancellation rights. Have the terms reviewed.
+- Monthly site care terms must show the agreed recurring amount, included first month, and how cancellation works. Confirm the Stripe Customer Portal cancellation setting matches the published terms.
 - Cold email and messages are restricted by PECR and UK GDPR.
 - The privacy page and terms are short starting drafts. Edit them to match what you really do. Delete old unconverted leads (button on the lead page) within the period you state.
 

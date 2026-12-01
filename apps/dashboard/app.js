@@ -1,18 +1,11 @@
 // Owner dashboard. All data is inserted as text nodes (never innerHTML), so lead input cannot inject markup.
 const API = (window.FOX_API || '').replace(/\/$/, '');
 const root = document.getElementById('app');
-// Token is kept in localStorage, with an in-memory fallback if storage is unavailable.
-let memoryToken = null;
-const store = {
-  get: () => { try { return localStorage.getItem('fox_token') || memoryToken; } catch { return memoryToken; } },
-  set: (v) => { memoryToken = v; try { v ? localStorage.setItem('fox_token', v) : localStorage.removeItem('fox_token'); } catch {} },
-};
 
 async function api(path, body) {
-  const res = await fetch(API + path, { method: body === undefined ? 'GET' : 'POST', headers: { ...(body !== undefined && { 'Content-Type': 'application/json' }), ...(store.get() && { Authorization: `Bearer ${store.get()}` }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(API + path, { method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', headers: { ...(body !== undefined && { 'Content-Type': 'application/json' }) }, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && store.get() && !path.startsWith('/api/auth/')) { store.set(null); render(); }
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) { const error = new Error(data.error || `Request failed (${res.status})`); error.status = res.status; throw error; }
   return data;
 }
 
@@ -50,11 +43,11 @@ const table = (cols, rows, empty = 'Nothing here yet.') => rows.length
   : h('p', { class: 'muted' }, empty);
 const list = async (name) => (await api(`/api/list/${name}`)).rows;
 
-function field(label, name, { type = 'text', value = '', options, required } = {}) {
+function field(label, name, { type = 'text', value = '', options, required, autocomplete } = {}) {
   let input;
   if (type === 'textarea') input = h('textarea', { name, required }, value);
   else if (options) input = h('select', { name }, options.map(([v, t]) => h('option', { value: v, selected: v === value }, t)));
-  else input = h('input', { name, type, value, required, autocomplete: type === 'password' ? 'current-password' : 'off' });
+  else input = h('input', { name, type, value, required, autocomplete: autocomplete || (type === 'password' ? 'current-password' : 'off') });
   return h('label', {}, label, input);
 }
 function form(fields, submit, onSubmit) {
@@ -101,7 +94,7 @@ const agentTable = (agents, toggles) => table([['Agent', (a) => a.name], ['Statu
 async function overview(o) {
   const f = o.finance;
   return [h('div', { class: 'row' }, act('Run full business cycle', runCycle)),
-    h('h3', {}, 'Business'), h('div', { class: 'cards' }, stat('Revenue received', money(f.revenue)), stat('This month (target £500–£1,000)', money(f.revenue_month)), stat('Outstanding', money(f.outstanding)), stat('Customers', f.customers), stat('Leads', f.leads), stat('Open projects', f.open_projects), stat('Open invoices', f.open_invoices), stat('Pending approvals', f.pending_approvals)),
+    h('h3', {}, 'Business'), h('div', { class: 'cards' }, stat('Revenue received', money(f.revenue)), stat('This month (target £500–£1,000)', money(f.revenue_month)), stat('Outstanding', money(f.outstanding)), stat('Customers', f.customers), stat('Customer accounts', o.customerAccounts || 0), stat('Payment alerts', o.notifications?.unread || 0), stat('Leads', f.leads), stat('Open projects', f.open_projects), stat('Open invoices', f.open_invoices), stat('Pending approvals', f.pending_approvals)),
     h('h3', {}, 'Agent status'), agentTable(o.agents)];
 }
 
@@ -151,7 +144,7 @@ const websitePage = async () => [h('p', { class: 'muted' }, 'Open a project to p
 const discordPage = async (o) => [h('p', {}, o.discordBot ? 'Bot token is configured. Live setup is available inside an accepted Discord project.' : 'No bot token configured: plans only. See docs/DISCORD.md.'), projectTable((await list('projects')).filter((p) => p.type === 'discord'))];
 
 async function projectPage(o, id) {
-  const { project: p, files, discordLive } = await api(`/api/projects/${id}`);
+  const { project: p, files, discordLive, discordOrderKey } = await api(`/api/projects/${id}`);
   const report = p.qa_report && JSON.parse(p.qa_report);
   const index = files.find((f) => f.path === 'index.html');
   const css = files.find((f) => f.path === 'styles.css')?.content || '';
@@ -165,6 +158,20 @@ async function projectPage(o, id) {
     report && h('div', { class: 'card' }, h('strong', {}, report.passed ? 'QA passed' : 'QA failed'), [...report.errors.map((e) => h('p', {}, pill('failed'), ' ', e)), ...report.warnings.map((w) => h('p', {}, pill('pending'), ' ', w))]),
     index && [h('h3', {}, 'Preview'), h('iframe', { sandbox: '', title: 'Website preview', srcdoc: index.content.replace('<link rel="stylesheet" href="styles.css">', () => `<style>${css}</style>`) })],
     p.type === 'discord' && discordLive && !locked && [h('h3', {}, 'Live Discord setup'), form([field('Server (guild) ID', 'guildId', { value: p.guild_id || '', required: true }), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'confirm', required: true }), 'The server owner has authorised these changes')], 'Create roles and channels', async (v) => { const r = await api(`/api/projects/${id}/provision`, { guildId: v.guildId.trim(), confirm: v.confirm === 'on' }); toast(`Created ${r.created.length}. Remaining ${r.remaining}.`); })],
+    p.type === 'discord' && discordOrderKey && [h('h3', {}, 'Paid Discord order key'),
+      h('div', { class: 'card' },
+        h('p', {}, discordOrderKey.paid ? 'All invoices are paid. The buyer receives a one-time key by email for /foxsetup.' : 'The key is available after the project is delivered and every invoice, including the final invoice, is fully paid.'),
+        discordOrderKey.key && h('p', { class: 'muted' }, 'Current key: ' + (discordOrderKey.key.consumed_at ? 'used' : discordOrderKey.key.expires_at <= new Date().toISOString() ? 'expired' : 'active') + ' · Email: ' + discordOrderKey.key.email_status),
+        discordOrderKey.paid && discordLive && (() => {
+          const reveal = h('pre', { class: 'code', 'aria-live': 'polite' }, 'A newly issued key appears here once.');
+          return h('div', {}, reveal, act('Issue or replace key and email buyer', async () => {
+            if (!confirm('Issue a new one-time key for this fully paid order? This replaces any older unused key.')) return false;
+            const result = await api(`/api/projects/${id}/discord-key`, { confirm: true });
+            reveal.textContent = `One-time order key (shown once): ${result.key}\nEmail status: ${result.emailStatus}\nCopy this key to the buyer now if email delivery failed.`;
+            toast(result.emailStatus === 'sent' ? 'Key emailed to buyer' : 'Key created; buyer email was not sent');
+            return false;
+          }, { refresh: false }));
+        })())],
     h('h3', {}, 'Files'), files.map((f) => { const area = h('textarea', { class: 'code', 'aria-label': f.path, readonly: locked }, f.content); return h('details', {}, h('summary', {}, f.path), area, h('div', { class: 'row' }, !locked && act('Save file', () => api(`/api/projects/${id}/file`, { path: f.path, content: area.value }), { done: 'Saved. Run QA again.' }), act('Copy', () => copy(area.value), { refresh: false, cls: 'ghost' }))); })];
 }
 
@@ -188,10 +195,15 @@ async function finance(o) {
 }
 
 async function invoices() {
+  const [o, subscriptions] = await Promise.all([api('/api/settings'), list('stripe_subscriptions')]);
   const printInvoice = async (id, number) => download(new Blob([(await api(`/api/invoices/${id}/html`)).html], { type: 'text/html' }), `${number}.html`);
-  return [h('p', { class: 'muted' }, 'Download an invoice, open it, then print or save as PDF. Record a payment only after you see the money arrive.'), table([['Number', (i) => i.number], ['Client', (i) => i.business_name || '–'], ['Kind', (i) => i.kind], ['Amount', (i) => money(i.amount)], ['Paid', (i) => money(i.paid)], ['Status', (i) => pill(i.status)], ['', (i) => h('div', { class: 'row' }, act('Download', () => printInvoice(i.id, i.number), { refresh: false, cls: 'ghost' }),
-    i.status === 'issued' && act('Record payment', async () => { const v = prompt('Amount received in £', ((i.amount - i.paid) / 100).toFixed(2)); if (!v) return false; const method = prompt('Method: bank, stripe or paypal', 'bank'); if (!method) return false; await api(`/api/invoices/${i.id}/payment`, { amount: toPence(v), method }); }),
-    i.paid > 0 && act('Refund', async () => { const v = prompt('Refund amount in £'); if (!v) return false; await api(`/api/invoices/${i.id}/refund`, { amount: toPence(v) }); }, { cls: 'ghost', done: 'Added to Approvals' }))]], await list('invoices'), 'No invoices yet.')];
+  return [h('p', { class: 'muted' }, 'Download an invoice, open it, then print or save as PDF. Bank and PayPal payments are recorded after the money arrives; Stripe payments update automatically.'),
+    !o.stripe?.ready && h('p', { class: 'muted' }, 'Live Stripe is not ready yet. Add the live API key and webhook signing secret in Cloudflare Worker secrets.'),
+    table([['Number', (i) => i.number], ['Client', (i) => i.business_name || '–'], ['Kind', (i) => i.kind], ['Amount', (i) => money(i.amount)], ['Paid', (i) => money(i.paid)], ['Status', (i) => pill(i.status)], ['', (i) => h('div', { class: 'row' }, act('Download', () => printInvoice(i.id, i.number), { refresh: false, cls: 'ghost' }),
+    i.status === 'issued' && o.stripe?.ready && (i.stripe_checkout_url && i.stripe_checkout_expires_at > Date.now() / 1000 ? h('a', { class: 'button ghost', href: i.stripe_checkout_url, target: '_blank', rel: 'noopener' }, 'Open Stripe link') : act('Create / renew Stripe link', () => api(`/api/invoices/${i.id}/stripe-checkout`, {}), { done: 'Stripe link saved to the client invoice' })),
+    i.status === 'issued' && act('Record bank / PayPal payment', async () => { const v = prompt('Amount received in £', ((i.amount - i.paid) / 100).toFixed(2)); if (!v) return false; const method = prompt('Method: bank or paypal', 'bank'); if (!method) return false; await api(`/api/invoices/${i.id}/payment`, { amount: toPence(v), method }); }),
+    i.paid > 0 && act('Refund', async () => { const v = prompt('Refund amount in £'); if (!v) return false; await api(`/api/invoices/${i.id}/refund`, { amount: toPence(v) }); }, { cls: 'ghost', done: 'Added to Approvals' }))]], await list('invoices'), 'No invoices yet.'),
+    h('h3', {}, 'Monthly site care subscriptions'), table([['Customer', (s) => s.business_name], ['Project', (s) => s.project_title || '–'], ['Monthly', (s) => money(s.monthly_amount)], ['Status', (s) => pill(s.status)], ['Updated', (s) => when(s.updated_at)]], subscriptions, 'No Stripe subscriptions yet.')];
 }
 
 async function approvals() {
@@ -224,45 +236,80 @@ const agents = async (o) => [h('div', { class: 'row' }, act('Run full business c
 const LABELS = { business_name: 'Trading name', legal_name: 'Your legal name (required on invoices and site)', business_address: 'Business address (required on invoices and site)', contact_email: 'Contact email', bank_account_name: 'Bank account name', bank_sort_code: 'Sort code', bank_account_number: 'Account number', stripe_link: 'Stripe Payment Link (https)', paypal_note: 'PayPal note', site_url: 'Public site URL (https)', hot_score: 'Hot lead score (0–100)', ai_enabled: 'AI writing (1 = on, 0 = off)' };
 async function settings(o) {
   const ai = o.ai;
-  return [h('div', { class: 'card' }, h('strong', {}, 'AI writing'), h('p', {}, !ai.connected ? 'Not connected: templates are used. AI works after deploying to Cloudflare.' : o.settings.ai_enabled === '1' ? `On. ${ai.usedToday} of ${ai.dailyLimit} calls used today (UTC).` : 'Switched off: templates are used.'), ai.connected && act('Test AI', () => api('/api/ai/test', {}), { done: 'AI answered' })),
+  return [h('div', { class: 'card' }, h('strong', {}, 'Payments and Billing'), h('p', {}, o.stripe?.ready ? 'Live Stripe is connected. Invoice payments and monthly site care are enabled.' : 'Live Stripe is not configured yet. Add the live API key and webhook signing secret as Cloudflare Worker secrets.'), h('p', { class: 'muted' }, 'Stripe credentials are not stored in dashboard settings or the repository.')),
+    h('div', { class: 'card' }, h('strong', {}, 'AI writing'), h('p', {}, !ai.connected ? 'Not connected: templates are used. AI works after deploying to Cloudflare.' : o.settings.ai_enabled === '1' ? `On. ${ai.usedToday} of ${ai.dailyLimit} calls used today (UTC).` : 'Switched off: templates are used.'), ai.connected && act('Test AI', () => api('/api/ai/test', {}), { done: 'AI answered' })),
     h('p', { class: 'muted' }, 'No API keys are used. Setting changes need approval.'),
     form(Object.entries(LABELS).map(([k, l]) => field(l, k, { value: o.settings[k], type: k === 'business_address' ? 'textarea' : 'text' })), 'Request change', async (v) => { await api('/api/settings', { changes: v }); toast('Added to Approvals'); await render(); })];
 }
 async function security(o) {
   return [h('div', { class: 'card' }, h('p', {}, o.stopped ? 'Emergency stop is ON. Autonomous actions and approvals are paused.' : 'Autonomous actions are running.'), act(o.stopped ? 'Turn emergency stop off' : 'EMERGENCY STOP', async () => { if (o.stopped && !confirm('Resume autonomous actions?')) return false; await api('/api/emergency-stop', { on: !o.stopped }); }, { cls: o.stopped ? '' : 'danger' })),
-    h('h3', {}, 'Change password'), form([field('Current password', 'current', { type: 'password', required: true }), field('New password (12+ characters)', 'next', { type: 'password', required: true })], 'Change and sign out', async (v) => { await api('/api/auth/password', v); store.set(null); render(); }),
-    h('h3', {}, 'Session'), act('Sign out', async () => { await api('/api/auth/logout', {}); store.set(null); }, { cls: 'ghost' })];
+    h('h3', {}, 'Change password'), form([field('Current password', 'current', { type: 'password', required: true }), field('New password (12+ characters)', 'next', { type: 'password', required: true, autocomplete: 'new-password' })], 'Change and sign out', async (v) => { await api('/api/auth/password', v); await render(); }),
+    h('h3', {}, 'Session'), act('Sign out', async () => { await api('/api/auth/logout', {}); }, { cls: 'ghost' })];
 }
 
-const PAGES = { overview: ['Overview', overview], agents: ['AI agents', agents], leads: ['Leads', leads], customers: ['Customers', customers], pipeline: ['Sales pipeline', pipeline], projects: ['Projects', projects], website: ['Website builder', websitePage], discord: ['Discord', discordPage], marketing: ['Marketing', marketing], support: ['Support', support], finance: ['Finance', finance], invoices: ['Invoices', invoices], approvals: ['Approvals', approvals], logs: ['Activity logs', logs], settings: ['AI / settings', settings], security: ['Security', security], lead: ['Lead', leadPage, 'leads'], project: ['Project', projectPage, 'projects'] };
+async function paymentAlerts(o) {
+  const rows = o.notifications?.rows || [];
+  const content = rows.length ? h('div', { class: 'cards' }, rows.map((n) => h('article', { class: 'card' },
+    h('div', { class: 'row' }, h('strong', {}, 'Payment received'), pill(n.read_at ? 'read' : 'new')),
+    h('p', {}, 'Invoice ' + n.invoice_number + ' ? ' + money(n.amount_pence)),
+    h('p', { class: 'muted' }, 'Received ' + when(n.created_at) + ' ? Email: ' + String(n.email_status).replace(/_/g, ' ')),
+    h('div', { class: 'row' },
+      !n.read_at && act('Mark read', () => api('/api/notifications/' + n.id + '/read'), { cls: 'ghost' }),
+      n.email_status !== 'sent' && o.email?.ownerNotices && act('Retry owner email', () => api('/api/notifications/' + n.id + '/email'), { cls: 'ghost', done: 'Email status updated' }),
+    )))) : h('p', { class: 'muted' }, 'No paid Stripe invoices have arrived yet.');
+  return [h('p', { class: 'muted' }, o.email?.ownerNotices ? 'Paid Stripe invoices are recorded here and sent to the configured owner email.' : 'Paid order notices will still appear here. Configure Resend and the owner email to enable email alerts.'), content];
+}
 
+const PAGES = { overview: ['Overview', overview], alerts: ['Payment alerts', paymentAlerts], agents: ['AI agents', agents], leads: ['Leads', leads], customers: ['Customers', customers], pipeline: ['Sales pipeline', pipeline], projects: ['Projects', projects], website: ['Website builder', websitePage], discord: ['Discord', discordPage], marketing: ['Marketing', marketing], support: ['Support', support], finance: ['Finance', finance], invoices: ['Invoices', invoices], approvals: ['Approvals', approvals], logs: ['Activity logs', logs], settings: ['AI / settings', settings], security: ['Security', security], lead: ['Lead', leadPage, 'leads'], project: ['Project', projectPage, 'projects'] };
+
+let pendingOwnerChallenge = null;
 async function loginPage() {
   const { needsSetup } = await api('/api/auth/state');
-  root.replaceChildren(h('div', { class: 'login' }, h('h2', {}, 'Fox Digital AI'), h('p', { class: 'muted' }, needsSetup ? 'Create the owner account.' : 'Owner sign in.'),
-    form([needsSetup && field('Setup token', 'setupToken', { type: 'password', required: true }), field('Email', 'email', { type: 'email', required: true }), field(needsSetup ? 'Password (12+ characters)' : 'Password', 'password', { type: 'password', required: true })], needsSetup ? 'Create account' : 'Sign in',
-      async (v) => { store.set((await api(needsSetup ? '/api/auth/setup' : '/api/auth/login', v)).token); await render(); })));
+  if (pendingOwnerChallenge) {
+    const pin = h('input', { name: 'pin', type: 'text', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: 6, autocomplete: 'one-time-code', required: true, autofocus: true });
+    root.replaceChildren(h('div', { class: 'login' }, h('h2', {}, 'Check the owner email'), h('p', { class: 'muted' }, 'Enter the six-digit code sent to the configured owner email. The code expires in 10 minutes and works once.'),
+      form(h('label', {}, 'Email verification code', pin), 'Verify and sign in', async (v) => {
+        await api('/api/auth/verify', { challengeId: pendingOwnerChallenge, pin: v.pin });
+        pendingOwnerChallenge = null;
+        await render();
+      })));
+    pin.focus();
+    return;
+  }
+  root.replaceChildren(h('div', { class: 'login' }, h('h2', {}, 'Fox Digital'), h('p', { class: 'muted' }, needsSetup ? 'Create the owner account.' : 'Sign in with your password. We will email a verification code for this session.'),
+    form([needsSetup && field('Setup token', 'setupToken', { type: 'password', required: true }), field('Owner email', 'email', { type: 'email', required: true, autocomplete: 'username' }), field(needsSetup ? 'Password (12+ characters)' : 'Password', 'password', { type: 'password', required: true, autocomplete: needsSetup ? 'new-password' : 'current-password' })], needsSetup ? 'Create account' : 'Continue to email code',
+      async (v) => {
+        const result = await api(needsSetup ? '/api/auth/setup' : '/api/auth/login', v);
+        pendingOwnerChallenge = result.challengeId;
+        await loginPage();
+      })));
 }
 
 let renderId = 0, lastRoute = '';
 async function render() {
   const mine = ++renderId;
   try {
-    if (!store.get()) return await loginPage();
+    await api('/api/auth/session');
     const [key = 'overview', id] = location.hash.slice(1).split('/');
     const [title, page, parent] = PAGES[key] || PAGES.overview;
-    const [o, s] = await Promise.all([api('/api/overview'), api('/api/settings')]);
-    const content = await page({ ...o, ...s }, id);
+    const [o, s, notifications] = await Promise.all([api('/api/overview'), api('/api/settings'), api('/api/notifications')]);
+    const content = await page({ ...o, ...s, notifications }, id);
     if (mine !== renderId) return;
-    const nav = h('nav', { 'aria-label': 'Sections' }, Object.entries(PAGES).filter(([, v]) => !v[2]).map(([k, [t]]) => h('a', { href: `#${k}`, 'aria-current': (parent || key) === k ? 'page' : false }, t, k === 'approvals' && o.finance.pending_approvals > 0 && h('span', { class: 'badge' }, String(o.finance.pending_approvals)))));
+    const nav = h('nav', { 'aria-label': 'Sections' }, Object.entries(PAGES).filter(([, v]) => !v[2]).map(([k, [t]]) => h('a', { href: '#' + k, 'aria-current': (parent || key) === k ? 'page' : false }, t,
+      k === 'approvals' && o.finance.pending_approvals > 0 && h('span', { class: 'badge' }, String(o.finance.pending_approvals)),
+      k === 'alerts' && notifications.unread > 0 && h('span', { class: 'badge' }, String(notifications.unread)))));
     const y = scrollY;
     root.replaceChildren(h('div', { class: 'layout' }, h('aside', {}, h('h1', {}, 'Fox Digital AI'), nav), h('main', {}, o.stopped && h('div', { class: 'alert' }, 'Emergency stop is on.'), h('h2', {}, title), [content].flat(Infinity).filter(Boolean))));
     root.querySelector('[aria-current=page]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
     scrollTo(0, lastRoute === location.hash ? y : 0); lastRoute = location.hash;
   } catch (e) {
-    if (!store.get()) return;
-    root.replaceChildren(h('div', { class: 'login' }, h('p', {}, e.message), h('div', { class: 'row' }, act('Try again', () => true), act('Sign out', () => store.set(null), { cls: 'ghost' }))));
+    if (e.status === 401) {
+      try { return await loginPage(); } catch (loginError) { e = loginError; }
+    }
+    root.replaceChildren(h('div', { class: 'login' }, h('p', {}, e.message), h('div', { class: 'row' }, act('Try again', () => true))));
   }
 }
 addEventListener('hashchange', render);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 render();
+

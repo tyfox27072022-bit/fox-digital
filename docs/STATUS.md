@@ -1,22 +1,19 @@
 # Verification status
 
-## Tested (Node 22, Linux)
-- 6 end-to-end tests: real Worker code and migrations on Node's SQLite (D1 stand-in), full enquiry-to-payment flow, security checks, emergency stop, query limits, Discord logic against a fake Discord API.
-- Browser run (Chromium): enquiry form, status page, owner setup, full cycle, every dashboard section opens, ZIP download, phone width.
+## Verified locally
 
-## Not tested
-- Real Workers AI calls and writing quality (tests use a stand-in).
-- Real Cloudflare deployment, Wrangler, D1 remote and cron triggers.
-- CPU time against the free 10 ms limit.
-- PowerShell scripts on Windows 11, `npm run zip` on Windows.
-- Live Discord API.
-- Android install and Capacitor build.
+- Runtime used: Node.js v26.14.0 on Windows 11.
+- `node --test test/flow.test.mjs test/stripe.test.mjs test/site-seo.test.mjs test/auth.test.mjs test/discord.test.mjs`: 29 passed. External Resend, Stripe, Discord and D1 calls use local mocks.
+- `node scripts/build.mjs`: succeeded and created the public site, owner dashboard, and combined Worker assets. It warns that `legalName`, `businessAddress`, and `contactEmail` are blank.
+- The account page is generated with `noindex`, excluded from the public sitemap, and uses same-origin API requests and HttpOnly session cookies.
+- The deploy helper passes `node --check`; an actual Cloudflare migration or deployment was not performed.
+- Paid Discord setup: the slash-command endpoint verifies Discord Ed25519 signatures, issues a one-time key only after delivery and all invoices are paid, stores only an HMAC, emails the buyer, and binds first use to one server. Partial setup can resume on that same server. `test/discord.test.mjs` covers payment gating, replay protection, permissions, partial retry, and the server binding using mocks.
 
-## Known limits
-- Website packs are a single page. AI drafts the main text when deployed; check it. Contact and legal details may still be placeholders. "Pages" in the brief become sections.
-- Automation output is a starter stub to adapt.
-- Quotes and lead scores are simple rules: review each one.
-- "Orders" are accepted quotes. Invoices are printable HTML (print to PDF).
-- Dashboard lists show the latest 100 rows.
-- Single owner account; no password reset email (see DEPLOY.md to reset).
-- Settings other than the dashboard's (site text, trader details on the public site) come from site.config.json and need a redeploy.
+## Not verified in production
+
+- This candidate has not been deployed to Cloudflare. The live Worker remains on its prior release until the owner approves and deploys the reviewed feature branch.
+- Resend delivery, Stripe Checkout/Customer Portal, owner and customer login against Cloudflare D1, Cloudflare AI, and Discord have not been exercised with live credentials. No real payment, customer email, or Discord server change was made by these local tests.
+- Owner and customer email sign-in still need `OWNER_EMAIL`, `OTP_PEPPER`, `AUTH_PEPPER`, `SETUP_TOKEN`, `RESEND_API_KEY`, and `RESEND_FROM` configured as Worker secrets. Resend needs a verified sending domain. The connected Cloudflare account currently has no DNS zones.- Owner account sign-in uses password plus a one-time code to the configured owner inbox; sessions expire after one hour. Customer accounts use verified email, Secure/HttpOnly cookies, password lockouts, and scoped invoice/subscription routes. Customers can change their password while signed in.
+- Customer account password recovery by email and hands-off multi-page client website publishing are not implemented in this version. AI-generated work remains a draft and owner approval gates external actions.
+- The public GitHub `site.config.json` keeps trader details blank. Enter those in a private deployment configuration; do not commit the legal name, postal address, or contact email to this public repository. Review privacy and terms before release. Never add credentials to source, ZIPs, GitHub, or `AI-CHAT.txt`.- Search Console verification and sitemap submission remain unverified against the deployed site.
+

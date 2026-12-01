@@ -5,6 +5,8 @@ workers_dev = true
 preview_urls = false
 
 [vars]
+# This Worker is intentionally configured for live Stripe only.
+STRIPE_MODE = "live"
 # Only needed if another website calls this API. The built-in site and dashboard do not.
 ALLOWED_ORIGINS = ""
 # Lower only if sign-in fails with Cloudflare error 1102 (see docs/DEPLOY.md).

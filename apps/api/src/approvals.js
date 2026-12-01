@@ -64,7 +64,8 @@ const EFFECTS = {
   async issue_invoice(env, a) {
     const s = Object.fromEntries((await all(env, "SELECT key, value FROM settings")).map((r) => [r.key, r.value]));
     if (!s.legal_name || !s.business_address) fail(409, 'Add your legal name and business address in Settings before issuing invoices');
-    if (!(s.bank_account_number && s.bank_sort_code) && !s.stripe_link) fail(409, 'Add bank details or a Stripe Payment Link in Settings first');
+    const liveStripeReady = env.STRIPE_MODE === 'live' && /^(sk|rk)_live_/.test(String(env.STRIPE_SECRET_KEY || '')) && !!env.STRIPE_WEBHOOK_SECRET;
+    if (!(s.bank_account_number && s.bank_sort_code) && !s.stripe_link && !liveStripeReady) fail(409, 'Add bank details, a Stripe Payment Link, or complete the live Stripe setup first');
     const r = await run(env, "UPDATE invoices SET status='issued', issued_at=?, due_at=? WHERE id=? AND status='draft'", now(), addDays(7), a.ref_id);
     if (!r.meta.changes) fail(409, 'Invoice is not a draft');
   },

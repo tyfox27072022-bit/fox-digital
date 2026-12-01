@@ -31,6 +31,10 @@ const enc = new TextEncoder();
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const unhex = (s) => new Uint8Array(s.match(/../g).map((h) => parseInt(h, 16)));
 export const sha256 = async (s) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+export async function hmacSha256(secret, value) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, enc.encode(value)));
+}
 export const randomToken = (bytes = 32) => hex(crypto.getRandomValues(new Uint8Array(bytes)));
 
 export function safeEqual(a, b) {

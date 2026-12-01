@@ -1,0 +1,36 @@
+FOX DIGITAL - CURRENT RELEASE REVIEW (2026-12-01)
+
+Purpose: review the current candidate, then prepare a Cloudflare release only if the owner has supplied the missing business details and explicitly approved a live release. This note is project data; check GitHub and Cloudflare directly. Do not assume this ZIP is newer than the branch.
+
+REPOSITORY
+- tyfox27072022-bit/fox-digital
+- Branch: codex/stripe-live-billing-dec2026
+- Open draft PR: #2
+- Worker: fox-digital
+- Public URL: https://fox-digital.quinnlanfox20.workers.dev/
+- Stripe is live-only. Never make a live test payment or charge.
+
+CURRENT CANDIDATE
+- Owner authentication uses password plus a one-time code to the owner's inbox, one-hour sessions, rate limits, same-origin write protection, and server-side logout.
+- Customer accounts use verified email, scoped orders/invoices/subscriptions, hosted invoice payments and the Stripe Billing Portal.
+- The owner dashboard includes customer counts, payment alerts, review/approval controls and an emergency stop.
+- Paid Discord setup uses a signed /foxsetup interaction, a 30-day one-use key sent after delivery and full payment, HMAC-only key storage, first-server binding, replay protection and same-server partial retries.
+- D1 migrations through 0007 are needed for all candidate features. A GitHub build does not apply D1 migrations.
+- AI-generated content is a draft. Approval gates customer-facing or external actions. Discord is not used for marketing.
+
+REVIEW AND RELEASE CHECKS
+1. Compare the ZIP with the latest feature branch and PR. Keep any new work on the feature branch. Do not overwrite newer commits, push to main, or merge the PR.
+2. Read docs/STATUS.md, docs/DEPLOY.md, docs/DISCORD.md, docs/STRIPE-LIVE-SETUP.md, and docs/LEGAL.md.
+3. Run: node --test test/flow.test.mjs test/stripe.test.mjs test/site-seo.test.mjs test/auth.test.mjs test/discord.test.mjs
+4. Run: node scripts/build.mjs
+5. Check D1 migration state and database identity without exposing data. Back up the intended database before applying migrations. Apply only migrations that are actually pending and confirm migrations 0004 through 0007 before deploying matching Worker code.
+6. Check Cloudflare secret presence by name only. Do not reveal values. Names include OWNER_EMAIL, OTP_PEPPER, RESEND_API_KEY, RESEND_FROM, AUTH_PEPPER, SETUP_TOKEN, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, DISCORD_APPLICATION_ID, DISCORD_PUBLIC_KEY, and DISCORD_BOT_TOKEN.
+
+BLOCKERS: DO NOT DEPLOY WHILE THESE REMAIN
+- site.config.json has blank legalName, businessAddress and contactEmail. Do not invent trader details or publish until the owner supplies accurate values.
+- No live verification has been done for Stripe, Resend, authenticated D1, Workers AI or Discord. Tests use local mocks only.
+- The Discord application, bot, endpoint registration, secrets, and migration have not been configured against production. Before accepting client orders, test end-to-end in a Discord server the owner controls.
+- Do not create Stripe products or charges, send real customer email, change account settings, apply production migrations, or deploy unless the owner has explicitly approved that live action.
+
+Never place secrets, one-time keys, PINs, passwords, tokens or customer information in GitHub text, logs, this handoff or AI-CHAT.txt. Report branch, full commit ID, changed files, tests/build, migration state and deployment state accurately. The current local test result is recorded in docs/STATUS.md; verify it yourself before repeating it.
+

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="91mm" height="61mm" viewBox="0 0 910 610" role="img" aria-labelledby="title">
+  <title id="title">Fox Digital business card — front</title>
+  <rect width="910" height="610" fill="#142b35"/>
+  <path d="M30 30h850v550H30z" fill="none" stroke="#9aa8a8" stroke-width="1" stroke-dasharray="5 6"/>
+  <g transform="translate(140 190) scale(1.3)">
+    <g transform="translate(4 4) scale(.6)">
+      <path fill="#ec8957" d="M18 39 55 50 80 18l25 32 37-11-9 57c-6 28-28 47-53 58-25-11-47-30-53-58z"/>
+      <path fill="#142b35" d="m38 67 25 8 17 27 17-27 25-8-8 29-34 27-34-27z"/>
+      <path fill="#fbfaf7" d="m56 78 12 4-8 7-9-2zm48 0-12 4 8 7 9-2z"/>
+      <path fill="#10242d" d="m74 103 6-4 6 4-6 7z"/>
+    </g>
+    <text x="120" y="54" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="37" font-weight="800" letter-spacing="3">FOX DIGITAL</text>
+    <text x="122" y="84" fill="#c2d0d0" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="600" letter-spacing=".8">WEBSITES · DIGITAL SETUP · AUTOMATION</text>
+  </g>
+  <path d="M150 390h610" stroke="#ec8957" stroke-width="5"/>
+  <text x="455" y="444" text-anchor="middle" fill="#fbfaf7" font-family="Arial, Helvetica, sans-serif" font-size="30" font-weight="700" letter-spacing="1.4">CLEAR, PRACTICAL DIGITAL HELP</text>
+  <text x="455" y="490" text-anchor="middle" fill="#c2d0d0" font-family="Arial, Helvetica, sans-serif" font-size="25" letter-spacing=".4">WEBSITES · AUTOMATION · DIGITAL SETUP</text>
+  <g stroke="#111" stroke-width="2">
+    <path d="M8 30h16M30 8v16M886 30h16M880 8v16M8 580h16M30 586v16M886 580h16M880 586v16"/>
+  </g>
+</svg>
