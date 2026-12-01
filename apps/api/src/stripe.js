@@ -87,18 +87,31 @@ export async function handleStripeWebhook(request, env) {
     'INSERT OR IGNORE INTO stripe_webhook_events (event_id,event_type,object_id,object_type,amount,currency,payment_status,customer_id,customer_email,payment_link_id,metadata,payload_summary,status,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
   ).bind(event.id,event.type,s.objectId,s.objectType,s.amount,s.currency,s.paymentStatus,s.customerId,s.customerEmail,s.paymentLinkId,s.metadata,s.payloadSummary,'pending_review',now()).run();
   const checkoutSession = event.data.object;
-  // A fast payment can trigger its webhook before createEmbeddedCheckout has saved
-  // the returned session ID. A verified event may safely attach that ID only while
-  // the order has no session yet (or already has this exact session).
-  if (orderId && typeof checkoutSession.id === 'string' && event.type === 'checkout.session.async_payment_failed') {
-    await env.DB.prepare("UPDATE checkout_orders SET stripe_session_id=?, status='payment_failed' WHERE id=? AND (stripe_session_id IS NULL OR stripe_session_id=?) AND status!='paid'")
-      .bind(checkoutSession.id, orderId, checkoutSession.id).run();
-  }
-  if (orderId && typeof checkoutSession.id === 'string'
-    && ['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type)
-    && checkoutSession.payment_status === 'paid') {
-    await env.DB.prepare("UPDATE checkout_orders SET stripe_session_id=?, status='paid', paid_at=?, stripe_customer_id=? WHERE id=? AND (stripe_session_id IS NULL OR stripe_session_id=?)")
-      .bind(checkoutSession.id, now(), typeof checkoutSession.customer === 'string' ? checkoutSession.customer : null, orderId, checkoutSession.id).run();
+  const isCheckoutSuccess = ['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type);
+  const isCheckoutFailure = event.type === 'checkout.session.async_payment_failed';
+  if ((isCheckoutSuccess || isCheckoutFailure) && orderId && typeof checkoutSession.id === 'string') {
+    // Do not let a validly signed but unrelated/malformed session settle an order.
+    // Match the order reference, exact amount and currency before attaching a
+    // previously-unsaved session ID or changing the payment state.
+    const order = await env.DB.prepare(
+      'SELECT total,currency,stripe_session_id,status FROM checkout_orders WHERE id=?'
+    ).bind(orderId).first();
+    const matchesOrder = order
+      && checkoutSession.object === 'checkout.session'
+      && checkoutSession.client_reference_id === orderId
+      && Number.isSafeInteger(checkoutSession.amount_total)
+      && checkoutSession.amount_total === order.total
+      && typeof checkoutSession.currency === 'string'
+      && checkoutSession.currency.toLowerCase() === String(order.currency).toLowerCase()
+      && (order.stripe_session_id === null || order.stripe_session_id === checkoutSession.id);
+    if (matchesOrder && isCheckoutFailure) {
+      await env.DB.prepare("UPDATE checkout_orders SET stripe_session_id=?, status='payment_failed' WHERE id=? AND (stripe_session_id IS NULL OR stripe_session_id=?) AND status!='paid'")
+        .bind(checkoutSession.id, orderId, checkoutSession.id).run();
+    }
+    if (matchesOrder && isCheckoutSuccess && checkoutSession.payment_status === 'paid') {
+      await env.DB.prepare("UPDATE checkout_orders SET stripe_session_id=?, status='paid', paid_at=?, stripe_customer_id=? WHERE id=? AND (stripe_session_id IS NULL OR stripe_session_id=?)")
+        .bind(checkoutSession.id, now(), typeof checkoutSession.customer === 'string' ? checkoutSession.customer : null, orderId, checkoutSession.id).run();
+    }
   }
   if (result.meta.changes) {
     await env.DB.batch([
