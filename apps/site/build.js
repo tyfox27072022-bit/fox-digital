@@ -22,7 +22,7 @@ const trader = missing.length
 const contact = cfg.contactEmail ? `<a href="mailto:${esc(cfg.contactEmail)}">${esc(cfg.contactEmail)}</a>` : 'the enquiry form';
 const analytics = cfg.cloudflareAnalyticsToken ? `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='${esc(JSON.stringify({ token: cfg.cloudflareAnalyticsToken })).replace(/&#34;/g, '"')}'></script>` : '';
 
-const NAV = [['index.html', 'Home'], ['pricing.html', 'Pricing'], ['portfolio.html', 'Work types'], ['payment.html', 'Payment'], ['index.html#quote', 'Get a quote']];
+const NAV = [['index.html', 'Home'], ['pricing.html', 'Pricing'], ['portfolio.html', 'Work types'], ['checkout.html', 'Checkout'], ['index.html#quote', 'Get a quote']];
 const page = (file, title, description, body, script = '') => writeFileSync(join(out, file), `<!doctype html>
 <html lang="en-GB">
 <head>
@@ -44,9 +44,9 @@ ${script ? `<script src="config.js"></script><script src="${script}"></script>` 
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const f of ['styles.css', 'intake.js', 'status.js']) copyFileSync(join(here, 'assets', f), join(out, f));
-writeFileSync(join(out, 'config.js'), `window.FOX_API = ${JSON.stringify(apiUrl)};\n`);
-writeFileSync(join(out, '_headers'), `/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${apiUrl} https://cloudflareinsights.com; base-uri 'none'; frame-ancestors 'none'\n`);
+for (const f of ['styles.css', 'intake.js', 'status.js', 'checkout.js', 'checkout.html']) copyFileSync(join(here, 'assets', f), join(out, f));
+writeFileSync(join(out, 'config.js'), `window.FOX_API = ${JSON.stringify(apiUrl)};\nwindow.FOX_SERVICES = ${JSON.stringify(SERVICES.map(({code,name,min,monthly,blurb})=>({code,name,min,monthly:!!monthly,blurb})))};\n`);
+writeFileSync(join(out, '_headers'), `/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${apiUrl} https://cloudflareinsights.com https://api.stripe.com; frame-src https://*.stripe.com; script-src 'self' https://js.stripe.com https://static.cloudflareinsights.com; base-uri 'none'; frame-ancestors 'none'\n`);
 
 const cards = (items) => `<div class="grid">${items.map((s) => { const href = paymentLinks[s.code]; const label = ['business_site', 'refresh'].includes(s.code) ? 'Pay 50% deposit' : s.monthly ? 'Start monthly care' : 'Pay securely'; return `<article class="card"><h3>${esc(s.name)}</h3><p class="price">${priceRange(s)}</p><p>${esc(s.blurb)}</p>${href ? `<a class="button" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${label}</a>` : ''}</article>`; }).join('')}</div>`;
 const opts = (list) => list.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
