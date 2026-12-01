@@ -1,5 +1,6 @@
 import { auditStmt, fail, getSettings, now, one, q, run, safeEqual, sha256, uid } from './lib.js';
 import { resendReady, sendResendEmail } from './resend.js';
+import { issuePaidDiscordOrderKey } from './discord.js';
 
 const enc = new TextEncoder();
 const unixNow = () => Math.floor(Date.now() / 1000);
@@ -286,8 +287,12 @@ export async function handleStripeWebhook(request, env, executionContext) {
   await run(env, 'INSERT OR IGNORE INTO stripe_events (event_id, event_type, received_at) VALUES (?,?,?)', event.id, event.type, now());
   if (paymentIntentId) {
     const notice = sendOwnerPaymentNotice(env, paymentIntentId);
-    if (executionContext?.waitUntil) executionContext.waitUntil(notice);
-    else await notice;
+    const discordKey = event.type.startsWith('checkout.session.') && object.mode === 'payment'
+      ? issuePaidDiscordOrderKey(env, object.metadata?.fox_invoice_id).catch(() => ({ issued: false }))
+      : Promise.resolve({ issued: false });
+    const background = Promise.all([notice, discordKey]);
+    if (executionContext?.waitUntil) executionContext.waitUntil(background);
+    else await background;
   }
   return { received: true };
 }
@@ -297,3 +302,4 @@ export async function findClientByToken(env, token) {
   return one(env, `SELECT l.id AS lead_id, l.email, l.customer_id, p.id AS project_id
     FROM leads l LEFT JOIN projects p ON p.lead_id=l.id WHERE l.status_token_hash=?`, tokenHash);
 }
+

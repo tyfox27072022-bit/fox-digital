@@ -144,7 +144,7 @@ const websitePage = async () => [h('p', { class: 'muted' }, 'Open a project to p
 const discordPage = async (o) => [h('p', {}, o.discordBot ? 'Bot token is configured. Live setup is available inside an accepted Discord project.' : 'No bot token configured: plans only. See docs/DISCORD.md.'), projectTable((await list('projects')).filter((p) => p.type === 'discord'))];
 
 async function projectPage(o, id) {
-  const { project: p, files, discordLive } = await api(`/api/projects/${id}`);
+  const { project: p, files, discordLive, discordOrderKey } = await api(`/api/projects/${id}`);
   const report = p.qa_report && JSON.parse(p.qa_report);
   const index = files.find((f) => f.path === 'index.html');
   const css = files.find((f) => f.path === 'styles.css')?.content || '';
@@ -158,6 +158,20 @@ async function projectPage(o, id) {
     report && h('div', { class: 'card' }, h('strong', {}, report.passed ? 'QA passed' : 'QA failed'), [...report.errors.map((e) => h('p', {}, pill('failed'), ' ', e)), ...report.warnings.map((w) => h('p', {}, pill('pending'), ' ', w))]),
     index && [h('h3', {}, 'Preview'), h('iframe', { sandbox: '', title: 'Website preview', srcdoc: index.content.replace('<link rel="stylesheet" href="styles.css">', () => `<style>${css}</style>`) })],
     p.type === 'discord' && discordLive && !locked && [h('h3', {}, 'Live Discord setup'), form([field('Server (guild) ID', 'guildId', { value: p.guild_id || '', required: true }), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'confirm', required: true }), 'The server owner has authorised these changes')], 'Create roles and channels', async (v) => { const r = await api(`/api/projects/${id}/provision`, { guildId: v.guildId.trim(), confirm: v.confirm === 'on' }); toast(`Created ${r.created.length}. Remaining ${r.remaining}.`); })],
+    p.type === 'discord' && discordOrderKey && [h('h3', {}, 'Paid Discord order key'),
+      h('div', { class: 'card' },
+        h('p', {}, discordOrderKey.paid ? 'All invoices are paid. The buyer receives a one-time key by email for /foxsetup.' : 'The key is available after the project is delivered and every invoice, including the final invoice, is fully paid.'),
+        discordOrderKey.key && h('p', { class: 'muted' }, 'Current key: ' + (discordOrderKey.key.consumed_at ? 'used' : discordOrderKey.key.expires_at <= new Date().toISOString() ? 'expired' : 'active') + ' · Email: ' + discordOrderKey.key.email_status),
+        discordOrderKey.paid && discordLive && (() => {
+          const reveal = h('pre', { class: 'code', 'aria-live': 'polite' }, 'A newly issued key appears here once.');
+          return h('div', {}, reveal, act('Issue or replace key and email buyer', async () => {
+            if (!confirm('Issue a new one-time key for this fully paid order? This replaces any older unused key.')) return false;
+            const result = await api(`/api/projects/${id}/discord-key`, { confirm: true });
+            reveal.textContent = `One-time order key (shown once): ${result.key}\nEmail status: ${result.emailStatus}\nCopy this key to the buyer now if email delivery failed.`;
+            toast(result.emailStatus === 'sent' ? 'Key emailed to buyer' : 'Key created; buyer email was not sent');
+            return false;
+          }, { refresh: false }));
+        })())],
     h('h3', {}, 'Files'), files.map((f) => { const area = h('textarea', { class: 'code', 'aria-label': f.path, readonly: locked }, f.content); return h('details', {}, h('summary', {}, f.path), area, h('div', { class: 'row' }, !locked && act('Save file', () => api(`/api/projects/${id}/file`, { path: f.path, content: area.value }), { done: 'Saved. Run QA again.' }), act('Copy', () => copy(area.value), { refresh: false, cls: 'ghost' }))); })];
 }
 
@@ -298,3 +312,4 @@ async function render() {
 addEventListener('hashchange', render);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 render();
+

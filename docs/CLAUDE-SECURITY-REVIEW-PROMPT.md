@@ -1,17 +1,20 @@
-# Claude review brief â€” Fox Digital release candidate
+# Independent Fox Digital security review
 
-Review the Grok implementation branch and the current Fox Digital source independently. Focus on exploitability and data separation, not feature claims.
+Review the latest commit on `codex/stripe-live-billing-dec2026` in `tyfox27072022-bit/fox-digital`. This is a read-only review unless the owner separately requests a fix. Do not assume this ZIP is current; compare it with the branch first.
 
-## Review targets
+## Review focus
 
-- Owner password + email PIN login: challenge binding, code hashing, expiry, replay, rate limits, lockout, session expiry, cookie flags, CSRF, and account recovery.
-- Customer accounts: verified identity, cross-customer IDOR, invoice/order scoping, billing portal ownership, subscription cancellation, and data retention.
-- Stripe webhooks: raw-body signature, event freshness, idempotency, amount/currency/status checks, payment mapping, and notification retry/deduplication.
-- Discord interactions and keys: Ed25519 signature, one-time paid-order key scope, expiration, replay, guild binding, bot permission scope, interaction deadline, rate limiting, and idempotent provisioning.
-- Generated websites: escaping/sanitization, unsafe HTML/JS, generated file path traversal, tenant separation, preview access, approval gate, and deployment secrets.
-- Owner dashboard: sensitive information exposure, XSS, token storage, auth bypass, CORS/CSRF, error messages, and audit trail.
-- Cloudflare settings: bindings/secrets, D1 migration order/backup, quotas, Workers AI fallback, public routes, security headers, and no unintended paid services.
-- Google/Search Console: canonical/sitemap consistency, indexability and `noindex` behavior for app/status routes, and no fabricated local-business data.
+- Owner password plus email-code login: challenge binding, expiry, replay, rate limits, lockout, session expiry, cookie flags, same-origin/CSRF protection, and recovery limitations.
+- Customer accounts: verified identity, cross-customer IDOR, invoice/order scoping, Billing Portal ownership, cancellation and data retention.
+- Stripe: raw-body signature, freshness, webhook idempotency, amount/currency/status checks, mapping to invoices, and payment notice retries.
+- Discord: Ed25519 validation, payment/delivery gating, HMAC-only key storage, expiry, replay, guild binding, partial retries, interaction response timing, least-privilege permissions, rate limits, and idempotent creation.
+- Dashboard and generated websites: XSS, sensitive data, auth bypass, CORS/CSRF, safe errors, path traversal, preview isolation, and approval gates.
+- Cloudflare: Worker bindings and secrets, D1 migration order/backup, quotas, AI fallback, route exposure and security headers.
+- Search indexing: canonical/sitemap consistency, robots policy, and noindex on private pages.
 
-Run `node --test test/flow.test.mjs test/stripe.test.mjs test/site-seo.test.mjs` and `node scripts/build.mjs`. Do not make live charges, access credentials, change Cloudflare/Stripe/Google resources, deploy or merge. Return findings ranked by severity, the files/lines involved, reproducible evidence, and a short list of issues that still block release. If you make a code fix, use a separate review branch and add a regression test.
+## Verification
+
+Run `node --test test/flow.test.mjs test/stripe.test.mjs test/site-seo.test.mjs test/auth.test.mjs test/discord.test.mjs` and `node scripts/build.mjs`. These use local mocks and do not verify live services. Do not create charges, send real email, expose secret values, apply production migrations, deploy or merge.
+
+Report actionable findings by severity with file/line references, reproducible evidence and release blockers. Distinguish confirmed vulnerabilities from questions that require live configuration. Do not edit the branch as part of the review.
 

@@ -1,18 +1,14 @@
-FOX DIGITAL — SHARED AI HANDOFF
+FOX DIGITAL - PROJECT HANDOFF NOTES (2026-12-01)
 
-Current candidate: `codex/stripe-live-billing-dec2026` (GitHub repository `tyfox27072022-bit/fox-digital`). This ZIP is a local candidate copy; always fetch the latest branch before changing GitHub.
+Repository: tyfox27072022-bit/fox-digital
+Working branch: codex/stripe-live-billing-dec2026
+Current release candidate: see docs/STATUS.md and docs/GROK-HANDOFF-PROMPT.txt
 
-Verified here on Windows with Node v26.14.0:
-- `node --test test/flow.test.mjs test/stripe.test.mjs test/site-seo.test.mjs`: 18 passed.
-- `node scripts/build.mjs`: succeeded; warns that legalName, businessAddress and contactEmail are blank.
-- Cloudflare Workers AI was previously confirmed reachable directly, but the full authenticated production workflow is not verified by these local tests.
+Completed in the current candidate: refreshed public site and brand assets; live-only Stripe billing code; owner password plus email-code sign-in; customer accounts; owner payment notifications; paid Discord slash command with one-time order keys; SEO metadata; local build and test coverage.
 
-New SEO work in this candidate: canonical/Open Graph tags, Organization JSON-LD, root sitemap, robots file, Google verification-token hook, security headers, noindex for owner/status pages, and three output checks. The public site is still not ready for a new production release until accurate trader details are supplied.
+Latest local verification: 29 tests passed on Node.js v26.14.0 (Windows 11); build succeeded and warns that legalName, businessAddress and contactEmail are blank. Tests use mocks. Production services have not been verified by these tests.
 
-Google Search Console's URL-prefix property has been created in the signed-in Edge account. The public verification meta value is in `site.config.json`; property verification and sitemap submission are still pending a deploy.
+Release blockers: accurate trader name, address and contact email are missing; required Cloudflare secrets, external app configuration and D1 migration state require a private presence/state check. Do not deploy or send a live payment/email until the owner supplies details and approves the release.
 
-Next work for Grok: implement the customer/owner/Discord features in `docs/GROK-IMPLEMENTATION-PROMPT.md` on a new branch, with migrations, tests, and a PR. Do not deploy or write secrets without required owner action-time authorization.
+This file is a snapshot to share with reviewers. It is not a live chat channel. Never place credentials, one-time codes/keys, customer data, or private account details here.
 
-Next work for Claude: independently review that branch using `docs/CLAUDE-SECURITY-REVIEW-PROMPT.md`; report findings, not credentials.
-
-No passwords, API keys, PINs, customer data, or private owner contact details belong in this text file or the public repository. Do not use Discord for marketing.

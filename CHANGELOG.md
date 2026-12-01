@@ -1,6 +1,14 @@
 # Changelog
 
-## 2026-12-01 Ã¢â‚¬â€ site refresh and Stripe live payments
+## 2026-12-01 - Paid Discord server setup
+
+- Added signed `/foxsetup` interactions for an approved Discord server plan. The command requires Manage Server or Administrator and uses the official Bot API.
+- A delivered order becomes eligible only when every invoice, including the final invoice, is paid. Its random 30-day key is emailed through Resend and only an HMAC is stored.
+- Keys are one-use, replay-protected, bound to the first server attempted, and may resume partial setup on that same server. Owners can issue a replacement key for a fully paid order.
+- Added migration `0007_discord_order_keys.sql`, command registration helper, owner dashboard controls, Windows setup documentation, and mocked payment/signature/permission/retry tests.
+- No live Discord server, email, or payment was used for verification. Cloudflare configuration and production migration/deployment remain pending.
+
+## 2026-12-01 â€” site refresh and Stripe live payments
 
 - Refreshed the public homepage and mobile layout; added clearer services, process, and quote sections.
 - Added a geometric fox logo and two-sided business-card SVGs using the website's navy and orange palette.
@@ -15,14 +23,14 @@
 - `node scripts/build.mjs`: succeeded; it still warns that `legalName`, `businessAddress`, and `contactEmail` need owner values.
 - No live Stripe object or charge was created. Production deployment and Stripe credential/webhook setup are not yet complete.
 
-## 2026-12-01 Ã¢â‚¬â€ Google discovery and AI handoff
+## 2026-12-01 â€” Google discovery and AI handoff
 
 - Added canonical and social sharing metadata, Organization JSON-LD, `robots.txt`, and a public-page sitemap; private status and owner pages are marked noindex.
 - Added an optional Search Console verification-token setting and documented the steps to submit the sitemap after deployment.
 - Added three SEO/security-output regression checks and separate implementation/review briefs for Grok and Claude covering the requested OTP, customer account, payment alert, Discord order key, and dashboard work.
 - At the time of this entry, these items remained requested implementation work. See the later owner security/customer accounts entry for the candidate implementation and `docs/STATUS.md` for what is and is not verified in production.
 
-## 2026-12-01 â€” Search Console handoff
+## 2026-12-01 — Search Console handoff
 
 - Created the Search Console URL-prefix property and added its public verification meta value to the local build configuration. Verification and sitemap submission remain pending deployment.
 

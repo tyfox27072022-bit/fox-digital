@@ -4,7 +4,7 @@ import { q, all, one, run, uid, now, addDays, fail, text, email, pence, audit, a
 import { parseLead, autoQuote, proposalText, scoreLead, quoteStmt, projectStmt, draftInvoice, buildProject, qaProject, runStep, financeSnapshot, STEPS, CRON_GROUPS } from './agents.js';
 import { decide } from './approvals.js';
 import { projectType, discordPlan } from './builders.js';
-import { provision } from './discord.js';
+import { handleDiscordInteraction, issueDiscordOrderKeyForOwner, paidDiscordOrderKeyStatus, provision } from './discord.js';
 import { invoiceHtml } from './invoice.js';
 import { ask, callsToday, dailyLimit } from './ai.js';
 import { createCustomerPortal, createCustomerPortalForStripeId, createInvoiceCheckout, createSiteCareCheckout, findClientByToken, handleStripeWebhook, sendOwnerPaymentNotice, stripeStatus } from './stripe.js';
@@ -591,11 +591,15 @@ route('POST', '/api/leads/:id/project', async ({ env, params, body }) => {
 
 // ---------------- projects ----------------
 const getProject = async (env, id) => (await one(env, 'SELECT * FROM projects WHERE id=?', id)) || fail(404, 'Project not found');
-route('GET', '/api/projects/:id', async ({ env, params }) => ({
-  project: await getProject(env, params.id),
-  files: await all(env, 'SELECT path, content, updated_at FROM deliverables WHERE project_id=? ORDER BY path', params.id),
-  discordLive: !!env.DISCORD_BOT_TOKEN,
-}));
+route('GET', '/api/projects/:id', async ({ env, params }) => {
+  const project = await getProject(env, params.id);
+  return {
+    project,
+    files: await all(env, 'SELECT path, content, updated_at FROM deliverables WHERE project_id=? ORDER BY path', params.id),
+    discordLive: Boolean(env.DISCORD_BOT_TOKEN && env.DISCORD_APPLICATION_ID && env.DISCORD_PUBLIC_KEY),
+    discordOrderKey: project.type === 'discord' ? await paidDiscordOrderKeyStatus(env, params.id) : null,
+  };
+});
 const notStopped = async (env) => { if (await L.isStopped(env)) fail(423, 'Emergency stop is on'); };
 route('POST', '/api/projects/:id/build', async ({ env, params }) => { await notStopped(env); const n = await buildProject(env, params.id); await audit(env, 'owner', 'project.built', params.id); return { files: n }; });
 route('POST', '/api/projects/:id/qa', async ({ env, params }) => { await notStopped(env); const report = await qaProject(env, params.id); await audit(env, 'owner', 'project.qa', `${params.id} passed=${report.passed}`); return report; });
@@ -627,6 +631,12 @@ route('POST', '/api/projects/:id/provision', async ({ env, params, body }) => {
   await audit(env, 'owner', 'discord.provision_started', `${p.id} guild ${body.guildId}`);
   const result = await provision(env, body.guildId, plan);
   await env.DB.batch([q(env, 'UPDATE projects SET guild_id=?, updated_at=? WHERE id=?', body.guildId, now(), p.id), auditStmt(env, 'owner', 'discord.provisioned', `created ${result.created.length}, remaining ${result.remaining}`)]);
+  return result;
+});
+route('POST', '/api/projects/:id/discord-key', async ({ env, params, body }) => {
+  if (body.confirm !== true) fail(400, 'Confirm this paid Discord order before issuing a key');
+  const result = await issueDiscordOrderKeyForOwner(env, params.id);
+  await audit(env, 'owner', 'discord.order_key_email_result', params.id + ' ' + result.emailStatus);
   return result;
 });
 
@@ -693,7 +703,7 @@ route('POST', '/api/emergency-stop', async ({ env, body }) => {
   await env.DB.batch([q(env, "UPDATE settings SET value=? WHERE key='emergency_stop'", on ? '1' : '0'), auditStmt(env, 'owner', on ? 'emergency_stop.on' : 'emergency_stop.off')]);
   return { stopped: on };
 });
-route('GET', '/api/settings', async ({ env }) => ({ settings: await L.getSettings(env), services: SERVICES, discordBot: !!env.DISCORD_BOT_TOKEN, stripe: stripeStatus(env), email: { ownerNotices: resendReady(env) && !!env.OWNER_EMAIL }, ai: { connected: !!env.AI, usedToday: await callsToday(env), dailyLimit: dailyLimit(env) } }));
+route('GET', '/api/settings', async ({ env }) => ({ settings: await L.getSettings(env), services: SERVICES, discordBot: Boolean(env.DISCORD_BOT_TOKEN && env.DISCORD_APPLICATION_ID && env.DISCORD_PUBLIC_KEY), stripe: stripeStatus(env), email: { ownerNotices: resendReady(env) && !!env.OWNER_EMAIL }, ai: { connected: !!env.AI, usedToday: await callsToday(env), dailyLimit: dailyLimit(env) } }));
 route('POST', '/api/ai/test', async ({ env }) => {
   await notStopped(env);
   if (!env.AI) fail(409, 'AI is not connected here. It works after deploying to Cloudflare.');
@@ -737,6 +747,7 @@ export default {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
       const url = new URL(request.url);
       if (request.method === 'POST' && url.pathname === '/api/stripe/webhook') return json(await handleStripeWebhook(request, env, executionContext));
+      if (request.method === 'POST' && url.pathname === '/api/discord/interactions') return json(await handleDiscordInteraction(request, env, executionContext));
       let match;
       const r = routes.find((x) => x.method === request.method && (match = url.pathname.match(x.re)));
       if (!r) return json({ error: 'Not found' }, 404);
@@ -778,3 +789,4 @@ export default {
     ctx.waitUntil((async () => { for (const step of CRON_GROUPS[new Date(event.scheduledTime).getUTCMinutes()] || []) await runStep(env, step); })());
   },
 };
+
