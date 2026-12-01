@@ -7,7 +7,7 @@ import { projectType, discordPlan } from './builders.js';
 import { provision } from './discord.js';
 import { handleDiscordInteraction } from './discord-interactions.js';
 import { invoiceHtml } from './invoice.js';
-import { ask, callsToday, dailyLimit } from './ai.js';
+import { ask, askDetailed, callsToday, dailyLimit, providerStatus } from './ai.js';
 
 const routes = [];
 const route = (method, path, handler, { open = false } = {}) =>
@@ -392,13 +392,12 @@ route('POST', '/api/emergency-stop', async ({ env, body }) => {
   await env.DB.batch([q(env, "UPDATE settings SET value=? WHERE key='emergency_stop'", on ? '1' : '0'), auditStmt(env, 'owner', on ? 'emergency_stop.on' : 'emergency_stop.off')]);
   return { stopped: on };
 });
-route('GET', '/api/settings', async ({ env }) => ({ settings: await L.getSettings(env), services: SERVICES, discordBot: !!env.DISCORD_BOT_TOKEN, ai: { connected: !!env.AI, usedToday: await callsToday(env), dailyLimit: dailyLimit(env) } }));
+route('GET', '/api/settings', async ({ env }) => ({ settings: await L.getSettings(env), services: SERVICES, discordBot: !!env.DISCORD_BOT_TOKEN, ai: { connected: !!env.AI || (env.EXTERNAL_AI_ENABLED === '1' && (!!env.GROQ_API_KEY || !!env.GEMINI_API_KEY)), usedToday: await callsToday(env), dailyLimit: dailyLimit(env), ...await providerStatus(env) } }));
 route('POST', '/api/ai/test', async ({ env }) => {
   await notStopped(env);
-  if (!env.AI) fail(409, 'AI is not connected here. It works after deploying to Cloudflare.');
-  const out = await ask(env, 'Set "text" to the single word: ready', {}, { text: { type: 'string' } });
-  if (!out) fail(502, 'AI did not answer: it may be switched off, over the daily limit, or unavailable. See Activity logs.');
-  return { ok: true };
+  const result = await askDetailed(env, 'Set "text" to the single word: ready', {}, { text: { type: 'string' } });
+  if (!result.output) fail(502, result.reason || 'No AI provider returned a response.');
+  return { ok: true, text: result.output.text || '', provider: result.provider, model: result.model };
 });
 const SETTINGS = ['ai_enabled', 'hot_score', 'business_name', 'legal_name', 'business_address', 'contact_email', 'bank_account_name', 'bank_sort_code', 'bank_account_number', 'stripe_link', 'paypal_note', 'site_url'];
 route('POST', '/api/settings', async ({ env, body }) => {
