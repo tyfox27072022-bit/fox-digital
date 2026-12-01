@@ -333,9 +333,11 @@ test('delayed embedded checkout events update only their matching unpaid order',
   await env.DB.prepare('INSERT INTO checkout_orders (id,email,contact_name,business_name,items,total,contract_total,currency,status,stripe_session_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
     .bind(orderId,'buyer@example.com','Buyer','Example Ltd','[]',5000,5000,'gbp','pending_payment',sessionId,new Date().toISOString()).run();
 
+  let eventNumber = 0;
   const send = async (type, paymentStatus) => {
+    eventNumber += 1;
     const timestamp = Math.floor(Date.now() / 1000);
-    const event = { id: 'evt_' + type.replaceAll('.', '_'), object: 'event', type, livemode: false,
+    const event = { id: 'evt_delayed_' + eventNumber, object: 'event', type, livemode: false,
       data: { object: { id: sessionId, object: 'checkout.session', payment_status: paymentStatus,
         customer: 'cus_delayed_test', metadata: { order_id: orderId } } } };
     const raw = JSON.stringify(event);
