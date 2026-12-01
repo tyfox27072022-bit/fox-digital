@@ -1,52 +1,46 @@
 # Verification status
 
-Last checked: 2 December 2026. This document separates confirmed deployment and automated test results from configuration and launch work that remains outstanding.
+Last checked: 1 December 2026.
 
 ## Live deployment
 
 - Public Worker: https://fox-digital.quinnlanfox20.workers.dev/
 - Owner dashboard: https://fox-digital.quinnlanfox20.workers.dev/app/
 - Repository: https://github.com/tyfox27072022-bit/fox-digital, branch `main`.
-- Cloudflare Workers Builds is connected to `main`. The build for PR #23 merge commit `42687747844d03b9cb68eafe645d4aa0b3b57165` completed with `build_outcome=success` (build `91390154-5049-4bee-b89c-564a0fc50788`). Cloudflare may show older successful builds as `stopped` when superseded; use the explicit outcome.
-- The PR #23 security fix is therefore included in the successful Worker build.
+- Cloudflare Workers Builds completed the latest build for commit `a2f7dac4e12e43ce69907acd2bfd9b27f8514e66` with `build_outcome=success` (build `f8c0112d-d211-425b-b723-5c4b53ad70e5`).
+- Cloudflare reports a latest 100%-traffic Worker deployment created 1 December 2026 at 23:36 UTC (deployment `194a60e7-f1dc-404a-9511-cff7f44fc754`).
+- Public trader details are configured in `site.config.json` and included in the generated site. The supplied business address is also present in the public GitHub repository.
 - Production D1 includes `d1_migrations`, `checkout_orders`, and `stripe_webhook_events`. Migrations 0008 and 0009 were previously confirmed recorded as applied.
 - There is one existing owner account. Do not repeat first-time setup or reset it.
-- A browser-level visual check has not been completed.
+- A browser-level visual and end-to-end enquiry test has not been completed. The public URL could not be independently loaded through the available verification path, so deployment success must not be confused with a full user-journey test.
 
 ## Automated tests
 
-- GitHub Actions run #268 for PR #23 passed on both `ubuntu-latest` and `windows-latest`. Both jobs completed `npm test` and `npm run build` successfully.
-- PR #23 added exact order-reference, amount and currency matching before a verified Stripe Checkout Session webhook can mark an order paid or failed. It retains the early-webhook race protection and delayed-payment handling.
-- No live Stripe Checkout session, payment, subscription, refund, dispute or webhook delivery was created during testing.
-- PR #24 merged the checkout email-rate-limit improvement. GitHub Actions run #275 passed on both Ubuntu and Windows, including `npm test` and `npm run build`. The Cloudflare Workers Build for merge commit `ac860fa4e68e951fac642c655ab68fa2aac2c7b7` was queued when last checked; do not treat the new rate limit as live until that build reports `build_outcome=success`.
+- GitHub Actions run #268 for PR #23 passed on both Ubuntu and Windows; both `npm test` and `npm run build` succeeded.
+- GitHub Actions run #275 for PR #24 passed on both Ubuntu and Windows; both `npm test` and `npm run build` succeeded.
+- The checkout webhook validates order metadata, client reference, amount, currency and session ID before marking an order paid or failed. Early-webhook race protection and delayed-payment handling are retained.
+- The per-email checkout throttle allows at most five checkout-session creation attempts per normalized email in a rolling hour. It is not a substitute for edge-level rate limiting or fraud monitoring.
+- No live Stripe Checkout session, payment, subscription, refund, dispute or webhook delivery has been created during verification.
 
-## Current production Worker configuration
+## Current production configuration
 
 - Present: Cloudflare Workers AI binding `AI`, D1 binding `DB`, `AI_DAILY_LIMIT=40`, `PBKDF2_ITERATIONS=100000`, Discord application/public-key settings, and secret bindings for authentication, Discord, Gemini, Groq, Stripe and setup.
-- `EXTERNAL_AI_ENABLED` is absent. Groq and Gemini routing is therefore disabled; their secret bindings alone do not enable those providers. Cloudflare Workers AI remains bound.
-- `STRIPE_PUBLISHABLE_KEY` is absent. Embedded checkout deliberately returns a not-ready response until a genuine publishable key is configured.
+- `EXTERNAL_AI_ENABLED=1` is configured. Groq and Gemini API key bindings are present. Provider API calls have not been tested, and provider billing, quotas, retention and data-processing settings still need owner review.
+- `STRIPE_PUBLISHABLE_KEY`, `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` bindings are present. The owner confirmed that the existing secret and webhook secret are for the same Stripe account/endpoint, but Cloudflare does not allow the secret values to be read back, so this has not been independently verified from the stored values.
+- Because the Stripe keys are configured, the public checkout route may now create live Checkout Sessions. It has not been tested end-to-end. Do not invite customers to pay until a separately approved Stripe test-mode plan, webhook verification and customer-facing checkout review are completed.
 - Secret values were not read or disclosed.
 
-## Stripe and checkout
+## Remaining launch work
 
-- The live Stripe account and webhook endpoint were previously inspected read-only. The endpoint was configured for the event types handled by the Worker.
-- `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` exist as secret bindings. Their values cannot be read back, so this check cannot confirm that they match the intended Stripe account and endpoint.
-- Checkout prices and service codes come from the server-side catalogue; browser-supplied prices are not trusted. Website Care is a separate monthly subscription. Qualifying one-off projects use the configured deposit.
-- Checkout Session webhooks now require matching metadata order ID, `client_reference_id`, exact amount, currency, and the existing-or-unset session ID before changing the order state. A late failure cannot downgrade an already-paid order.
-- The webhook inbox is an idempotent event log for review. An inbox row alone does not prove that an invoice, refund or subscription has been reconciled.
-- Do not enable checkout until the genuine publishable key is configured and the secret/webhook-secret pairing has been verified.
-- No live payment operations were performed.
+1. Complete a browser-level check of the public pages, mobile layout, quote form, dashboard login and enquiry flow.
+2. Review the live checkout in Stripe test mode and verify webhook delivery, payment state transitions, refunds/cancellations and subscription lifecycle before accepting customer payments. Do not use live payment methods for testing.
+3. Review the privacy notice and terms against the real service, AI provider data flows, cancellation/refund process and customer support process. Consider qualified UK legal/accounting advice.
+4. Complete the ICO fee self-assessment, HMRC/self-employment checks and any applicable record-keeping obligations.
+5. Review Groq and Gemini account billing/quotas and their current privacy/data-processing terms before processing customer enquiries through them.
+6. Add edge-level rate limiting and monitoring for public enquiry and checkout endpoints.
+7. Verify backups, restore procedure, owner account recovery, Discord integration and any scheduled jobs before relying on them operationally.
 
-## Public launch blockers
-
-- `legalName`, `businessAddress` and `contactEmail` in `site.config.json` are blank. The site generator warns not to publish until trader details are complete. Consider an appropriate service address if you do not want your home address public. Do not put private details into the public repository without considering that exposure.
-- Public static pages take these details from `site.config.json` at build time. Dashboard settings do not automatically update those built pages.
-- The genuine matching Stripe publishable key is missing.
-- Confirm the live Stripe secret and webhook signing secret belong to the intended account and endpoint before enabling checkout.
-- Review the privacy notice, terms, cancellation process, ICO fee assessment and HMRC obligations for the actual business before taking customers.
-- Do not advertise checkout as ready or accept customer payments until the blockers above are cleared.
-
-## Known product limits and remaining verification
+## Known product limits
 
 - Dashboard lists show the latest 100 rows.
 - Website packs currently generate a single page with sections rather than multiple separate pages.
