@@ -9,8 +9,17 @@ Fill in legalName, businessAddress and contactEmail in `site.config.json` (see L
 - Build command `npm run build`, deploy command `npx wrangler deploy`, branch `main`.
 - `database_id` in wrangler.toml must be your real D1 database ID.
 - **Database changes are not applied by this.** After adding a file in apps/api/migrations, run `npx wrangler d1 migrations apply fox-digital --remote` before merging.
-- Add secrets in Cloudflare: Workers & Pages > fox-digital > Settings > Variables and Secrets. Type **Secret**: `SETUP_TOKEN` (random, 16+ characters) and `AUTH_PEPPER` (a different random value, 32+ characters). Use a password manager to generate them.
-- Never change or delete `AUTH_PEPPER` after creating your account: your password would stop working.
+- `AUTH_PEPPER` is already provisioned for this deployment. **Do not replace, rotate or delete it**: password verification depends on the original value.
+- Add only the missing `SETUP_TOKEN` secret in Cloudflare: Workers & Pages > fox-digital > Settings > Variables and Secrets. Type **Secret**. Generate a unique random value of at least 32 characters; never commit it or share it in chat.
+- Windows PowerShell alternative (from the repository folder):
+  ```powershell
+  $setupToken = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLower()
+  npx.cmd wrangler secret put SETUP_TOKEN
+  # Paste the value of $setupToken when Wrangler prompts, then keep it private for first sign-in.
+  $setupToken
+  ```
+- The generated value is needed once on `/app/` to create the owner account. Use a private email address and a unique password of at least 12 characters. Do not put either in the repository.
+- If Wrangler is not authenticated, run `npx.cmd wrangler login` first and select the Cloudflare account that owns the `fox-digital` Worker.
 
 ## Option B: from your computer
 Windows: `powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1`
