@@ -1,50 +1,17 @@
-const root = document.getElementById('checkout-root');
-const params = new URLSearchParams(location.search);
-const sessionId = params.get('session_id');
-const money = (p) => new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(p / 100);
-const message = (text, error = false) => { root.innerHTML = ''; const p = document.createElement('p'); p.className = error ? 'error' : 'success'; p.textContent = text; root.append(p); };
-async function start() {
-  const form = document.getElementById('checkout-form');
-  const catalog = document.getElementById('catalog');
-  if (sessionId) {
-    const r = await fetch(`${window.FOX_API}/api/public/checkout/order?session_id=${encodeURIComponent(sessionId)}`);
-    const data = await r.json();
-    if (!r.ok) return message(data.error || 'We could not find that order.', true);
-    const o = data.order;
-    root.innerHTML = `<section class="checkout-result"><span class="eyebrow">Order received</span><h2>${o.status === 'paid' ? 'Payment confirmed' : 'Payment processing'}</h2><p>Order reference <strong>${o.id.slice(0,8).toUpperCase()}</strong></p><ul>${o.items.map(x => `<li>${x.name} — ${money(x.amount)}${x.monthly ? '/month' : ''}</li>`).join('')}</ul><p class="checkout-total">Total: <strong>${money(o.total)}${o.items.some(x=>x.monthly) ? '/month' : ''}</strong></p><p>${o.status === 'paid' ? 'Thank you. We will contact you using the email supplied to confirm the next steps.' : 'Your payment is being confirmed securely. This page will update when confirmation arrives.'}</p><a class="button" href="account.html">Customer area</a></section>`;
-    if (o.status !== 'paid') setTimeout(start, 4000);
-    return;
-  }
-  if (!form || !catalog) return;
-  const items = [...catalog.querySelectorAll('input[name="item"]:checked')].map(x => x.value);
-  catalog.addEventListener('change', () => {
-    const checked = [...catalog.querySelectorAll('input[name="item"]:checked')];
-    const care = checked.some(x => x.value === 'care');
-    checked.forEach(x => { if ((care && x.value !== 'care') || (!care && x.value === 'care')) x.checked = false; });
-    document.getElementById('checkout-estimate').textContent = money([...catalog.querySelectorAll('input[name="item"]:checked')].reduce((sum,x)=>sum+Number(x.dataset.price),0));
-  });
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const selected = [...catalog.querySelectorAll('input[name="item"]:checked')].map(x => x.value);
-    if (!selected.length) return message('Choose at least one service to continue.', true);
-    const button = form.querySelector('button[type="submit"]');
-    button.disabled = true; button.textContent = 'Preparing secure checkout…';
-    try {
-      const r = await fetch(`${window.FOX_API}/api/public/checkout/session`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: selected, email: form.email.value, contactName: form.contactName.value, businessName: form.businessName.value }),
-      });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || 'Checkout could not be started');
-      const stripe = Stripe(data.publishableKey);
-      const checkout = await stripe.initEmbeddedCheckout({ clientSecret: data.clientSecret });
-      form.hidden = true; catalog.hidden = true;
-      const mount = document.getElementById('embedded-checkout');
-      mount.hidden = false; checkout.mount('#embedded-checkout');
-    } catch (err) {
-      message(err.message || 'Please try again.', true);
-      button.disabled = false; button.textContent = 'Continue to secure payment';
-    }
-  });
+const root=document.getElementById('checkout-root');
+const money=p=>new Intl.NumberFormat('en-GB',{style:'currency',currency:'GBP'}).format(p/100);
+const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
+const message=(text,error=false)=>root.replaceChildren(el('p',error?'error':'success',text));
+async function render(){
+ const sessionId=new URLSearchParams(location.search).get('session_id');
+ if(sessionId){const r=await fetch((window.FOX_API||'')+'/api/public/checkout/order?session_id='+encodeURIComponent(sessionId));const d=await r.json();if(!r.ok)return message(d.error||'Order not found.',true);const o=d.order;const card=el('section','checkout-result');card.append(el('span','eyebrow','Order received'),el('h2','',o.status==='paid'?'Payment confirmed':'Payment processing'),el('p','','Order reference '+o.id.slice(0,8).toUpperCase()));const ul=el('ul');o.items.forEach(x=>ul.append(el('li','',x.name+' — '+money(x.amount)+(x.monthly?'/month':''))));card.append(ul,el('p','checkout-total','Paid today: '+money(o.total)+(o.items.some(x=>x.monthly)?'/month':'')));if(o.contractTotal>o.total)card.append(el('p','','Full project value: '+money(o.contractTotal)+'. The remaining balance is invoiced separately.'));card.append(el('p','',o.status==='paid'?'Thank you. We will contact you to confirm the next steps.':'Your payment is being confirmed securely. This page will update when confirmation arrives.'));root.replaceChildren(card);if(o.status!=='paid')setTimeout(render,4000);return;}
+ const services=window.FOX_SERVICES||[];if(!services.length)return message('The service catalogue could not be loaded.',true);
+ const form=el('form','checkout-layout'),left=el('div','checkout-catalog'),aside=el('aside','checkout-summary');left.append(el('h2','','Choose your services'));const checks=[];
+ services.forEach(s=>{const label=el('label','checkout-product'),input=el('input');input.type='checkbox';input.name='item';input.value=s.code;const copy=el('span');copy.append(el('strong','',s.name),el('small','',s.blurb));label.append(input,copy,el('b','',money(s.min)+(s.monthly?'/month':'')));left.append(label);checks.push({s,input});input.addEventListener('change',()=>{if(s.monthly&&input.checked)checks.forEach(x=>{if(x.s.code!==s.code)x.input.checked=false;});if(!s.monthly&&input.checked)checks.filter(x=>x.s.monthly).forEach(x=>x.input.checked=false);updateTotal();});});
+ aside.append(el('h2','','Your details'));const field=(label,name,type,autocomplete)=>{const l=el('label','',label),i=el('input');i.name=name;i.type=type;i.required=true;i.maxLength=name==='email'?254:100;i.autocomplete=autocomplete;l.append(i);aside.append(l);return i;};
+ const email=field('Email address','email','email','email'),contact=field('Your name','contactName','text','name'),business=field('Business / project name','businessName','text','organization');const total=el('div','checkout-total','Due today: £0.00');aside.append(total,el('p','small','Website Care is a monthly subscription and is purchased separately. Other services are one-off payments. Projects over £150 require a 50% deposit; the remaining balance is invoiced separately.'));const button=el('button','button','Continue to secure payment');button.type='submit';aside.append(button,el('p','small','Payments are processed securely by Stripe. Fox Digital does not receive or store your card number.'));form.append(left,aside);root.replaceChildren(form);
+ function updateTotal(){const sum=checks.filter(x=>x.input.checked).reduce((n,x)=>n+x.s.min,0),monthly=checks.some(x=>x.input.checked&&x.s.monthly),due=sum>15000&&!monthly?Math.round(sum*0.5):sum;total.textContent=(sum>15000&&!monthly?'50% deposit due today: ':'Due today: ')+money(due)+(monthly?'/month':'')+(due<sum?' · Project total '+money(sum):'');}
+ const pre=new URLSearchParams(location.search).get('service');if(pre){const hit=checks.find(x=>x.s.code===pre);if(hit){hit.input.checked=true;updateTotal();}}
+ form.addEventListener('submit',async e=>{e.preventDefault();const items=checks.filter(x=>x.input.checked).map(x=>x.s.code);if(!items.length)return message('Choose at least one service to continue.',true);button.disabled=true;button.textContent='Preparing secure checkout…';try{const r=await fetch((window.FOX_API||'')+'/api/public/checkout/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items,email:email.value,contactName:contact.value,businessName:business.value})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Checkout could not be started.');const stripe=Stripe(d.publishableKey),checkout=await stripe.initEmbeddedCheckout({clientSecret:d.clientSecret});root.replaceChildren();const mount=el('div','embedded-checkout');mount.id='embedded-checkout';root.append(mount);checkout.mount('#embedded-checkout');}catch(err){message(err.message||'Please try again.',true);button.disabled=false;button.textContent='Continue to secure payment';}});
 }
-start().catch(() => message('Checkout could not be loaded. Please refresh or contact us.', true));
+render().catch(()=>message('Checkout could not be loaded. Please refresh or contact us.',true));
