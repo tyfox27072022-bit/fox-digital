@@ -11,6 +11,8 @@ ALLOWED_ORIGINS = ""
 PBKDF2_ITERATIONS = "100000"
 # Stops one day's free AI allowance being used up.
 AI_DAILY_LIMIT = "40"
+DISCORD_APPLICATION_ID = "1577410415586189462"
+DISCORD_PUBLIC_KEY = "05fda6e3509002d00632e76a736581436c2760f6db893e36ff7257b43688536c"
 
 # Free AI writing. Remove these two lines to run on templates only.
 [ai]
