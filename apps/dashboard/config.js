@@ -1,0 +1,1 @@
+window.FOX_API = '';

@@ -1,0 +1,277 @@
+// Rule-based "departments". Every step is bounded so one invocation stays within the
+// Workers Free limit of 50 D1 queries. Agents only draft; approvals gate anything external or financial.
+import { service, gbp, depositFor } from '../../../packages/shared/pricing.js';
+import { q, all, one, run, uid, now, auditStmt, approvalStmt, getSettings, isStopped, fail } from './lib.js';
+import { build, qaCheck, projectType, websiteSections } from './builders.js';
+import { websiteCopy, personalNote, adWording } from './ai.js';
+
+export const parseLead = (r) => r && { ...r, intake: JSON.parse(r.intake || '{}') };
+
+const BANDS = { 'under-100': 5, '100-200': 15, '200-350': 22, '350-plus': 25, unsure: 8 };
+export function scoreLead(lead) {
+  const i = lead.intake || {};
+  let score = 0;
+  if (lead.email) score += 20;
+  if (lead.contact_name) score += 5;
+  if (projectType(lead.service_type)) score += 15;
+  score += BANDS[i.budget] || 0;
+  score += Math.min(15, Math.floor((i.goals || '').length / 10));
+  if (i.timeline && i.timeline !== 'flexible') score += 10;
+  if (lead.source === 'intake') score += 10; // they asked us
+  return Math.min(100, score);
+}
+
+// Chooses the package, then a price inside its published range from the job's size.
+export function autoQuote(lead) {
+  const i = lead.intake || {};
+  const pages = String(i.pages || '').split(/[,\n;]+/).filter((s) => s.trim()).length;
+  const t = lead.service_type;
+  let code = null;
+  if (t === 'landing') code = 'landing';
+  else if (t === 'website') code = /refresh|redesign|existing site/i.test(i.goals || '') ? 'refresh' : pages > 4 || i.budget === '350-plus' ? 'business_site' : 'starter_site';
+  else if (t === 'discord') code = /workflow|ticket|onboard|bot|automat/i.test(`${i.discordNeeds} ${i.goals}`) ? 'discord_flows' : 'discord';
+  else if (t === 'automation') code = 'automation';
+  else if (t === 'maintenance') code = 'care';
+  if (!code) return null; // "other" needs a manual quote
+  const s = service(code);
+  const size = Math.min(1, Math.max(0, pages - 1) / 8 + Math.min(0.5, (i.goals || '').length / 800));
+  const round = (v) => Math.round(v / 1000) * 1000 - 100; // £x9 endings
+  const price = (x, f) => Math.min(x.max, Math.max(x.min, round(x.min + (x.max - x.min) * f)));
+  const items = [{ code, name: s.name + (s.monthly ? ' (first month)' : ''), amount: price(s, size) }];
+  if (i.timeline === 'urgent') items.push({ code: 'rush', name: service('rush').name, amount: service('rush').min });
+  const total = items.reduce((a, x) => a + x.amount, 0);
+  return { items, total, deposit: depositFor(total) };
+}
+
+export function proposalText(lead, quote, intro) {
+  const hello = `Hi ${lead.contact_name || 'there'},`;
+  if (!quote) return `${hello}\n\nThanks for your enquiry about ${lead.business_name}. Could you tell me a little more about what you need, so I can price it properly?\n\nFox Digital`;
+  const lines = quote.items.map((x) => `- ${x.name}: ${gbp(x.amount)}`).join('\n');
+  const pay = quote.deposit ? `A 50% deposit (${gbp(quote.deposit)}) is due to start; the balance is due on delivery.` : 'Payment is due on delivery.';
+  return `${hello}\n\nThanks for your enquiry about ${lead.business_name}. ${intro ? `${intro}\n\n` : ''}Based on what you sent, here is my quote:\n\n${lines}\nTotal: ${gbp(quote.total)}\n\n${pay}\nScope is what is described in your enquiry; anything extra is quoted first. Reply to accept or to ask questions.\n\nFox Digital`;
+}
+
+export const quoteStmt = (env, leadId, quote, id = uid()) =>
+  q(env, 'INSERT INTO quotes (id, lead_id, items, total, deposit, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', id, leadId, JSON.stringify(quote.items), quote.total, quote.deposit, now(), now());
+
+async function research(env) {
+  // "Research" = score real leads and draft proposals. Leads are never invented or scraped.
+  const rows = (await all(env, "SELECT l.*, (SELECT id FROM quotes WHERE lead_id = l.id LIMIT 1) AS quote_id FROM leads l WHERE l.score IS NULL OR l.proposal IS NULL ORDER BY l.created_at LIMIT 5")).map(parseLead);
+  const stmts = [];
+  for (const lead of rows) {
+    const quote = autoQuote(lead);
+    if (quote && !lead.quote_id) stmts.push(quoteStmt(env, lead.id, quote));
+    stmts.push(q(env, "UPDATE leads SET score=?, proposal=?, stage=CASE WHEN stage='new' THEN 'qualified' ELSE stage END, updated_at=? WHERE id=?", scoreLead(lead), proposalText(lead, quote), now(), lead.id));
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+  const polished = await polishProposals(env);
+  return `Scored ${rows.length} lead(s); AI personalised ${polished} proposal(s)`;
+}
+
+async function polishProposals(env) {
+  if (!env.AI) return 0;
+  const rows = await all(env, "SELECT l.*, qt.items, qt.total, qt.deposit FROM leads l JOIN quotes qt ON qt.lead_id=l.id AND qt.status='draft' WHERE l.ai_polished=0 AND l.proposal IS NOT NULL ORDER BY l.created_at DESC LIMIT 2");
+  let done = 0;
+  for (const row of rows) {
+    const lead = parseLead(row);
+    const intro = await personalNote(env, lead, 'proposal');
+    if (!intro) continue; // try again next cycle
+    const quote = { items: JSON.parse(row.items), total: row.total, deposit: row.deposit };
+    await run(env, 'UPDATE leads SET proposal=?, ai_polished=1, updated_at=? WHERE id=?', proposalText(lead, quote, intro), now(), lead.id);
+    done++;
+  }
+  return done;
+}
+
+async function hotLeads(env) {
+  const { hot_score } = await getSettings(env);
+  const rows = (await all(env, "SELECT l.* FROM leads l LEFT JOIN projects p ON p.lead_id = l.id WHERE p.id IS NULL AND l.stage IN ('qualified','quoted','won') AND l.score >= ? ORDER BY l.score DESC LIMIT 10", Number(hot_score) || 70)).map(parseLead);
+  const stmts = rows.filter((l) => projectType(l.service_type)).map((l) => projectStmt(env, l));
+  if (stmts.length) await env.DB.batch(stmts);
+  return `Created ${stmts.length} draft project(s) from hot leads`;
+}
+export function projectStmt(env, lead, type = projectType(lead.service_type), id = uid()) {
+  return q(env, 'INSERT OR IGNORE INTO projects (id, lead_id, customer_id, type, title, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', id, lead.id, lead.customer_id || null, type, `${lead.business_name}: ${type}`, now(), now());
+}
+
+export async function buildProject(env, projectId) {
+  const row = await one(env, 'SELECT p.type, p.status, l.* FROM projects p JOIN leads l ON l.id = p.lead_id WHERE p.id = ?', projectId);
+  if (!row) fail(404, 'Project not found');
+  if (row.status === 'delivered') fail(409, 'Delivered projects cannot be rebuilt');
+  const lead = parseLead(row);
+  const copy = row.type === 'website' ? await websiteCopy(env, lead, websiteSections(lead)) : null;
+  const files = build(row.type, lead, copy);
+  await env.DB.batch([
+    ...files.map((f) => q(env, 'INSERT INTO deliverables (id, project_id, path, content, updated_at) VALUES (?,?,?,?,?) ON CONFLICT(project_id, path) DO UPDATE SET content=excluded.content, updated_at=excluded.updated_at', uid(), projectId, f.path, f.content, now())),
+    q(env, "UPDATE projects SET status='built', qa_report=NULL, updated_at=? WHERE id=?", now(), projectId),
+    q(env, "UPDATE approvals SET status='superseded', decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending'", now(), projectId),
+  ]);
+  return files.length;
+}
+
+async function buildStep(env) {
+  // Disabling the Website or Discord agent also stops automatic builds of that type.
+  const rows = await all(env, "SELECT p.id, p.type FROM projects p WHERE p.status='draft' AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.code=p.type AND a.enabled=0) ORDER BY p.created_at LIMIT 2");
+  for (const r of rows) {
+    await buildProject(env, r.id);
+    await run(env, 'UPDATE agents SET last_run_at=?, last_result=? WHERE code=?', now(), 'Built a deliverable pack', r.type);
+  }
+  return `Built deliverables for ${rows.length} project(s)`;
+}
+
+export async function qaProject(env, projectId) {
+  const p = await one(env, 'SELECT * FROM projects WHERE id=?', projectId);
+  if (!p) fail(404, 'Project not found');
+  if (!['built', 'qa_failed', 'ready'].includes(p.status)) fail(409, 'Build the project before running QA');
+  const report = qaCheck(p.type, await all(env, 'SELECT path, content FROM deliverables WHERE project_id=?', projectId));
+  const stmts = [q(env, 'UPDATE projects SET status=?, qa_report=?, updated_at=? WHERE id=?', report.passed ? 'ready' : 'qa_failed', JSON.stringify(report), now(), projectId)];
+  // Handover is only requested once the customer has been accepted.
+  if (report.passed && p.customer_id) stmts.push(approvalStmt(env, 'deploy_handover', p.id, `Deploy / hand over: ${p.title}`, { warnings: report.warnings }));
+  await env.DB.batch(stmts);
+  return report;
+}
+
+async function qaStep(env) {
+  const rows = await all(env, "SELECT id FROM projects WHERE status='built' ORDER BY updated_at LIMIT 5");
+  for (const r of rows) await qaProject(env, r.id);
+  // Accepted projects that passed QA earlier still need their handover request.
+  await run(env, "INSERT OR IGNORE INTO approvals (id, type, ref_id, title, payload, created_at) SELECT lower(hex(randomblob(16))), 'deploy_handover', p.id, 'Deploy / hand over: ' || p.title, '{}', ? FROM projects p WHERE p.status='ready' AND p.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.type='deploy_handover' AND a.ref_id=p.id AND a.status IN ('pending','rejected')) LIMIT 5", now());
+  return `QA checked ${rows.length} project(s)`;
+}
+
+export async function draftInvoice(env, projectId, kind) {
+  const row = await one(env, "SELECT p.*, qt.total, qt.deposit, (SELECT COALESCE(SUM(amount),0) FROM invoices WHERE project_id=p.id AND status!='void' AND kind!=?) AS billed FROM projects p JOIN quotes qt ON qt.lead_id=p.lead_id AND qt.status='accepted' WHERE p.id=? ORDER BY qt.updated_at DESC LIMIT 1", kind, projectId);
+  if (!row) return null;
+  const amount = kind === 'deposit' ? row.deposit : row.total - row.billed;
+  if (amount <= 0) return null;
+  const id = uid();
+  const year = new Date().getUTCFullYear();
+  const number = `FD-${year}-${id.slice(0, 8).toUpperCase()}`;
+  const res = await run(env, 'INSERT OR IGNORE INTO invoices (id, number, project_id, customer_id, kind, amount, created_at) VALUES (?,?,?,?,?,?,?)', id, number, projectId, row.customer_id, kind, amount, now());
+  if (!res.meta.changes) return null;
+  await approvalStmt(env, 'issue_invoice', id, `Issue ${kind} invoice ${number} for ${gbp(amount)}`).run();
+  return id;
+}
+
+async function invoiceStep(env) {
+  const rows = await all(env, "SELECT p.id FROM projects p WHERE p.status='delivered' AND EXISTS (SELECT 1 FROM quotes qt WHERE qt.lead_id=p.lead_id AND qt.status='accepted') AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.project_id=p.id AND i.kind='final') LIMIT 6");
+  let made = 0;
+  for (const r of rows) if (await draftInvoice(env, r.id, 'final')) made++;
+  return `Drafted ${made} invoice(s)`;
+}
+
+export const CHANNELS = {
+  own_site: 'Own website', x: 'X (organic post)', linkedin: 'LinkedIn (organic post)', facebook: 'Facebook page / allowed groups',
+  reddit: 'Reddit (only where self-promotion is allowed)', classifieds: 'Free classifieds', discord: 'Discord communities that allow promo',
+};
+const ANGLES = [
+  ['landing', 'Need one clear page that explains what you do?'],
+  ['starter_site', 'New business without a website yet?'],
+  ['discord', 'Is your Discord server a bit of a maze?'],
+  ['automation', 'Still copying the same details between apps by hand?'],
+  ['care', 'Who is looking after your website each month?'],
+  ['refresh', 'Does your website still match your business?'],
+];
+export function adCopy(channel, n, siteUrl) {
+  const [code, hook] = ANGLES[n % ANGLES.length];
+  const s = service(code);
+  const price = `${s.name} from ${gbp(s.min)}${s.monthly ? '/month' : ''}`;
+  const link = siteUrl ? `\n${siteUrl}` : '';
+  const body = {
+    x: `${hook} ${price}. UK-based, quote first, no surprises.${link}`,
+    linkedin: `${hook}\n\n${s.blurb}\n${price}. You get a written quote before any work starts.${link}`,
+    facebook: `${hook}\n${s.blurb} ${price}.\nSend a message or use the enquiry form for a quote.${link}`,
+    reddit: `[Offer] ${s.name} for small UK businesses\n\nI run a small digital service. ${s.blurb} ${price}. Happy to answer questions here. Check the community rules before posting.${link}`,
+    classifieds: `${s.name.toUpperCase()}: UK small businesses\n${s.blurb}\n${price}. Written quote first.${link}`,
+    discord: `${hook} I offer: ${s.name.toLowerCase()} from ${gbp(s.min)}. ${s.blurb}${link}`,
+    own_site: `${hook}\n\n${s.blurb} ${price}. Tell us what you need and receive a written quote.`,
+  }[channel];
+  return { title: `${s.name}: ${CHANNELS[channel]}`, body };
+}
+
+async function contentStep(env, agent, channels, kind) {
+  const { site_url } = await getSettings(env);
+  const stats = await one(env, "SELECT COUNT(*) AS n, COALESCE(SUM(status='draft'),0) AS drafts FROM marketing_content WHERE kind=?", kind);
+  if (stats.drafts >= 10) return `Queue full (${stats.drafts} drafts waiting), nothing added`;
+  const channel = channels[stats.n % channels.length];
+  const ad = adCopy(channel, stats.n, site_url);
+  // AI writes the wording; the price and link are added by code.
+  const [code] = ANGLES[stats.n % ANGLES.length];
+  const s = service(code);
+  const tail = `\n${s.name} from ${gbp(s.min)}${s.monthly ? '/month' : ''}.${site_url ? `\n${site_url}` : ''}`;
+  const wording = await adWording(env, s, CHANNELS[channel], channel === 'x' ? 279 - tail.length : 500);
+  if (wording) ad.body = wording + tail;
+  const id = uid();
+  await env.DB.batch([
+    q(env, 'INSERT INTO marketing_content (id, channel, kind, title, body, created_at) VALUES (?,?,?,?,?,?)', id, channel, kind, ad.title, ad.body, now()),
+    approvalStmt(env, 'publish_content', id, `Publish ${kind}: ${ad.title}`),
+  ]);
+  return `Drafted 1 ${kind} for ${CHANNELS[channel]}`;
+}
+
+async function support(env) {
+  const rows = await all(env, "SELECT c.id, l.business_name, l.contact_name, l.service_type, l.intake FROM conversations c JOIN leads l ON l.id=c.lead_id WHERE c.status='open' AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.direction='out') LIMIT 2");
+  const stmts = [];
+  for (const r of rows) {
+    const id = uid();
+    const note = (await personalNote(env, parseLead(r), 'reply')) || 'I have your details and will follow up with your quote.';
+    stmts.push(q(env, "INSERT INTO messages (id, conversation_id, direction, body, status, created_at) VALUES (?,?,'out',?,'draft',?)", id, r.id, `Hi ${r.contact_name || 'there'},\n\nThanks for getting in touch about ${r.business_name}. ${note}\n\nFox Digital`, now()),
+      approvalStmt(env, 'external_message', id, `Send acknowledgement to ${r.business_name}`));
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+  return `Drafted ${rows.length} reply(ies)`;
+}
+
+export async function financeSnapshot(env) {
+  return one(env, `SELECT
+    (SELECT COALESCE(SUM(amount),0) FROM payments) AS revenue,
+    (SELECT COALESCE(SUM(amount),0) FROM payments WHERE substr(created_at,1,7)=substr(?1,1,7)) AS revenue_month,
+    (SELECT COALESCE(SUM(i.amount - COALESCE((SELECT SUM(amount) FROM payments p WHERE p.invoice_id=i.id),0)),0) FROM invoices i WHERE i.status='issued') AS outstanding,
+    (SELECT COALESCE(SUM(amount),0) FROM expenses WHERE status='approved') AS expenses,
+    (SELECT COUNT(*) FROM customers) AS customers, (SELECT COUNT(*) FROM leads) AS leads,
+    (SELECT COUNT(*) FROM projects WHERE status!='delivered') AS open_projects,
+    (SELECT COUNT(*) FROM invoices WHERE status IN ('draft','issued')) AS open_invoices,
+    (SELECT COUNT(*) FROM approvals WHERE status='pending') AS pending_approvals`, now());
+}
+async function finance(env) {
+  const f = await financeSnapshot(env);
+  return `Received this month ${gbp(f.revenue_month)}; outstanding ${gbp(f.outstanding)}`;
+}
+
+export const STEPS = {
+  research: ['sales', research],
+  hot_leads: ['runner', hotLeads],
+  support: ['support', support],
+  build: ['builder', buildStep],
+  qa: ['qa', qaStep],
+  invoices: ['finance', invoiceStep],
+  marketing: ['marketing', (env) => contentStep(env, 'marketing', ['own_site', 'linkedin', 'x'], 'post')],
+  ads: ['ads', (env) => contentStep(env, 'ads', ['facebook', 'reddit', 'classifieds', 'discord', 'x', 'linkedin'], 'ad')],
+  finance: ['finance', finance],
+};
+// Cron groups: each group runs in its own invocation (see wrangler.toml).
+export const CRON_GROUPS = {
+  '0 */6 * * *': ['research', 'hot_leads'],
+  '7 */6 * * *': ['build'],
+  '14 */6 * * *': ['qa', 'invoices'],
+  '21 */6 * * *': ['support', 'marketing'],
+  '28 */6 * * *': ['ads', 'finance'],
+};
+
+export async function runStep(env, name, actor = 'cron') {
+  const step = STEPS[name];
+  if (!step) fail(404, 'Unknown step');
+  if (await isStopped(env)) return { step: name, status: 'skipped', summary: 'Emergency stop is on' };
+  const [agent, fn] = step;
+  const enabled = await one(env, 'SELECT enabled FROM agents WHERE code=?', agent);
+  if (!enabled?.enabled) return { step: name, status: 'skipped', summary: 'Agent is disabled' };
+  let status = 'done', summary;
+  try { summary = await fn(env); }
+  catch (e) { console.error(name, e); status = 'failed'; summary = 'Step failed. See Worker logs.'; }
+  await env.DB.batch([
+    q(env, 'INSERT INTO agent_tasks (id, agent_code, summary, status, created_at) VALUES (?,?,?,?,?)', uid(), agent, summary, status, now()),
+    q(env, 'UPDATE agents SET last_run_at=?, last_result=? WHERE code=?', now(), summary, agent),
+    auditStmt(env, actor, `agent.${name}.${status}`, summary),
+  ]);
+  return { step: name, status, summary };
+}
