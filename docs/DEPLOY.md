@@ -71,3 +71,16 @@ Subscribe only to the required event types:
 - `charge.dispute.closed`
 
 After the Worker version containing this endpoint is deployed, add the webhook destination and save the signing secret in Cloudflare Worker secrets. Do not create the destination before deployment: Stripe would retry deliveries to an endpoint that is not ready. Use Stripe's test mode and a separate test endpoint secret for testing; never paste secrets into chat or commit them.
+
+## On-site Stripe checkout
+
+The public catalogue now uses Stripe Embedded Checkout rather than service-level Payment Links. Customers select one or more fixed-price services, enter their contact details, and complete card payment inside `/checkout.html`. Website Care is a separate monthly subscription. Card data is handled by Stripe and is never stored in D1.
+
+Before enabling checkout, configure these Worker bindings:
+- `STRIPE_SECRET_KEY`: Stripe secret key stored as a Worker secret. Use a test-mode key for initial testing.
+- `STRIPE_PUBLISHABLE_KEY`: matching Stripe publishable key as a Worker variable (it is designed to be public, but must belong to the same Stripe mode/account as the secret key).
+- `STRIPE_WEBHOOK_SECRET`: the signing secret for the webhook destination configured for this Worker.
+
+Apply migration `0004_checkout_orders.sql` to D1 before deploying the checkout Worker. The checkout service deliberately rejects unknown service codes and calculates amounts from `packages/shared/pricing.js`; it never accepts a price sent by the browser. Projects over £150 collect the existing 50% deposit first, with the full project value retained on the order and the remaining balance invoiced separately. Website Care can only be checked out by itself. The webhook only marks an order paid when a verified `checkout.session.completed` event says `payment_status=paid` and its metadata order ID matches the exact stored Stripe session ID.
+
+For testing, use Stripe test mode and a test-mode webhook destination. Verify a one-off purchase, a failed payment, a duplicate webhook delivery, and a Website Care subscription/cancellation flow before switching to live keys. Do not use real customer payments as a test. Live checkout remains unavailable until the matching publishable key, secret key, webhook secret and D1 migration are all configured.

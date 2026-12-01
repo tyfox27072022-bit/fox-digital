@@ -22,7 +22,7 @@ const trader = missing.length
 const contact = cfg.contactEmail ? `<a href="mailto:${esc(cfg.contactEmail)}">${esc(cfg.contactEmail)}</a>` : 'the enquiry form';
 const analytics = cfg.cloudflareAnalyticsToken ? `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='${esc(JSON.stringify({ token: cfg.cloudflareAnalyticsToken })).replace(/&#34;/g, '"')}'></script>` : '';
 
-const NAV = [['index.html', 'Home'], ['pricing.html', 'Pricing'], ['portfolio.html', 'Work types'], ['payment.html', 'Payment'], ['index.html#quote', 'Get a quote']];
+const NAV = [['index.html', 'Home'], ['pricing.html', 'Pricing'], ['portfolio.html', 'Work types'], ['checkout.html', 'Checkout'], ['index.html#quote', 'Get a quote']];
 const page = (file, title, description, body, script = '') => writeFileSync(join(out, file), `<!doctype html>
 <html lang="en-GB">
 <head>
@@ -44,11 +44,11 @@ ${script ? `<script src="config.js"></script><script src="${script}"></script>` 
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const f of ['styles.css', 'intake.js', 'status.js']) copyFileSync(join(here, 'assets', f), join(out, f));
-writeFileSync(join(out, 'config.js'), `window.FOX_API = ${JSON.stringify(apiUrl)};\n`);
-writeFileSync(join(out, '_headers'), `/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${apiUrl} https://cloudflareinsights.com; base-uri 'none'; frame-ancestors 'none'\n`);
+for (const f of ['styles.css', 'intake.js', 'status.js', 'checkout.js', 'checkout.html', 'checkout.css']) copyFileSync(join(here, 'assets', f), join(out, f));
+writeFileSync(join(out, 'config.js'), `window.FOX_API = ${JSON.stringify(apiUrl)};\nwindow.FOX_SERVICES = ${JSON.stringify(SERVICES.map(({code,name,min,monthly,blurb})=>({code,name,min,monthly:!!monthly,blurb})))};\n`);
+writeFileSync(join(out, '_headers'), `/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${apiUrl} https://cloudflareinsights.com https://api.stripe.com; frame-src https://*.stripe.com; base-uri 'none'; frame-ancestors 'none'\n`);
 
-const cards = (items) => `<div class="grid">${items.map((s) => { const href = paymentLinks[s.code]; const label = ['business_site', 'refresh'].includes(s.code) ? 'Pay 50% deposit' : s.monthly ? 'Start monthly care' : 'Pay securely'; return `<article class="card"><h3>${esc(s.name)}</h3><p class="price">${priceRange(s)}</p><p>${esc(s.blurb)}</p>${href ? `<a class="button" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${label}</a>` : ''}</article>`; }).join('')}</div>`;
+const cards = (items) => '<div class="grid">' + items.map((s) => '<article class="card"><h3>' + esc(s.name) + '</h3><p class="price">' + priceRange(s) + '</p><p>' + esc(s.blurb) + '</p><a class="button" href="checkout.html?service=' + encodeURIComponent(s.code) + '">Choose service</a></article>').join('') + '</div>';
 const opts = (list) => list.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
 const input = (label, nm, attrs = '') => `<label>${label}<input name="${nm}" ${attrs}></label>`;
 const area = (label, nm, attrs = '') => `<label class="full">${label}<textarea name="${nm}" rows="3" ${attrs}></textarea></label>`;
@@ -78,7 +78,7 @@ ${area('Discord needs (if relevant)', 'discordNeeds', 'maxlength="1000"')}
 </form></div></section>`, 'intake.js');
 
 page('pricing.html', 'Pricing', 'Prices in GBP for websites, Discord setup, automation and care.', `<section><div class="wrap"><h1>Pricing</h1><p>The final figure within each range depends on size and is confirmed in your written quote.</p>${cards(SERVICES)}</div></section>`);
-page('payment.html', 'Payment', 'Secure payment for Fox Digital services.', `<section><div class="wrap narrow"><h1>Secure payment</h1><p>Choose the service from your written quote and use its matching secure Stripe checkout link below. Do not pay for work you have not agreed with Fox Digital.</p><ul>${SERVICES.map((s) => { const href = paymentLinks[s.code]; if (!href) return ''; const label = ['business_site', 'refresh'].includes(s.code) ? 'Pay 50% deposit' : s.monthly ? 'Start monthly care' : 'Pay securely'; return `<li><strong>${esc(s.name)}</strong> — ${priceRange(s)} · <a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${label}</a></li>`; }).join('')}</ul><p>Business Website and Website Refresh checkout links collect the 50% deposit. The remaining balance is invoiced separately. Other projects over £150 follow the same deposit rule and require an individually issued invoice or payment request.</p><p>Website Care is a recurring monthly subscription. Cancel it by contacting Fox Digital before the next renewal.</p><p>Prices are fixed as listed. Stripe displays the amount before you confirm payment.</p><p>For bank transfer or invoice questions, contact ${contact}.</p></div></section>`);
+page('payment.html', 'Payment', 'Secure payment for Fox Digital services.', '<section><div class="wrap narrow"><h1>Pay securely</h1><p>Choose the services you need, review your order and pay in the secure checkout embedded on this website.</p><a class="button" href="checkout.html">Continue to checkout</a></div></section>');
 page('portfolio.html', 'Sample work types', 'Examples of the kinds of work offered.', `<section><div class="wrap"><h1>Sample work types</h1><p>These describe the kinds of project on offer. They are examples, not past clients.</p><div class="grid">${[['One-page launch site', 'Offer, key details and a contact route.'], ['Small business website', 'Services, about and contact, readable on phones.'], ['Community Discord', 'Welcome area, support channels, roles and permissions.'], ['Form-to-sheet automation', 'Enquiries logged and flagged for follow-up.'], ['Website refresh', 'Clearer content and layout for an existing site.'], ['Monthly care', 'Checks, backups and small edits.']].map(([t, d]) => `<article class="card"><p class="tag">Sample type</p><h3>${t}</h3><p>${d}</p></article>`).join('')}</div></div></section>`);
 page('status.html', 'Your project status', 'Private status page.', `<section><div class="wrap narrow"><h1>Your status</h1><div id="status" aria-live="polite">Loading…</div></div></section>`, 'status.js');
 
