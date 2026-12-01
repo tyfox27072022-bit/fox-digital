@@ -1,10 +1,10 @@
 {
   "businessName": "Fox Digital",
   "legalName": "",
-  "businessAddress": "",
-  "contactEmail": "",
+  "businessAddress": "1 Thurncourt Gardens, Leicester, LE5 2NT",
+  "contactEmail": "tyfox27072022@gmail.com",
   "cloudflareAnalyticsToken": "",
   "apiUrl": "",
-  "siteUrl": "",
-  "dashboardUrl": ""
+  "siteUrl": "https://fox-digital.quinnlanfox20.workers.dev",
+  "dashboardUrl": "https://fox-digital.quinnlanfox20.workers.dev/app/"
 }
