@@ -39,3 +39,7 @@ Open http://localhost:8787/ (public site) and http://localhost:8787/app/ (dashbo
 - [Android / PWA](docs/ANDROID.md)
 - [Legal and policies](docs/LEGAL.md)
 - [What is and is not verified](docs/STATUS.md)
+- [Google and search visibility](docs/SEO-GOOGLE.md)
+- [Grok implementation brief](docs/GROK-IMPLEMENTATION-PROMPT.md)
+- [Claude security review brief](docs/CLAUDE-SECURITY-REVIEW-PROMPT.md)
+
