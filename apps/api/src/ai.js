@@ -19,7 +19,14 @@ const providers = (env) => [
 ];
 
 async function requestProvider(env, provider, messages, properties) {
-  const geminiSchema = (value) => { if (Array.isArray(value)) return value.map(geminiSchema); if (!value || typeof value !== 'object') return value; const out = {}; for (const [key, item] of Object.entries(value)) out[key] = key === 'type' && typeof item === 'string' ? item.toUpperCase() : geminiSchema(item); return out; };\n  const schema = geminiSchema({ type: 'object', properties, required: Object.keys(properties) });
+  const geminiSchema = (value) => {
+    if (Array.isArray(value)) return value.map(geminiSchema);
+    if (!value || typeof value !== 'object') return value;
+    const out = {};
+    for (const [key, item] of Object.entries(value)) out[key] = key === 'type' && typeof item === 'string' ? item.toUpperCase() : geminiSchema(item);
+    return out;
+  };
+  const schema = geminiSchema({ type: 'object', properties, required: Object.keys(properties) });
   const prompt = messages.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join('\n\n');
   let response, data;
   if (provider.id === 'groq') {
@@ -52,7 +59,8 @@ async function requestProvider(env, provider, messages, properties) {
     response_format: { type: 'json_schema', json_schema: { type: 'object', properties, required: Object.keys(properties) } },
     max_tokens: 900, temperature: 0.4,
   });
-  const raw = typeof result.response === 'string' ? result.response : JSON.stringify(result.response || {});
+  let raw = typeof result.response === 'string' ? result.response.trim() : JSON.stringify(result.response || {});
+  if (raw.startsWith('```')) raw = raw.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/, '');
   return JSON.parse(raw);
 }
 
