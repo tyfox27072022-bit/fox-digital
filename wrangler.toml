@@ -2,6 +2,7 @@ name = "fox-digital"
 main = "apps/api/src/index.js"
 compatibility_date = "2026-06-01"
 workers_dev = true
+preview_urls = false
 
 [vars]
 # Only needed if another website calls this API. The built-in site and dashboard do not.
