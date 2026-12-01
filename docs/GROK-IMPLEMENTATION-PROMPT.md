@@ -1,4 +1,4 @@
-# Grok implementation brief â€” Fox Digital customer and owner features
+# Grok implementation brief — Fox Digital customer and owner features
 
 You have the owner's connected GitHub and Cloudflare access. Start from the latest repository state; do not assume this ZIP is newer than GitHub. The source branch in this package is `codex/stripe-live-billing-dec2026`. Keep implementation on a new feature branch and open a pull request. Do not push directly to `main` or deploy an unreviewed merge.
 
@@ -20,7 +20,7 @@ You have the owner's connected GitHub and Cloudflare access. Start from the late
 5. **Discord setup bot:** add a slash command such as `/foxsetup key:<order-key>`. Issue a cryptographically random, one-time key only for a paid Discord setup order. Store only a keyed hash, bind it to that order, expire it, and allow it to set up one authorised guild once. Verify Discord's interaction Ed25519 signature, use the official bot API, keep the bot token as a Cloudflare secret, request only Manage Channels/Manage Roles, respect role hierarchy/rate limits, make provisioning idempotent, and acknowledge Discord interactions within its deadline before running longer work. Never use self-bots or user tokens. Add an owner-only key revoke/list view that never shows full keys after issuance.
 6. **Owner dashboard:** make it read as a useful installed app on desktop and mobile. Show actual totals for registered customers, leads, paid orders, subscription state/revenue, and unread payment notices from stored records. Show pending approvals and an emergency stop. Label empty/unconfigured numbers clearly; never fabricate charts or customer activity.
 7. **Website generation:** let an owner turn a paid brief into a multi-page/section client preview from the submitted goals, style and page list. Escape all customer content, validate generated files, store output per project, run QA, and require owner review before download/deployment. Keep the delivered site separate from the Fox Digital public site and its secrets.
-8. **Google:** keep the SEO metadata, sitemap and robots changes in this package. After legal details and production deploy are verified, set up a Search Console URL-prefix property using the owner's signed-in browser, add only its verification token to the build config, submit the sitemap, and confirm status. Do not promise ranking or invent a business location. Do not advertise via Discord.
+8. **Google:** keep the SEO metadata, sitemap and robots changes in this package. The URL-prefix property already exists in the signed-in Search Console account, and its public HTML verification value is in `site.config.json`. After legal details and production deploy are verified, confirm the meta tag is live, click Verify, submit the sitemap, and inspect status. Do not promise ranking or invent a business location. Do not advertise via Discord.
 
 ## Verification and release gates
 
@@ -34,4 +34,3 @@ You have the owner's connected GitHub and Cloudflare access. Start from the late
 ## Report back in `AI-CHAT.txt`
 
 Append a concise dated entry only. Report branch, commit, changed files, test/build results, migrations, required Cloudflare secret *names and presence only*, and which features you actually exercised. Keep all secret values and customer details out of the file. Identify any remaining setup blocked on the owner.
-
