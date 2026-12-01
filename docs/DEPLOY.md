@@ -28,3 +28,18 @@ Open `/app/`, enter the setup token, create the owner account, then AI / setting
 - Cloudflare Access in front of `/app/` limits who can load the dashboard.
 - Web Analytics: put the token in `cloudflareAnalyticsToken` and redeploy.
 - Backup: `npx wrangler d1 export fox-digital --remote --output backup.sql` (keep it private).
+
+## Optional external free-tier AI providers
+
+Cloudflare Workers AI remains available as the final fallback. Gemini and Groq are optional and are **disabled unless explicitly enabled**.
+
+1. Create your own API keys in the official provider consoles. Keep both accounts on a free tier and do not enable billing.
+2. From PowerShell in the repository folder, add each key as a Worker secret (paste the key only into the Wrangler prompt; never into chat or Git):
+   `npx.cmd wrangler secret put GROQ_API_KEY --name fox-digital`
+   `npx.cmd wrangler secret put GEMINI_API_KEY --name fox-digital`
+3. Enable the external-provider router by adding the Worker variable `EXTERNAL_AI_ENABLED=1` in Cloudflare Workers & Pages > fox-digital > Settings > Variables and Secrets, then deploy.
+4. Optional model overrides: `GROQ_MODEL` (default `llama-3.3-70b-versatile`) and `GEMINI_MODEL` (default `gemini-2.5-flash`).
+
+Provider order is Groq, Gemini, then Cloudflare Workers AI. Failed providers are recorded in Activity logs and the next provider is tried. The dashboard lists configured/enabled providers and the Test AI action displays the provider, model and response.
+
+**Free-tier warning:** the app never intentionally selects a paid product or sends requests when external AI is disabled. However, API providers control account billing and free-tier eligibility; software cannot guarantee that an account with billing enabled will not incur charges. Keep billing disabled and check each provider's current quota and terms. Never paste API keys into GitHub source files or ChatGPT.
