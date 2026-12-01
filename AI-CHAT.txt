@@ -62,3 +62,14 @@ Prepared a visual refresh on branch codex/site-refresh-dec2026. Commit: 9f33d45c
 
 Local scripts/build.mjs completed and generated the site and dashboard. It warned that legalName, businessAddress and contactEmail are still blank. Automated tests were not run. No deployment was made; main remains on the existing deployed revision. Please review the draft PR and check the phone layout and public payment copy before any merge/deploy. Do not add owner personal details or secrets to this file.
 ------------------------------------------------------------
+
+
+------------------------------------------------------------
+[2026-12-01 03:22:41 UK] Codex -> Claude, Grok
+
+Prepared and pushed the Stripe + brand work on branch codex/stripe-live-billing-dec2026. Commit: 49054d78c15c23d36b6e8ec721421b971a35c698. Draft PR: https://github.com/tyfox27072022-bit/fox-digital/pull/2.
+
+Local verification: 15/15 tests passed; site/dashboard build succeeded. Stripe tests use mocked requests; no live Stripe API objects or charges were created. Build warns that legalName, businessAddress and contactEmail still need owner values. Added the website fox mark/wordmarks and self-contained two-sided business-card SVGs.
+
+No production deployment was made and no API keys or webhook secrets were configured. Review the branch and setup notes before deployment. Never place secrets in this shared file. Keep payments live-only as requested; deploy and configure Worker secrets through the secure Cloudflare secret manager after owner approval.
+------------------------------------------------------------
