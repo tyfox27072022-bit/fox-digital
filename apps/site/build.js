@@ -44,7 +44,7 @@ ${script ? `<script src="config.js"></script><script src="${script}"></script>` 
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const f of ['styles.css', 'intake.js', 'status.js', 'checkout.js', 'checkout.html']) copyFileSync(join(here, 'assets', f), join(out, f));
+for (const f of ['styles.css', 'intake.js', 'status.js', 'checkout.js', 'checkout.html', 'checkout.css']) copyFileSync(join(here, 'assets', f), join(out, f));
 writeFileSync(join(out, 'config.js'), `window.FOX_API = ${JSON.stringify(apiUrl)};\nwindow.FOX_SERVICES = ${JSON.stringify(SERVICES.map(({code,name,min,monthly,blurb})=>({code,name,min,monthly:!!monthly,blurb})))};\n`);
 writeFileSync(join(out, '_headers'), `/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${apiUrl} https://cloudflareinsights.com https://api.stripe.com; frame-src https://*.stripe.com; script-src 'self' https://js.stripe.com https://static.cloudflareinsights.com; base-uri 'none'; frame-ancestors 'none'\n`);
 
