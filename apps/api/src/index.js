@@ -268,6 +268,7 @@ async function discordKeyHash(secret, value) {
   return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 route('POST', '/api/projects/:id/discord-key', async ({ env, params, body }) => {
+  await notStopped(env);
   if (body.confirm !== true) fail(400, 'Confirm that the delivered Discord order is fully paid before issuing a key');
   if (!env.AUTH_PEPPER) fail(503, 'AUTH_PEPPER is not configured');
   const p = await getProject(env, params.id);
