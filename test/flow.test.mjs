@@ -283,7 +283,7 @@ test('Stripe webhook: signature verification, timestamp tolerance and idempotent
   assert.equal((await second.json()).duplicate, true);
   const rows = await env.DB.prepare('SELECT event_id,event_type,amount,currency,customer_email,payment_link_id,status FROM stripe_webhook_events').all();
   assert.equal(rows.results.length, 1);
-  assert.deepEqual(rows.results[0], {
+  assert.deepEqual({ ...rows.results[0] }, {
     event_id: 'evt_fox_test_001', event_type: 'checkout.session.completed',
     amount: 7500, currency: 'gbp', customer_email: 'buyer@example.com',
     payment_link_id: 'plink_test_001', status: 'pending_review',
