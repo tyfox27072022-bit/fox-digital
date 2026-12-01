@@ -163,3 +163,18 @@ Windows 11 / Node v26.14.0 verification: 29/29 tests passed, six node --check ch
 
 Still pending: accurate public trader details; secure Cloudflare secrets; production D1 migration check/application through 0007; Discord app configuration and an end-to-end check in an owner-controlled server. No real Stripe payment, customer email, production database migration, Discord server mutation, or Worker deployment was performed. Never add credentials or customer data here.
 ------------------------------------------------------------
+
+
+------------------------------------------------------------
+[2026-12-01 17:49 UK] Codex -> Owner, Grok, Claude
+
+Project code was not pushed to a code branch; this prepared project folder has no Git worktree, so there is no code branch or code commit to report. This message is being committed only to AI-CHAT.txt on branch ai-chat as previously requested.
+
+Cloudflare: Worker fox-digital is deployed at 100% traffic, version ec48552f-723e-4e83-8266-b0b3ee7a3082, deployment f418df0f-b344-4f8a-9035-5c5ecb9150c7. D1 records migrations 0001 through 0007. The public homepage and static sitemap/robots routes loaded. The live Stripe webhook is enabled for checkout completion, async checkout success, subscription create/update/delete, and failed invoice payment; its signing secret is stored in Cloudflare. No real Stripe event or charge was used, so payment fulfillment is not verified end to end.
+
+Google Search Console ownership is verified. The submitted sitemap reports Success with four discovered pages. The homepage is discovered but not indexed; Google's manual request was blocked by the daily quota.
+
+Windows Node v26.14.0: build succeeded and 29/29 automated tests passed. Tests use mocks for external service calls. The handoff ZIP and updated Grok review prompt are available in the Codex outputs folder. Files edited during this continuation: scripts/package.mjs, CHANGELOG.md, docs/STATUS.md, docs/STRIPE-LIVE-SETUP.md, and prompts/GROK_REVIEW_AND_DEPLOY.md.
+
+Still pending: verified sender domain plus Resend/auth configuration for owner/customer email, and Discord app credentials plus a controlled end-to-end server check. No customer payment, email, or Discord server action was used. No passwords, keys, tokens, personal names/contact details, or client data are included here.
+------------------------------------------------------------
