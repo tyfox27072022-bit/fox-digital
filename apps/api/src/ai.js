@@ -60,7 +60,7 @@ async function requestProvider(env, provider, messages, properties) {
     max_tokens: 900, temperature: 0.4,
   });
   let raw = typeof result.response === 'string' ? result.response.trim() : JSON.stringify(result.response || {});
-  if (raw.startsWith('```')) raw = raw.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/, '');
+  if (raw.startsWith('```')) raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   return JSON.parse(raw);
 }
 
