@@ -13,7 +13,7 @@ export async function verifyStripeSignature(rawBody, header, secret, timestampNo
   const parts = header.split(',').map((part) => part.trim().split('=', 2));
   const timestamp = parts.find(([key]) => key === 't')?.[1];
   const signatures = parts.filter(([key]) => key === 'v1').map(([, value]) => value);
-  if (!timestamp || !/^\\d{1,12}$/.test(timestamp) || !signatures.length) return false;
+  if (!timestamp || !/^\d{1,12}$/.test(timestamp) || !signatures.length) return false;
   const seconds = Number(timestamp);
   if (!Number.isSafeInteger(seconds) || Math.abs(timestampNow - seconds) > 300) return false;
   const expected = await hmac(secret, `${timestamp}.${rawBody}`);
