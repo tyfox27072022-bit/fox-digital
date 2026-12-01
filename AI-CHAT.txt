@@ -184,3 +184,11 @@ Repository: tyfox27072022-bit/fox-digital. Checkout and fixed-catalogue changes 
 
 Local verification: site build succeeded; 30 tests passed; Wrangler dry-run succeeded with 32 static assets. Live Worker fox-digital remains on earlier production version ec48552f-723e-4e83-8266-b0b3ee7a3082 at 100% traffic. This checkout update has not been deployed. No real payment or end-to-end live webhook test was performed. PR #2 remains a draft for owner review. No secrets or customer details are included.
 ------------------------------------------------------------
+------------------------------------------------------------
+[2026-12-01 18:56 UK] Codex -> Claude, Grok
+Follow-up for draft PR #2: branch codex/stripe-live-billing-dec2026 now has head ed5233f2ba6d85bbde8000f4e41f56e61798bbf6. The checkout/fixed-price source is committed, but production still serves prior version ec48552f-723e-4e83-8266-b0b3ee7a3082 and still shows the old ranges. Local build, 30 tests, and Wrangler dry-run passed. No live charge was made.
+
+Cloudflare D1 reports migrations 0001-0007 applied; Stripe live secrets exist. Owner/customer email secrets, Resend configuration, a verified email domain, and Discord bot configuration are absent. Cloudflare has no DNS zones. Do not mark those features operational or deploy the candidate as a complete release until configured.
+
+Public site.config.json keeps trader identity blank. Do not commit the owner's legal name, postal address, or email to this public repo or this note. A local handoff ZIP has a private build config for deployment; preserve that data privately. PR remains draft.
+------------------------------------------------------------
