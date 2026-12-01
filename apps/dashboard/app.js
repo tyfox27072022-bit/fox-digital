@@ -181,7 +181,11 @@ async function support() {
 
 async function finance(o) {
   const f = o.finance;
+  const stripeEvents = await list('stripe_events');
   return [h('div', { class: 'cards' }, stat('Received', money(f.revenue)), stat('Outstanding', money(f.outstanding)), stat('Approved spend', money(f.expenses)), stat('Net', money(f.revenue - f.expenses))),
+    h('h3', {}, 'Stripe event inbox'),
+    h('p', { class: 'muted' }, 'Verified Stripe notifications appear here. They are not automatically matched to invoices or marked paid: check the amount, customer and payment in Stripe before recording it against the correct invoice. Duplicate deliveries are stored once.'),
+    table([['Received', (e) => when(e.received_at)], ['Event', (e) => e.event_type], ['Payment / object', (e) => e.object_id || '–'], ['Amount', (e) => e.amount == null ? '–' : money(e.amount)], ['Currency', (e) => (e.currency || '–').toUpperCase()], ['Customer', (e) => e.customer_email || e.customer_id || '–'], ['Payment link', (e) => e.payment_link_id || '–'], ['Status', (e) => pill(e.status)]], stripeEvents, 'No Stripe events received. Configure a Stripe webhook endpoint to send events to this Worker.'),
     h('h3', {}, 'Payments'), table([['When', (p) => when(p.created_at)], ['Invoice', (p) => p.number], ['Method', (p) => p.method], ['Amount', (p) => money(p.amount)], ['Reference', (p) => p.reference || '–']], await list('payments'), 'No payments recorded.'),
     h('h3', {}, 'Expenses'), table([['Description', (e) => e.description], ['Amount', (e) => money(e.amount)], ['Status', (e) => pill(e.status)]], await list('expenses'), 'No expenses.'),
     form([field('Description', 'description', { required: true }), field('Amount in £', 'amount', { required: true })], 'Request spend', async (v) => { await api('/api/expenses', { description: v.description, amount: toPence(v.amount) }); await render(); })];
