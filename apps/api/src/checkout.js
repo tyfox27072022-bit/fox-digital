@@ -8,6 +8,48 @@ const clean = (v, max = 200) => {
 };
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 
+// Only accept known, bounded project fields. Never collect passwords or payment details.
+const REQUIREMENTS = {
+  landing: [['goals','What should the landing page achieve?',true,1000],['audience','Who is the target audience?',true,500],['style','Preferred style or example website',false,1000]],
+  starter_site: [['pages','Which pages do you need?',true,500],['businessInfo','Describe the business and its services',true,1200],['style','Preferred style, colours or example sites',false,1000]],
+  business_site: [['pages','Which pages and features do you need?',true,700],['businessInfo','Describe the business, services and audience',true,1500],['style','Preferred style, colours or example sites',false,1000]],
+  refresh: [['websiteUrl','Current website URL',true,500],['changes','What should be improved?',true,1200],['style','Examples or preferred style',false,800]],
+  discord: [['serverPurpose','What is the server for?',true,800],['channels','Channels, roles and permissions needed',true,1000]],
+  discord_flows: [['serverPurpose','What is the server for?',true,800],['workflows','Which onboarding, support or automation flows do you need?',true,1200]],
+  automation: [['task','Which repetitive task should be automated?',true,1000],['tools','Which apps or tools are involved?',true,700]],
+  care: [['websiteUrl','Website URL',true,500],['tasks','What ongoing checks or edits do you need?',true,800]],
+  seo: [['websiteUrl','Website URL',true,500],['location','Target location and audience',true,500]],
+  rush: [['deadline','When do you need the work by?',true,200],['project','Which project is this for?',true,500]],
+  social_media_pack: [['industry','What industry is the business in?',true,300],['audience','Who are you trying to reach?',true,500],['platforms','Which platforms should the posts target?',true,300],['style','Brand voice, colours or examples',true,800]],
+  branding_pack: [['industry','What does the business do?',true,500],['style','Preferred logo style and brand feel',true,700],['colours','Preferred colours (or say no preference)',true,300],['tagline','Tagline or wording to include (if any)',false,300]],
+  google_business: [['businessCategory','Business category and services',true,500],['serviceArea','Business address or service area',true,700],['hours','Opening hours',true,500]],
+  ai_chatbot: [['websiteUrl','Website URL (if available)',false,500],['businessInfo','Describe the business and what the bot should help with',true,1200],['faqs','Common customer questions and answers',true,1500],['tone','How should the chatbot sound?',true,300]],
+  online_store: [['products','List up to 10 products with names, prices and descriptions',true,2000],['platform','Preferred store platform (or no preference)',true,300],['delivery','Delivery, collection and returns requirements',true,800],['branding','Brand colours or website example',false,700]],
+  email_marketing: [['audience','Who will receive the emails?',true,500],['campaignGoal','What should the campaign achieve?',true,700],['offer','What product, service or offer should it promote?',true,700],['tone','Preferred tone of voice',true,300]],
+  business_templates: [['templates','Which templates do you need?',true,500],['branding','Business name and preferred branding',true,500]],
+  mini_crm: [['workflow','Describe how you currently manage leads and customers',true,1000],['customerFields','What customer details should be tracked?',true,700],['stages','What are your sales stages?',true,500]],
+};
+const safeRequirements = (selected, input) => {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Please complete the project questions for each selected service.');
+  const result = {};
+  for (const item of selected) {
+    const schema = REQUIREMENTS[item.code] || [['goals','What would you like us to deliver?',true,1200]];
+    const supplied = input[item.code];
+    if (!supplied || typeof supplied !== 'object' || Array.isArray(supplied)) throw new Error('Please complete the project questions for ' + item.name + '.');
+    const cleanFields = {};
+    for (const [key, label, required, max] of schema) {
+      const value = supplied[key];
+      if (required && (typeof value !== 'string' || !value.trim())) throw new Error('Please answer: ' + label);
+      if (value !== undefined && value !== '') {
+        if (typeof value !== 'string' || value.length > max) throw new Error('Please check: ' + label);
+        cleanFields[key] = value.trim();
+      }
+    }
+    result[item.code] = cleanFields;
+  }
+  return result;
+};
+
 export function buildCheckoutParams({ orderId, email, items, origin, paymentKind = 'full' }) {
   const recurring = items.length === 1 && items[0].monthly;
   const p = new URLSearchParams();
@@ -57,6 +99,10 @@ export async function createEmbeddedCheckout(env, body, request) {
     businessName = clean(body.businessName, 100);
   } catch (e) { return json({ error: e.message }, 400); }
 
+  let requirements;
+  try { requirements = safeRequirements(selected, body.requirements); }
+  catch (e) { return json({ error: e.message }, 400); }
+
   // Limit repeated public checkout-session creation for the same email.
   // The email is normalized above and the existing (email, created_at) index
   // keeps this check inexpensive without storing client IP addresses.
@@ -72,7 +118,7 @@ export async function createEmbeddedCheckout(env, body, request) {
   const contractTotal = selected.reduce((sum, s) => sum + s.min, 0);
   const paymentKind = selected.some(s => s.monthly) ? 'subscription' : contractTotal > DEPOSIT_THRESHOLD ? 'deposit' : 'full';
   const total = paymentKind === 'deposit' ? Math.round(contractTotal * DEPOSIT_PERCENT / 100) : contractTotal;
-  const items = selected.map(({ code, name, min, monthly }) => ({ code, name, amount: min, monthly: !!monthly }));
+  const items = selected.map(({ code, name, min, monthly }) => ({ code, name, amount: min, monthly: !!monthly, requirements: requirements[code] }));
   await env.DB.prepare('INSERT INTO checkout_orders (id,email,contact_name,business_name,items,total,contract_total,currency,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
     .bind(orderId, email, contactName, businessName, JSON.stringify(items), total, contractTotal, 'gbp', 'pending_payment', createdAt).run();
 
