@@ -614,7 +614,8 @@ export default {
         try { ctx.body = JSON.parse(raw || '{}'); } catch { fail(400, 'Invalid JSON'); }
         if (!ctx.body || typeof ctx.body !== 'object' || Array.isArray(ctx.body)) fail(400, 'Invalid request');
       }
-      return json(await r.handler(ctx));
+      const output = await r.handler(ctx);
+      return output instanceof Response ? output : json(output);
     } catch (e) {
       if (e instanceof L.HttpError) return json({ error: e.message }, e.status);
       console.error(e);
