@@ -19,12 +19,14 @@ export async function createHostingCheckout(env, body, request) {
   if (!env.STRIPE_SECRET_KEY || !env.STRIPE_PUBLISHABLE_KEY) fail(503, 'Online hosting checkout is not configured.');
   const token = body?.token, plan = planFor(body?.planCode);
   if (!plan) fail(400, 'Choose a valid hosting plan.');
-  const site = await one(env, `SELECT hs.id,hs.status,hs.manage_token_hash,l.email,sub.status AS subscription_status
+  const site = await one(env, `SELECT hs.id,hs.project_id,hs.status,hs.manage_token_hash,l.email,sub.status AS subscription_status
     FROM hosted_sites hs JOIN projects p ON p.id=hs.project_id JOIN leads l ON l.id=p.lead_id
     LEFT JOIN hosting_subscriptions sub ON sub.hosted_site_id=hs.id
     WHERE hs.manage_token_hash=?`, await tokenHash(String(token || '')));
   if (!site || site.status !== 'active') fail(404, 'This website is not available for hosting changes.');
   if (['incomplete','active','trialing','past_due','unpaid'].includes(site.subscription_status || '')) fail(409, 'A hosting subscription already exists or is processing. Use Manage billing instead.');
+  const usage = await one(env, 'SELECT COUNT(*) AS files,COALESCE(SUM(length(CAST(content AS BLOB))),0) AS bytes FROM deliverables WHERE project_id=?', site.project_id);
+  if ((usage?.files || 0) > plan.maxFiles || (usage?.bytes || 0) > plan.maxBytes) fail(409, 'This website is larger than the selected plan allows. Choose a higher hosting plan or ask Fox Digital to optimise the files.');
   const origin = new URL(request.url).origin;
   const p = new URLSearchParams();
   p.set('mode', 'subscription');
