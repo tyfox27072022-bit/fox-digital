@@ -1,3 +1,4 @@
+export const publicOrigin = (request) => request.headers.get('x-fox-digital-public-origin') === 'https://foxdigital.pages.dev' ? 'https://foxdigital.pages.dev' : new URL(request.url).origin;
 export const now = () => new Date().toISOString();
 export const uid = () => crypto.randomUUID();
 export const addDays = (d) => new Date(Date.now() + d * 864e5).toISOString();
