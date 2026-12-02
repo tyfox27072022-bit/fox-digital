@@ -7,6 +7,16 @@ const clean = (v, max = 200) => {
   return s;
 };
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
+async function orderAccessToken(env, orderId) {
+  const secret = env.AUTH_PEPPER || env.STRIPE_WEBHOOK_SECRET;
+  if (!secret) throw new Error('Customer status links are not configured');
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('fox-order-status:' + orderId)));
+}
+async function digest(value) {
+  return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
+}
 
 // Only accept known, bounded project fields. Never collect passwords or payment details.
 const REQUIREMENTS = {
@@ -114,13 +124,16 @@ export async function createEmbeddedCheckout(env, body, request) {
   }
 
   const orderId = crypto.randomUUID();
+  const leadId = crypto.randomUUID(), customerId = crypto.randomUUID(), projectId = crypto.randomUUID(), quoteId = crypto.randomUUID();
+  const statusToken = await orderAccessToken(env, orderId);
+  const statusTokenHash = await digest(statusToken);
   const createdAt = new Date().toISOString();
   const contractTotal = selected.reduce((sum, s) => sum + s.min, 0);
   const paymentKind = selected.some(s => s.monthly) ? 'subscription' : contractTotal > DEPOSIT_THRESHOLD ? 'deposit' : 'full';
   const total = paymentKind === 'deposit' ? Math.round(contractTotal * DEPOSIT_PERCENT / 100) : contractTotal;
   const items = selected.map(({ code, name, min, monthly }) => ({ code, name, amount: min, monthly: !!monthly, requirements: requirements[code] }));
-  await env.DB.prepare('INSERT INTO checkout_orders (id,email,contact_name,business_name,items,total,contract_total,currency,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
-    .bind(orderId, email, contactName, businessName, JSON.stringify(items), total, contractTotal, 'gbp', 'pending_payment', createdAt).run();
+  await env.DB.prepare('INSERT INTO checkout_orders (id,email,contact_name,business_name,items,total,contract_total,currency,status,created_at,lead_id,customer_id,project_id,quote_id,status_token_hash,fulfilment_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(orderId, email, contactName, businessName, JSON.stringify(items), total, contractTotal, 'gbp', 'pending_payment', createdAt, leadId, customerId, projectId, quoteId, statusTokenHash, 'pending').run();
 
   const origin = new URL(request.url).origin;
   const params = buildCheckoutParams({ orderId, email, items: selected, origin, paymentKind });
@@ -160,5 +173,6 @@ export async function getCheckoutOrder(env, sessionId) {
   if (typeof sessionId !== 'string' || !/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return json({ error: 'Order not found' }, 404);
   const row = await env.DB.prepare('SELECT id,email,business_name,items,total,contract_total,status,created_at,paid_at FROM checkout_orders WHERE stripe_session_id=?').bind(sessionId).first();
   if (!row) return json({ error: 'Order not found' }, 404);
-  return json({ order: { id: row.id, businessName: row.business_name, items: JSON.parse(row.items), total: row.total, contractTotal: row.contract_total, status: row.status, createdAt: row.created_at, paidAt: row.paid_at } });
+  const statusUrl = row.status === 'paid' ? '/status.html#' + await orderAccessToken(env, row.id) : null;
+  return json({ order: { id: row.id, businessName: row.business_name, items: JSON.parse(row.items), total: row.total, contractTotal: row.contract_total, status: row.status, createdAt: row.created_at, paidAt: row.paid_at, statusUrl } });
 }
