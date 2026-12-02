@@ -383,7 +383,6 @@ route('POST', '/api/projects/:id/host', async ({ env, params, body, request }) =
   const planCode = existingSub?.plan_code || (existing?.plan_code === 'free' ? 'free' : 'pending');
   await env.DB.batch([
     q(env, "INSERT INTO hosted_sites (id,project_id,slug,status,plan_code,created_at,updated_at,manage_token_hash) VALUES (?,?,?,'active',?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET status='active',plan_code=excluded.plan_code,manage_token_hash=excluded.manage_token_hash,updated_at=excluded.updated_at", id, p.id, slug, planCode, timestamp, timestamp, manageTokenHash),
-    q(env, 'INSERT INTO website_deployments (id,project_id,url,host,created_at) VALUES (?,?,?,?,?)', uid(), p.id, url, new URL(request.url).host, timestamp),
     auditStmt(env, 'owner', 'website.hosted', p.id + ' ' + slug),
   ]);
   return { ok: true, slug, url, plan: planCode, customerUrl: origin + '/hosting.html#' + manageToken };
