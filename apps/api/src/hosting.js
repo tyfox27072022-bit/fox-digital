@@ -84,7 +84,7 @@ export async function applyHostingStripeEvent(env, event) {
     if (object.mode !== 'subscription' || !meta.hosting_site_id || !meta.plan_code || !object.subscription || !object.customer || object.payment_status !== 'paid') return false;
     const plan = planFor(meta.plan_code);
     if (!plan || object.currency !== 'gbp' || object.amount_total !== plan.monthly) return false;
-    const site = await one(env, 'SELECT id FROM hosted_sites WHERE id=? AND status=\'active\'', meta.hosting_site_id);
+    const site = await one(env, 'SELECT id,project_id,slug FROM hosted_sites WHERE id=? AND status=\'active\'', meta.hosting_site_id);
     if (!site || object.client_reference_id !== site.id) return false;
     const timestamp = now();
     await env.DB.batch([
@@ -93,6 +93,7 @@ export async function applyHostingStripeEvent(env, event) {
         ON CONFLICT(hosted_site_id) DO UPDATE SET stripe_customer_id=excluded.stripe_customer_id,stripe_subscription_id=excluded.stripe_subscription_id,plan_code=excluded.plan_code,status='active',past_due_since=NULL,grace_until=NULL,updated_at=excluded.updated_at`,
         uid(), site.id, object.customer, object.subscription, plan.code, timestamp, timestamp),
       q(env, "UPDATE hosted_sites SET plan_code=?,status='active',updated_at=? WHERE id=?", plan.code, timestamp, site.id),
+      q(env, 'INSERT OR IGNORE INTO website_deployments (id,project_id,url,host,created_at) VALUES (?,?,?,?,?)', 'hosting-' + site.id, site.project_id, 'https://fox-digital.quinnlanfox20.workers.dev/hosted/' + site.slug + '/', 'fox-digital.quinnlanfox20.workers.dev', timestamp),
     ]);
     return true;
   }
