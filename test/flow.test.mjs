@@ -82,7 +82,7 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   assert.equal((await api('GET', '/api/overview')).finance.revenue, quote.total);
   const hosted = await api('POST', `/api/projects/${project.id}/host`, { confirm: true });
   assert.equal(hosted.plan, 'free');
-  assert.match(hosted.url, /\\/hosted\\//);
+  assert.ok(hosted.url.includes('/hosted/'));
   const live = await worker.fetch(new Request(hosted.url), env);
   assert.equal(live.status, 200);
   assert.match(await live.text(), /Test Bakery/);
