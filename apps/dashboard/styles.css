@@ -57,14 +57,16 @@ aside h1 {
   letter-spacing: .055em;
 }
 aside h1::before {
-  content: "F";
+  content: "";
   display: grid;
-  width: 34px;
-  height: 34px;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  background: url("icons/fox-mark.svg") center / contain no-repeat;
   place-items: center;
   border-radius: 11px;
-  color: #193537;
-  background: var(--accent);
+  color: transparent;
+  background-color: transparent;
   font-size: 18px;
   letter-spacing: 0;
 }
