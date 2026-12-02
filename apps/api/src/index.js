@@ -376,7 +376,7 @@ route('POST', '/api/projects/:id/host', async ({ env, params, body, request }) =
   const slug = existing?.slug || (base + '-' + p.id.replace(/[^a-z0-9]/gi, '').slice(-6).toLowerCase());
   const id = existing?.id || uid();
   const timestamp = now();
-  const origin = new URL(request.url).origin;
+  const origin = L.publicOrigin(request);
   const url = origin + '/hosted/' + slug + '/';
   const manageToken = L.randomToken(32);
   const manageTokenHash = await L.sha256(manageToken);
@@ -395,7 +395,7 @@ route('POST', '/api/hosting/:id/access-link', async ({ env, params, request }) =
     q(env, 'UPDATE hosted_sites SET manage_token_hash=?,updated_at=? WHERE id=?', await L.sha256(token), now(), site.id),
     auditStmt(env, 'owner', 'website.hosting_access_link_rotated', site.id),
   ]);
-  return { url: new URL(request.url).origin + '/hosting.html#' + token };
+  return { url: L.publicOrigin(request) + '/hosting.html#' + token };
 });
 route('POST', '/api/hosting/:id/domain', async ({ env, params, body }) => {
   const domain = normalizeCustomDomain(body.domain) || fail(400, 'Enter a valid hostname, for example www.example.com');
