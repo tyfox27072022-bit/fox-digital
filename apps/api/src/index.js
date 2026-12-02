@@ -470,13 +470,14 @@ route('POST', '/api/settings', async ({ env, body }) => {
 
 async function serveHostedSite(request, env) {
   const url = new URL(request.url);
-  const match = url.pathname.match(/^\\/hosted\\/([a-z0-9-]+)(?:\\/(.*))?$/i);
-  if (!match) return new Response('Not found', { status: 404 });
-  const slug = match[1].toLowerCase();
+  const segments = url.pathname.split('/');
+  const slugPart = segments[2] || '';
+  if (segments[1] !== 'hosted' || !/^[a-z0-9-]+$/i.test(slugPart)) return new Response('Not found', { status: 404 });
+  const slug = slugPart.toLowerCase();
   const site = await one(env, "SELECT project_id,status FROM hosted_sites WHERE slug=?", slug);
   if (!site || site.status !== 'active') return new Response('Website unavailable', { status: 404, headers: { 'Cache-Control': 'no-store' } });
-  let path = match[2] || 'index.html';
-  try { path = path.split('/').map(decodeURIComponent).join('/'); } catch { return new Response('Not found', { status: 404 }); }
+  let path;
+  try { path = segments.slice(3).map(decodeURIComponent).join('/') || 'index.html'; } catch { return new Response('Not found', { status: 404 }); }
   if (path.endsWith('/')) path += 'index.html';
   if (!path || path.split('/').some((part) => !part || part === '.' || part === '..') || !/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,119}$/.test(path)) return new Response('Not found', { status: 404 });
   const file = await one(env, 'SELECT content FROM deliverables WHERE project_id=? AND path=?', site.project_id, path);
