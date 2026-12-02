@@ -1,31 +1,30 @@
 import { HOSTING_PLANS } from '../../../packages/shared/pricing.js';
-import { q, one, now, uid, sha256 } from './lib.js';
+import { q, one, now, uid, sha256, fail } from './lib.js';
 
-const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 const tokenHash = (token) => sha256(token);
 const planFor = (code) => HOSTING_PLANS.find((p) => p.code === code);
 
 export async function getPublicHostingSite(env, token) {
-  if (typeof token !== 'string' || !/^[a-f0-9]{48,128}$/i.test(token)) return json({ error: 'This private hosting link is invalid.' }, 404);
+  if (typeof token !== 'string' || !/^[a-f0-9]{48,128}$/i.test(token)) fail(404, 'This private hosting link is invalid.');
   const site = await one(env, `SELECT hs.id,hs.slug,hs.status,hs.plan_code,hs.custom_domain,hs.custom_domain_status,
     p.title,l.business_name,sub.status AS subscription_status,sub.current_period_end,sub.cancel_at_period_end
     FROM hosted_sites hs JOIN projects p ON p.id=hs.project_id JOIN leads l ON l.id=p.lead_id
     LEFT JOIN hosting_subscriptions sub ON sub.hosted_site_id=hs.id
     WHERE hs.manage_token_hash=?`, await tokenHash(token));
-  if (!site) return json({ error: 'This private hosting link is invalid or has expired.' }, 404);
-  return json({ site, plans: HOSTING_PLANS });
+  if (!site) fail(404, 'This private hosting link is invalid or has expired.');
+  return { site, plans: HOSTING_PLANS };
 }
 
 export async function createHostingCheckout(env, body, request) {
-  if (!env.STRIPE_SECRET_KEY || !env.STRIPE_PUBLISHABLE_KEY) return json({ error: 'Online hosting checkout is not configured.' }, 503);
+  if (!env.STRIPE_SECRET_KEY || !env.STRIPE_PUBLISHABLE_KEY) fail(503, 'Online hosting checkout is not configured.');
   const token = body?.token, plan = planFor(body?.planCode);
-  if (!plan) return json({ error: 'Choose a valid hosting plan.' }, 400);
+  if (!plan) fail(400, 'Choose a valid hosting plan.');
   const site = await one(env, `SELECT hs.id,hs.status,hs.manage_token_hash,l.email,sub.status AS subscription_status
     FROM hosted_sites hs JOIN projects p ON p.id=hs.project_id JOIN leads l ON l.id=p.lead_id
     LEFT JOIN hosting_subscriptions sub ON sub.hosted_site_id=hs.id
     WHERE hs.manage_token_hash=?`, await tokenHash(String(token || '')));
-  if (!site || site.status !== 'active') return json({ error: 'This website is not available for hosting changes.' }, 404);
-  if (['active','trialing','past_due','unpaid'].includes(site.subscription_status || '')) return json({ error: 'A hosting subscription already exists. Use Manage billing instead.' }, 409);
+  if (!site || site.status !== 'active') fail(404, 'This website is not available for hosting changes.');
+  if (['incomplete','active','trialing','past_due','unpaid'].includes(site.subscription_status || '')) fail(409, 'A hosting subscription already exists or is processing. Use Manage billing instead.');
   const origin = new URL(request.url).origin;
   const p = new URLSearchParams();
   p.set('mode', 'subscription');
@@ -49,19 +48,19 @@ export async function createHostingCheckout(env, body, request) {
     response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST', headers: { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY, 'Content-Type': 'application/x-www-form-urlencoded' }, body: p,
     });
-  } catch { return json({ error: 'Could not contact Stripe. Please try again.' }, 502); }
+  } catch { fail(502, 'Could not contact Stripe. Please try again.'); }
   const session = await response.json().catch(() => ({}));
-  if (!response.ok || !session.client_secret) return json({ error: 'Stripe could not start hosting checkout. Please try again.' }, 502);
-  return json({ clientSecret: session.client_secret, publishableKey: env.STRIPE_PUBLISHABLE_KEY, amount: plan.monthly, plan: plan.name });
+  if (!response.ok || !session.client_secret) fail(502, 'Stripe could not start hosting checkout. Please try again.');
+  return { clientSecret: session.client_secret, publishableKey: env.STRIPE_PUBLISHABLE_KEY, amount: plan.monthly, plan: plan.name };
 }
 
 export async function createHostingPortal(env, body, request) {
-  if (!env.STRIPE_SECRET_KEY) return json({ error: 'Billing management is not configured.' }, 503);
+  if (!env.STRIPE_SECRET_KEY) fail(503, 'Billing management is not configured.');
   const token = body?.token;
   const site = await one(env, `SELECT hs.id,hs.manage_token_hash,sub.stripe_customer_id,sub.status
     FROM hosted_sites hs LEFT JOIN hosting_subscriptions sub ON sub.hosted_site_id=hs.id WHERE hs.manage_token_hash=?`, await tokenHash(String(token || '')));
-  if (!site) return json({ error: 'This private hosting link is invalid.' }, 404);
-  if (!site.stripe_customer_id || !['active','trialing','past_due','unpaid'].includes(site.status || '')) return json({ error: 'There is no active billing account to manage yet.' }, 409);
+  if (!site) fail(404, 'This private hosting link is invalid.');
+  if (!site.stripe_customer_id || !['active','trialing','past_due','unpaid'].includes(site.status || '')) fail(409, 'There is no active billing account to manage yet.');
   const origin = new URL(request.url).origin;
   const p = new URLSearchParams({ customer: site.stripe_customer_id, return_url: origin + '/hosting.html#' + token });
   let response;
@@ -69,10 +68,10 @@ export async function createHostingPortal(env, body, request) {
     response = await fetch('https://api.stripe.com/v1/billing_portal/sessions', {
       method: 'POST', headers: { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY, 'Content-Type': 'application/x-www-form-urlencoded' }, body: p,
     });
-  } catch { return json({ error: 'Could not contact Stripe. Please try again.' }, 502); }
+  } catch { fail(502, 'Could not contact Stripe. Please try again.'); }
   const session = await response.json().catch(() => ({}));
-  if (!response.ok || !session.url) return json({ error: 'Stripe billing management is not ready. Check the Customer Portal settings in Stripe.' }, 503);
-  return json({ url: session.url });
+  if (!response.ok || !session.url) fail(503, 'Stripe billing management is not ready. Check the Customer Portal settings in Stripe.');
+  return { url: session.url };
 }
 
 export async function applyHostingStripeEvent(env, event) {
@@ -91,7 +90,7 @@ export async function applyHostingStripeEvent(env, event) {
         VALUES (?,?,?,?,?,'active',?,?)
         ON CONFLICT(hosted_site_id) DO UPDATE SET stripe_customer_id=excluded.stripe_customer_id,stripe_subscription_id=excluded.stripe_subscription_id,plan_code=excluded.plan_code,status='active',past_due_since=NULL,grace_until=NULL,updated_at=excluded.updated_at`,
         uid(), site.id, object.customer, object.subscription, plan.code, timestamp, timestamp),
-      q(env, 'UPDATE hosted_sites SET plan_code=?,updated_at=? WHERE id=?', plan.code, timestamp, site.id),
+      q(env, "UPDATE hosted_sites SET plan_code=?,status='active',updated_at=? WHERE id=?", plan.code, timestamp, site.id),
     ]);
     return true;
   }
