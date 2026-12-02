@@ -143,6 +143,7 @@ export async function handleStripeWebhook(request, env, ctx) {
     'INSERT OR IGNORE INTO stripe_webhook_events (event_id,event_type,object_id,object_type,amount,currency,payment_status,customer_id,customer_email,payment_link_id,metadata,payload_summary,status,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
   ).bind(event.id,event.type,s.objectId,s.objectType,s.amount,s.currency,s.paymentStatus,s.customerId,s.customerEmail,s.paymentLinkId,s.metadata,s.payloadSummary,'pending_review',now()).run();
   const checkoutSession = event.data.object;
+  let orderHandled = false;
   const isCheckoutSuccess = ['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type);
   const isCheckoutFailure = event.type === 'checkout.session.async_payment_failed';
   if ((isCheckoutSuccess || isCheckoutFailure) && orderId && typeof checkoutSession.id === 'string') {
@@ -168,9 +169,11 @@ export async function handleStripeWebhook(request, env, ctx) {
       await env.DB.prepare("UPDATE checkout_orders SET stripe_session_id=?, status='paid', paid_at=?, stripe_customer_id=? WHERE id=? AND (stripe_session_id IS NULL OR stripe_session_id=?)")
         .bind(checkoutSession.id, now(), typeof checkoutSession.customer === 'string' ? checkoutSession.customer : null, orderId, checkoutSession.id).run();
       await fulfilCheckoutOrder(env, orderId, checkoutSession, ctx);
+      orderHandled = (await one(env, 'SELECT fulfilment_status FROM checkout_orders WHERE id=?', orderId))?.fulfilment_status === 'completed';
     }
   }
-  await applyHostingStripeEvent(env, event);
+  const hostingHandled = await applyHostingStripeEvent(env, event);
+  if (orderHandled || hostingHandled) await env.DB.prepare("UPDATE stripe_webhook_events SET status='processed',processed_at=? WHERE event_id=?").bind(now(), event.id).run();
   if (result.meta.changes) {
     await env.DB.batch([
       auditStmt(env, 'stripe', 'webhook.received', `${event.type} ${event.id}`),
