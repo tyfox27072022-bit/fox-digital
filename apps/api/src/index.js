@@ -520,23 +520,37 @@ route('POST', '/api/settings', async ({ env, body }) => {
 async function serveHostedSite(request, env) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
   const url = new URL(request.url);
-  const segments = url.pathname.split('/');
-  const slugPart = segments[2] || '';
-  if (segments[1] !== 'hosted' || !/^[a-z0-9-]+$/i.test(slugPart)) return new Response('Not found', { status: 404 });
-  const slug = slugPart.toLowerCase();
-  const site = await one(env, "SELECT project_id,status FROM hosted_sites WHERE slug=?", slug);
-  if (!site || site.status !== 'active') return new Response('Website unavailable', { status: 404, headers: { 'Cache-Control': 'no-store' } });
-  let path;
-  try { path = segments.slice(3).map(decodeURIComponent).join('/') || 'index.html'; } catch { return new Response('Not found', { status: 404 }); }
+  const isPathHost = url.pathname.startsWith('/hosted/');
+  let site, path;
+  if (isPathHost) {
+    const segments = url.pathname.split('/');
+    const slug = segments[2] || '';
+    if (!/^[a-z0-9-]+$/i.test(slug)) return new Response('Not found', { status: 404 });
+    site = await one(env, `SELECT hs.project_id,hs.status,hs.plan_code,sub.status AS subscription_status,sub.grace_until
+      FROM hosted_sites hs LEFT JOIN hosting_subscriptions sub ON sub.hosted_site_id=hs.id WHERE hs.slug=?`, slug.toLowerCase());
+    try { path = segments.slice(3).map(decodeURIComponent).join('/') || 'index.html'; }
+    catch { return new Response('Not found', { status: 404 }); }
+  } else {
+    site = await one(env, `SELECT hs.project_id,hs.status,hs.plan_code,sub.status AS subscription_status,sub.grace_until
+      FROM hosted_sites hs LEFT JOIN hosting_subscriptions sub ON sub.hosted_site_id=hs.id
+      WHERE hs.custom_domain=? AND hs.custom_domain_status='active'`, url.hostname.toLowerCase());
+    if (!site) return null;
+    try { path = url.pathname.split('/').filter(Boolean).map(decodeURIComponent).join('/') || 'index.html'; }
+    catch { return new Response('Not found', { status: 404 }); }
+  }
   if (path.endsWith('/')) path += 'index.html';
   if (!path || path.split('/').some((part) => !part || part === '.' || part === '..') || !/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,119}$/.test(path)) return new Response('Not found', { status: 404 });
+  const billingActive = site?.plan_code === 'free'
+    || ['active', 'trialing'].includes(site?.subscription_status)
+    || (site?.subscription_status === 'past_due' && site?.grace_until && site.grace_until > now());
+  if (!site || site.status !== 'active' || !billingActive) return new Response('Website unavailable', { status: 404, headers: { 'Cache-Control': 'no-store' } });
   const file = await one(env, 'SELECT content FROM deliverables WHERE project_id=? AND path=?', site.project_id, path);
   if (!file) return new Response('Not found', { status: 404 });
   const ext = path.split('.').pop().toLowerCase();
   const types = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json; charset=utf-8', txt: 'text/plain; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', ico: 'image/x-icon', xml: 'application/xml; charset=utf-8' };
   return new Response(request.method === 'HEAD' ? null : file.content, { headers: {
     'Content-Type': types[ext] || 'application/octet-stream',
-    'Cache-Control': 'public, max-age=300',
+    'Cache-Control': 'public, max-age=60',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Content-Security-Policy': "default-src 'self' https: data:; script-src 'self' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
@@ -556,6 +570,7 @@ export default {
   async fetch(request, env, ctx) {
     const requestUrl = new URL(request.url);
     if (requestUrl.pathname.startsWith('/hosted/')) return serveHostedSite(request, env);
+    if (!requestUrl.hostname.endsWith('.workers.dev') && !requestUrl.pathname.startsWith('/api/')) { const hosted = await serveHostedSite(request, env); if (hosted) return hosted; }
     if (requestUrl.pathname === '/api/stripe/webhook') return handleStripeWebhook(request, env, ctx);
     if (requestUrl.pathname === '/api/discord/interactions') {
       if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
