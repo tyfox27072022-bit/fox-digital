@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { SERVICES, priceRange, gbp, DEPOSIT_THRESHOLD, DEPOSIT_PERCENT, PAYMENT_METHODS } from '../../packages/shared/pricing.js';
+import { SERVICES, HOSTING_PLANS, priceRange, gbp, DEPOSIT_THRESHOLD, DEPOSIT_PERCENT, PAYMENT_METHODS } from '../../packages/shared/pricing.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '../..');
@@ -44,8 +44,8 @@ ${script ? `<script src="config.js"></script><script src="${script}"></script>` 
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const f of ['styles.css', 'intake.js', 'status.js', 'checkout.js', 'checkout.html', 'checkout.css']) copyFileSync(join(here, 'assets', f), join(out, f));
-writeFileSync(join(out, 'config.js'), `window.FOX_API = ${JSON.stringify(apiUrl)};\nwindow.FOX_SERVICES = ${JSON.stringify(SERVICES.map(({code,name,min,monthly,blurb})=>({code,name,min,monthly:!!monthly,blurb})))};\n`);
+for (const f of ['styles.css', 'intake.js', 'status.js', 'checkout.js', 'checkout.html', 'checkout.css', 'hosting.html', 'hosting.css', 'hosting.js']) copyFileSync(join(here, 'assets', f), join(out, f));
+writeFileSync(join(out, 'config.js'), `window.FOX_API = ${JSON.stringify(apiUrl)};\nwindow.FOX_SERVICES = ${JSON.stringify(SERVICES.map(({code,name,min,monthly,blurb})=>({code,name,min,monthly:!!monthly,blurb})))};\nwindow.FOX_HOSTING_PLANS = ${JSON.stringify(HOSTING_PLANS)};\n`);
 writeFileSync(join(out, '_headers'), `/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${apiUrl} https://cloudflareinsights.com https://api.stripe.com; frame-src https://*.stripe.com; base-uri 'none'; frame-ancestors 'none'\n`);
 
 const cards = (items) => '<div class="grid">' + items.map((s) => '<article class="card"><h3>' + esc(s.name) + '</h3><p class="price">' + priceRange(s) + '</p><p>' + esc(s.blurb) + '</p><a class="button" href="checkout.html?service=' + encodeURIComponent(s.code) + '">Choose service</a></article>').join('') + '</div>';
