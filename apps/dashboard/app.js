@@ -150,6 +150,7 @@ const projects = async () => projectTable(await list('projects'));
 const websitePage = async () => [h('p', { class: 'muted' }, 'Build, check and download website projects. Fully paid, delivered websites can be published on Fox Digital free-tier hosting.'), projectTable((await list('projects')).filter((p) => p.type === 'website'))];
 const hostingPage = async (o) => {
   const rows = await list('hosted_sites');
+  const subscriptions = await list('hosting_subscriptions');
   const plans = o.hostingPlans || [];
   return [
     h('p', { class: 'muted' }, 'Customer hosting subscriptions are billed monthly through Stripe. New websites stay private until the customer selects a plan and completes the first payment. Existing free sites are grandfathered. Failed renewals receive a 7-day grace period before hosting is disabled.'),
@@ -168,7 +169,9 @@ const hostingPage = async (o) => {
         s.custom_domain && act('Remove domain', async () => { if (!confirm('Remove the custom domain mapping from this website?')) return false; await api('/api/hosting/' + s.id + '/domain/remove', {}); }, { cls: 'ghost', done: 'Domain removed' }),
         act(s.status === 'active' ? 'Suspend' : 'Restore', () => api('/api/hosting/' + s.id + '/status', { status: s.status === 'active' ? 'suspended' : 'active' }), { cls: 'ghost' })
       )]
-    ], rows, 'No hosted websites yet. Complete a website project and set up hosting from its project page.')
+    ], rows, 'No hosted websites yet. Complete a website project and set up hosting from its project page.'),
+    h('h3', {}, 'Subscription renewals and payment status'),
+    table([['Customer', (s) => s.business_name + ' · ' + s.email], ['Plan', (s) => pill(s.plan_code)], ['Billing status', (s) => pill(s.status)], ['Next renewal / period end', (s) => when(s.current_period_end)], ['Grace period ends', (s) => s.grace_until ? when(s.grace_until) : '–'], ['Cancel at period end', (s) => s.cancel_at_period_end ? 'Yes' : 'No']], subscriptions, 'No hosting subscriptions yet.')
   ];
 };
 const discordPage = async (o) => [h('p', {}, o.discordBot ? 'Bot token is configured. Live setup is available inside an accepted Discord project.' : 'No bot token configured: plans only. See docs/DISCORD.md.'), projectTable((await list('projects')).filter((p) => p.type === 'discord'))];
