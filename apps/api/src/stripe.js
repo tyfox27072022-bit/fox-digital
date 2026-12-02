@@ -102,6 +102,7 @@ async function fulfilCheckoutOrder(env, orderId, session, ctx) {
       VALUES (?,?,?,?,?,'checkout',?,?,100,'won',?,?,?)`,
       order.lead_id, order.business_name, order.contact_name, order.email, serviceType, JSON.stringify(intake), order.status_token_hash,
       `Paid checkout order ${order.id}. Scope: ${items.map((x) => x.name).join(', ')}.`, timestamp, timestamp),
+    q(env, 'UPDATE leads SET customer_id=? WHERE id=?', order.customer_id, order.lead_id),
     q(env, 'INSERT OR IGNORE INTO customers (id,lead_id,business_name,contact_name,email,created_at) VALUES (?,?,?,?,?,?)',
       order.customer_id, order.lead_id, order.business_name, order.contact_name, order.email, timestamp),
     q(env, `INSERT OR IGNORE INTO quotes (id,lead_id,items,total,deposit,status,created_at,updated_at) VALUES (?,?,?,?,?,'accepted',?,?)`,
