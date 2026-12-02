@@ -98,13 +98,13 @@ export async function applyHostingStripeEvent(env, event) {
   }
   const subscriptionId = typeof object.subscription === 'string' ? object.subscription : object.id;
   if (type === 'invoice.paid' && subscriptionId) {
-    await q(env, `UPDATE hosting_subscriptions SET status='active',last_invoice_id=?,past_due_since=NULL,grace_until=NULL,updated_at=? WHERE stripe_subscription_id=?`, object.id || null, now(), subscriptionId).run();
-    return true;
+    const updated = await q(env, `UPDATE hosting_subscriptions SET status='active',last_invoice_id=?,past_due_since=NULL,grace_until=NULL,updated_at=? WHERE stripe_subscription_id=?`, object.id || null, now(), subscriptionId).run();
+    return updated.meta.changes > 0;
   }
   if (type === 'invoice.payment_failed' && subscriptionId) {
     const grace = new Date(Date.now() + 7 * 864e5).toISOString();
-    await q(env, `UPDATE hosting_subscriptions SET status='past_due',last_invoice_id=?,past_due_since=COALESCE(past_due_since,?),grace_until=COALESCE(grace_until,?),updated_at=? WHERE stripe_subscription_id=?`, object.id || null, now(), grace, now(), subscriptionId).run();
-    return true;
+    const updated = await q(env, `UPDATE hosting_subscriptions SET status='past_due',last_invoice_id=?,past_due_since=COALESCE(past_due_since,?),grace_until=COALESCE(grace_until,?),updated_at=? WHERE stripe_subscription_id=?`, object.id || null, now(), grace, now(), subscriptionId).run();
+    return updated.meta.changes > 0;
   }
   if (type === 'customer.subscription.created' || type === 'customer.subscription.updated' || type === 'customer.subscription.deleted') {
     const meta = object.metadata || {};
