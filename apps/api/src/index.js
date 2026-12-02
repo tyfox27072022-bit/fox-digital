@@ -507,7 +507,7 @@ route('POST', '/api/emergency-stop', async ({ env, body }) => {
   await env.DB.batch([q(env, "UPDATE settings SET value=? WHERE key='emergency_stop'", on ? '1' : '0'), auditStmt(env, 'owner', on ? 'emergency_stop.on' : 'emergency_stop.off')]);
   return { stopped: on };
 });
-route('GET', '/api/settings', async ({ env }) => ({ settings: await L.getSettings(env), services: SERVICES, discordBot: !!env.DISCORD_BOT_TOKEN, ai: { connected: !!env.AI || (env.EXTERNAL_AI_ENABLED === '1' && (!!env.GROQ_API_KEY || !!env.GEMINI_API_KEY)), usedToday: await callsToday(env), dailyLimit: dailyLimit(env), ...await providerStatus(env) } }));
+route('GET', '/api/settings', async ({ env }) => ({ settings: await L.getSettings(env), services: SERVICES, hostingPlans: HOSTING_PLANS, discordBot: !!env.DISCORD_BOT_TOKEN, ai: { connected: !!env.AI || (env.EXTERNAL_AI_ENABLED === '1' && (!!env.GROQ_API_KEY || !!env.GEMINI_API_KEY)), usedToday: await callsToday(env), dailyLimit: dailyLimit(env), ...await providerStatus(env) } }));
 route('POST', '/api/ai/test', async ({ env }) => {
   await notStopped(env);
   const result = await askDetailed(env, 'Set "text" to the single word: ready', {}, { text: { type: 'string' } });
