@@ -80,6 +80,17 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   await api('POST', `/api/invoices/${final.id}/payment`, { amount: final.amount + 1 }, 400);
   await api('POST', `/api/invoices/${final.id}/payment`, { amount: final.amount, method: 'stripe' });
   assert.equal((await api('GET', '/api/overview')).finance.revenue, quote.total);
+  const hosted = await api('POST', `/api/projects/${project.id}/host`, { confirm: true });
+  assert.equal(hosted.plan, 'free');
+  assert.match(hosted.url, /\\/hosted\\//);
+  const live = await worker.fetch(new Request(hosted.url), env);
+  assert.equal(live.status, 200);
+  assert.match(await live.text(), /Test Bakery/);
+  const siteRecord = (await api.rows('hosted_sites'))[0];
+  await api('POST', `/api/hosting/${siteRecord.id}/status`, { status: 'suspended' });
+  assert.equal((await worker.fetch(new Request(hosted.url), env)).status, 404);
+  await api('POST', `/api/hosting/${siteRecord.id}/status`, { status: 'active' });
+  assert.equal((await worker.fetch(new Request(hosted.url), env)).status, 200);
   assert.match((await api('GET', `/api/invoices/${final.id}/html`)).html, /A Owner/);
 
   const status = (await call(env, 'POST', '/api/public/status', { token: clientToken })).data;
@@ -94,7 +105,7 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   await api.approve('refund');
   assert.equal((await api('GET', '/api/overview')).finance.revenue, quote.total - 1000);
 
-  for (const l of ['leads', 'customers', 'projects', 'marketing', 'messages', 'tasks', 'logs', 'payments', 'expenses', 'deployments']) await api.rows(l);
+  for (const l of ['leads', 'customers', 'projects', 'marketing', 'messages', 'tasks', 'logs', 'payments', 'expenses', 'deployments', 'hosted_sites']) await api.rows(l);
 });
 
 test('security: auth, validation, lockout, CORS, injection', async () => {
