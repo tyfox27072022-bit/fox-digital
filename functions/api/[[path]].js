@@ -7,3 +7,5 @@ export async function onRequest({ request }) {
   const target = new URL(incoming.pathname + incoming.search, API_ORIGIN);
   return fetch(new Request(target, request));
 }
+
+// Pages routes all /api/* requests through the existing Worker.
