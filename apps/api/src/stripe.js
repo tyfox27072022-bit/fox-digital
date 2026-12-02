@@ -1,4 +1,6 @@
-import { q, uid, now, auditStmt } from './lib.js';
+import { q, one, uid, now, auditStmt } from './lib.js';
+import { buildProject, qaProject } from './agents.js';
+import { applyHostingStripeEvent } from './hosting.js';
 
 const enc = new TextEncoder();
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -66,7 +68,63 @@ function summary(event) {
   };
 }
 
-export async function handleStripeWebhook(request, env) {
+
+async function fulfilCheckoutOrder(env, orderId, session, ctx) {
+  const order = await one(env, 'SELECT * FROM checkout_orders WHERE id=?', orderId);
+  if (!order || order.status !== 'paid' || order.fulfilment_status === 'completed') return;
+  const items = JSON.parse(order.items || '[]');
+  if (!items.length || !order.lead_id || !order.customer_id || !order.project_id || !order.quote_id || !order.status_token_hash) return;
+  const codes = items.map((x) => x.code);
+  const serviceType = codes.some((x) => ['landing','starter_site','business_site','refresh','online_store'].includes(x)) ? 'website'
+    : codes.some((x) => ['discord','discord_flows'].includes(x)) ? 'discord'
+    : codes.some((x) => ['automation','ai_chatbot','mini_crm'].includes(x)) ? 'automation'
+    : codes.includes('care') ? 'maintenance' : 'automation';
+  const req = Object.fromEntries(items.map((x) => [x.code, x.requirements || {}]));
+  const flat = Object.entries(req).flatMap(([code, fields]) => Object.entries(fields).map(([key,value]) => `${code} ${key}: ${value}`));
+  const websiteReq = req.landing || req.starter_site || req.business_site || req.refresh || req.online_store || {};
+  const intake = {
+    goals: items.map((x) => x.name).join(', ') + (flat.length ? '\\n' + flat.join('\\n') : ''),
+    pages: websiteReq.pages || '',
+    colours: websiteReq.colours || websiteReq.style || websiteReq.branding || '',
+    references: websiteReq.websiteUrl || '',
+    discordNeeds: req.discord?.serverPurpose || req.discord_flows?.workflows || '',
+    budget: 'unsure', timeline: 'flexible', requirements: req,
+  };
+  const timestamp = now();
+  const contractTotal = order.contract_total;
+  const deposit = contractTotal > 15000 && order.total < contractTotal ? order.total : 0;
+  const projectTitle = `${order.business_name}: ${items.map((x) => x.name).join(', ').slice(0, 100)}`;
+  const invoiceId = `stripe-order-${order.id}`;
+  const invoiceKind = order.total < contractTotal ? 'deposit' : 'final';
+  const invoiceNumber = `FD-${new Date().getUTCFullYear()}-${order.id.slice(0,8).toUpperCase()}`;
+  await env.DB.batch([
+    q(env, `INSERT OR IGNORE INTO leads (id,business_name,contact_name,email,service_type,source,intake,status_token_hash,score,stage,proposal,created_at,updated_at)
+      VALUES (?,?,?,?,?,'checkout',?,?,100,'won',?,?,?)`,
+      order.lead_id, order.business_name, order.contact_name, order.email, serviceType, JSON.stringify(intake), order.status_token_hash,
+      `Paid checkout order ${order.id}. Scope: ${items.map((x) => x.name).join(', ')}.`, timestamp, timestamp),
+    q(env, 'UPDATE leads SET customer_id=? WHERE id=?', order.customer_id, order.lead_id),
+    q(env, 'INSERT OR IGNORE INTO customers (id,lead_id,business_name,contact_name,email,created_at) VALUES (?,?,?,?,?,?)',
+      order.customer_id, order.lead_id, order.business_name, order.contact_name, order.email, timestamp),
+    q(env, `INSERT OR IGNORE INTO quotes (id,lead_id,items,total,deposit,status,created_at,updated_at) VALUES (?,?,?,?,?,'accepted',?,?)`,
+      order.quote_id, order.lead_id, JSON.stringify(items.map((x) => ({ code:x.code, name:x.name, amount:x.amount }))), contractTotal, deposit, timestamp, timestamp),
+    q(env, 'INSERT OR IGNORE INTO projects (id,lead_id,customer_id,type,title,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',
+      order.project_id, order.lead_id, order.customer_id, serviceType, projectTitle, timestamp, timestamp),
+    q(env, `INSERT OR IGNORE INTO invoices (id,number,project_id,customer_id,kind,amount,status,issued_at,created_at) VALUES (?,?,?,?,? ,?,'paid',?,?)`,
+      invoiceId, invoiceNumber, order.project_id, order.customer_id, invoiceKind, order.total, timestamp, timestamp),
+    q(env, 'INSERT OR IGNORE INTO payments (id,invoice_id,amount,method,reference,created_at) VALUES (?,?,? ,\'stripe\',?,?)',
+      `stripe-payment-${order.id}`, invoiceId, order.total, session.id, timestamp),
+    q(env, `UPDATE checkout_orders SET fulfilment_status='completed' WHERE id=? AND status='paid'`, order.id),
+    auditStmt(env, 'stripe', 'checkout.fulfilled', `${order.id} -> ${order.project_id}`),
+  ]);
+  if (ctx?.waitUntil) {
+    ctx.waitUntil((async () => {
+      try { await buildProject(env, order.project_id); await qaProject(env, order.project_id); }
+      catch (error) { console.error('Automatic project build deferred to the scheduled agent:', error?.message || error); }
+    })());
+  }
+}
+
+export async function handleStripeWebhook(request, env, ctx) {
   if (request.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405 });
   if (!env.STRIPE_WEBHOOK_SECRET) return Response.json({ error: 'Webhook is not configured' }, { status: 503 });
   const raw = await request.text();
@@ -87,6 +145,7 @@ export async function handleStripeWebhook(request, env) {
     'INSERT OR IGNORE INTO stripe_webhook_events (event_id,event_type,object_id,object_type,amount,currency,payment_status,customer_id,customer_email,payment_link_id,metadata,payload_summary,status,received_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
   ).bind(event.id,event.type,s.objectId,s.objectType,s.amount,s.currency,s.paymentStatus,s.customerId,s.customerEmail,s.paymentLinkId,s.metadata,s.payloadSummary,'pending_review',now()).run();
   const checkoutSession = event.data.object;
+  let orderHandled = false;
   const isCheckoutSuccess = ['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type);
   const isCheckoutFailure = event.type === 'checkout.session.async_payment_failed';
   if ((isCheckoutSuccess || isCheckoutFailure) && orderId && typeof checkoutSession.id === 'string') {
@@ -111,8 +170,12 @@ export async function handleStripeWebhook(request, env) {
     if (matchesOrder && isCheckoutSuccess && checkoutSession.payment_status === 'paid') {
       await env.DB.prepare("UPDATE checkout_orders SET stripe_session_id=?, status='paid', paid_at=?, stripe_customer_id=? WHERE id=? AND (stripe_session_id IS NULL OR stripe_session_id=?)")
         .bind(checkoutSession.id, now(), typeof checkoutSession.customer === 'string' ? checkoutSession.customer : null, orderId, checkoutSession.id).run();
+      await fulfilCheckoutOrder(env, orderId, checkoutSession, ctx);
+      orderHandled = (await one(env, 'SELECT fulfilment_status FROM checkout_orders WHERE id=?', orderId))?.fulfilment_status === 'completed';
     }
   }
+  const hostingHandled = await applyHostingStripeEvent(env, event);
+  if (orderHandled || hostingHandled) await env.DB.prepare("UPDATE stripe_webhook_events SET status='processed',processed_at=? WHERE event_id=?").bind(now(), event.id).run();
   if (result.meta.changes) {
     await env.DB.batch([
       auditStmt(env, 'stripe', 'webhook.received', `${event.type} ${event.id}`),

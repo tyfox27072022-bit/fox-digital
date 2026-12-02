@@ -1,0 +1,103 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../apps/api/src/index.js';
+import { createD1 } from '../scripts/d1-shim.mjs';
+import { HOSTING_PLANS } from '../packages/shared/pricing.js';
+import { expireHostingGrace } from '../apps/api/src/hosting.js';
+
+const envForTest = () => ({
+  DB: createD1().migrate(),
+  AUTH_PEPPER: 'hosting-test-pepper',
+  STRIPE_WEBHOOK_SECRET: 'whsec_hosting_test',
+  STRIPE_SECRET_KEY: 'sk_test_not_called',
+  STRIPE_PUBLISHABLE_KEY: 'pk_test_not_called',
+});
+const hash = async (value) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+async function sendEvent(env, event) {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const raw = JSON.stringify(event);
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(timestamp + '.' + raw)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return worker.fetch(new Request('https://fox.example/api/stripe/webhook', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': 't=' + timestamp + ',v1=' + sig }, body: raw,
+  }), env);
+}
+
+test('a confirmed one-off Stripe checkout creates a customer, accepted quote and project exactly once', async () => {
+  const env = envForTest();
+  const ids = { order:'order_auto_1', lead:'lead_auto_1', customer:'customer_auto_1', project:'project_auto_1', quote:'quote_auto_1' };
+  const items = [{ code:'landing', name:'Landing Page', amount:7500, monthly:false, requirements:{goals:'Promote our bakery',audience:'Local customers'} }];
+  await env.DB.prepare(`INSERT INTO checkout_orders (id,email,contact_name,business_name,items,total,contract_total,currency,status,created_at,lead_id,customer_id,project_id,quote_id,status_token_hash,fulfilment_status)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(ids.order,'buyer@example.com','Buyer','Example Bakery',JSON.stringify(items),7500,7500,'gbp','pending_payment',new Date().toISOString(),ids.lead,ids.customer,ids.project,ids.quote,'a'.repeat(64),'pending').run();
+  const event = { id:'evt_auto_1', object:'event', type:'checkout.session.completed', livemode:true, data:{object:{
+    id:'cs_auto_1',object:'checkout.session',mode:'payment',client_reference_id:ids.order,amount_total:7500,currency:'gbp',payment_status:'paid',customer:'cus_auto_1',metadata:{order_id:ids.order}
+  }}};
+  const first = await sendEvent(env,event);
+  assert.equal(first.status,200);
+  const second = await sendEvent(env,event);
+  assert.equal(second.status,200);
+  const order = await env.DB.prepare('SELECT status,fulfilment_status,stripe_customer_id FROM checkout_orders WHERE id=?').bind(ids.order).first();
+  assert.deepEqual({status:order.status,fulfilment:order.fulfilment_status,customer:order.stripe_customer_id},{status:'paid',fulfilment:'completed',customer:'cus_auto_1'});
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM leads WHERE id=?').bind(ids.lead).first()).n,1);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM customers WHERE id=?').bind(ids.customer).first()).n,1);
+  assert.equal((await env.DB.prepare('SELECT status FROM quotes WHERE id=?').bind(ids.quote).first()).status,'accepted');
+  assert.equal((await env.DB.prepare('SELECT type FROM projects WHERE id=?').bind(ids.project).first()).type,'website');
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM payments WHERE invoice_id=?').bind('stripe-order-'+ids.order).first()).n,1);
+});
+
+test('hosting subscription events control access, renewals, grace periods and custom domains', async () => {
+  const env = envForTest();
+  const token = 'b'.repeat(64);
+  const tokenHash = await hash(token);
+  const stamp = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO leads (id,business_name,contact_name,email,service_type,source,intake,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').bind('lead_host_1','Example Bakery','Buyer','buyer@example.com','website','checkout','{}',stamp,stamp),
+    env.DB.prepare('INSERT INTO customers (id,lead_id,business_name,contact_name,email,created_at) VALUES (?,?,?,?,?,?)').bind('cust_host_1','lead_host_1','Example Bakery','Buyer','buyer@example.com',stamp),
+    env.DB.prepare('INSERT INTO projects (id,lead_id,customer_id,type,title,created_at,updated_at) VALUES (?,?,?,?,?,?,?)').bind('proj_host_1','lead_host_1','cust_host_1','website','Example Bakery Website',stamp,stamp),
+    env.DB.prepare('INSERT INTO deliverables (id,project_id,path,content,updated_at) VALUES (?,?,?,?,?)').bind('file_host_1','proj_host_1','index.html','<!doctype html><html><body>Hosted bakery site</body></html>',stamp),
+    env.DB.prepare("INSERT INTO hosted_sites (id,project_id,slug,status,plan_code,created_at,updated_at,manage_token_hash) VALUES (?,?,?,'active','pending',?,?,?)").bind('site_host_1','proj_host_1','example-bakery',stamp,stamp,tokenHash),
+  ]);
+  const sessionEvent = {id:'evt_host_checkout',object:'event',type:'checkout.session.completed',livemode:true,data:{object:{
+    id:'cs_host_1',object:'checkout.session',mode:'subscription',client_reference_id:'site_host_1',amount_total:1999,currency:'gbp',payment_status:'paid',
+    customer:'cus_host_1',subscription:'sub_host_1',metadata:{hosting_site_id:'site_host_1',plan_code:'business'}
+  }}};
+  assert.equal((await sendEvent(env,sessionEvent)).status,200);
+  assert.equal((await env.DB.prepare('SELECT status FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_host_1').first()).status,'active');
+  assert.equal((await env.DB.prepare('SELECT plan_code FROM hosted_sites WHERE id=?').bind('site_host_1').first()).plan_code,'business');
+  const customerInfo = await worker.fetch(new Request('https://fox.example/api/public/hosting/site',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token})}),env);
+  assert.equal(customerInfo.status,200);
+  assert.equal((await customerInfo.json()).site.business_name,'Example Bakery');
+  const liveUrl='https://fox.example/hosted/example-bakery/';
+  assert.equal((await worker.fetch(new Request(liveUrl),env)).status,200);
+
+  const failed = {id:'evt_host_failed',object:'event',type:'invoice.payment_failed',livemode:true,data:{object:{id:'in_host_1',object:'invoice',subscription:'sub_host_1',customer:'cus_host_1',currency:'gbp',amount_paid:0}}};
+  assert.equal((await sendEvent(env,failed)).status,200);
+  assert.equal((await env.DB.prepare('SELECT status FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_host_1').first()).status,'past_due');
+  assert.equal((await worker.fetch(new Request(liveUrl),env)).status,200,'website stays online during the 7-day grace period');
+
+  await env.DB.prepare("UPDATE hosting_subscriptions SET grace_until='2000-01-01T00:00:00.000Z' WHERE hosted_site_id=?").bind('site_host_1').run();
+  await expireHostingGrace(env);
+  assert.equal((await env.DB.prepare('SELECT status FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_host_1').first()).status,'unpaid');
+  assert.equal((await worker.fetch(new Request(liveUrl),env)).status,404);
+
+  const paid = {id:'evt_host_paid',object:'event',type:'invoice.paid',livemode:true,data:{object:{id:'in_host_2',object:'invoice',subscription:'sub_host_1',customer:'cus_host_1',currency:'gbp',amount_paid:1999}}};
+  assert.equal((await sendEvent(env,paid)).status,200);
+  assert.equal((await worker.fetch(new Request(liveUrl),env)).status,200);
+
+  const domainRequest = await worker.fetch(new Request('https://fox.example/api/public/hosting/domain',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token,domain:'www.example-bakery.co.uk'})}),env);
+  assert.equal(domainRequest.status,200);
+  await env.DB.prepare("UPDATE hosted_sites SET custom_domain_status='active' WHERE id='site_host_1'").run();
+  const custom = await worker.fetch(new Request('https://www.example-bakery.co.uk/'),env);
+  assert.equal(custom.status,200);
+  assert.match(await custom.text(),/Hosted bakery site/);
+
+  const deleted = {id:'evt_host_deleted',object:'event',type:'customer.subscription.deleted',livemode:true,data:{object:{id:'sub_host_1',object:'subscription',customer:'cus_host_1',status:'canceled',metadata:{hosting_site_id:'site_host_1',plan_code:'business'}}}};
+  assert.equal((await sendEvent(env,deleted)).status,200);
+  assert.equal((await worker.fetch(new Request(liveUrl),env)).status,404);
+});
+
+test('hosting plan prices and quotas are defined in GBP pence', () => {
+  assert.deepEqual(HOSTING_PLANS.map((p) => [p.code,p.monthly,p.maxFiles,p.maxBytes]), [
+    ['starter',999,20,1500000],['business',1999,40,4000000],['premium',2999,40,8000000],
+  ]);
+});

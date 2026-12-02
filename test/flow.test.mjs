@@ -81,8 +81,10 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   await api('POST', `/api/invoices/${final.id}/payment`, { amount: final.amount, method: 'stripe' });
   assert.equal((await api('GET', '/api/overview')).finance.revenue, quote.total);
   const hosted = await api('POST', `/api/projects/${project.id}/host`, { confirm: true });
-  assert.equal(hosted.plan, 'free');
+  assert.equal(hosted.plan, 'pending');
   assert.ok(hosted.url.includes('/hosted/'));
+  assert.ok(hosted.customerUrl.includes('/hosting.html#'));
+  await env.DB.prepare("UPDATE hosted_sites SET plan_code='free' WHERE project_id=?").bind(project.id).run(); // legacy free-plan site for public delivery regression
   const live = await worker.fetch(new Request(hosted.url), env);
   assert.equal(live.status, 200);
   assert.match(await live.text(), /Test Bakery/);
@@ -95,7 +97,7 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
 
   const status = (await call(env, 'POST', '/api/public/status', { token: clientToken })).data;
   assert.equal(status.project.progress, 'Delivered');
-  assert.equal(status.project.url, hosted.url);
+  assert.equal(status.project.url, 'https://bakery.pages.dev');
   assert.equal(status.invoices.length, 2);
   assert.equal((await call(env, 'POST', '/api/public/invoice', { token: clientToken, invoiceId: final.id })).status, 200);
   assert.equal((await call(env, 'POST', '/api/public/invoice', { token: 'wrong', invoiceId: final.id })).status, 404);

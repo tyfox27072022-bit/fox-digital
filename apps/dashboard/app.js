@@ -148,7 +148,32 @@ const customers = async () => table([['Business', (c) => h('a', { class: 'button
 const projectTable = (rows) => table([['Project', (p) => h('a', { class: 'button', href: `#project/${p.id}` }, p.title)], ['Type', (p) => p.type], ['Status', (p) => pill(p.status)], ['Customer accepted', (p) => (p.customer_id ? 'Yes' : 'Not yet')], ['Updated', (p) => when(p.updated_at)]], rows, 'No projects yet.');
 const projects = async () => projectTable(await list('projects'));
 const websitePage = async () => [h('p', { class: 'muted' }, 'Build, check and download website projects. Fully paid, delivered websites can be published on Fox Digital free-tier hosting.'), projectTable((await list('projects')).filter((p) => p.type === 'website'))];
-const hostingPage = async () => [h('p', { class: 'muted' }, 'Fox Digital free-tier hosting. Websites are served from the existing Cloudflare Worker and D1 database; no R2 bucket or paid hosting plan is required. Custom domains and monthly subscriptions are not enabled yet.'), table([['Business', (s) => s.business_name], ['Website', (s) => h('a', { href: `/hosted/${s.slug}/`, target: '_blank', rel: 'noopener' }, s.slug)], ['Plan', (s) => pill(s.plan_code)], ['Status', (s) => pill(s.status)], ['Published', (s) => when(s.created_at)], ['', (s) => act(s.status === 'active' ? 'Suspend' : 'Restore', () => api(`/api/hosting/${s.id}/status`, { status: s.status === 'active' ? 'suspended' : 'active' }), { cls: 'ghost' })]], await list('hosted_sites'), 'No hosted websites yet.')];
+const hostingPage = async (o) => {
+  const rows = await list('hosted_sites');
+  const subscriptions = await list('hosting_subscriptions');
+  const plans = o.hostingPlans || [];
+  return [
+    h('p', { class: 'muted' }, 'Customer hosting subscriptions are billed monthly through Stripe. New websites stay private until the customer selects a plan and completes the first payment. Existing free sites are grandfathered. Failed renewals receive a 7-day grace period before hosting is disabled.'),
+    h('div', { class: 'cards' }, plans.map((p) => stat(p.name, money(p.monthly) + '/month'))),
+    table([
+      ['Business', (s) => s.business_name + ' · ' + s.email],
+      ['Website', (s) => s.plan_code === 'pending' ? 'Awaiting first hosting payment' : h('a', { href: '/hosted/' + s.slug + '/', target: '_blank', rel: 'noopener' }, s.slug)],
+      ['Plan', (s) => pill(s.plan_code)],
+      ['Billing', (s) => pill(s.subscription_status || (s.plan_code === 'free' ? 'grandfathered free' : 'awaiting plan'))],
+      ['Domain', (s) => s.custom_domain ? s.custom_domain + ' · ' + s.custom_domain_status : 'Fox Digital subdomain'],
+      ['Status', (s) => pill(s.status)],
+      ['Actions', (s) => h('div', { class: 'row' },
+        act('Copy customer link', async () => { const r = await api('/api/hosting/' + s.id + '/access-link', {}); copy(r.url); toast('Private customer hosting link copied. Send it to ' + s.email + '.'); return false; }, { refresh: false, cls: 'ghost' }),
+        ['business','premium'].includes(s.plan_code) && act('Set / change domain', async () => { const domain = prompt('Customer hostname (for example www.example.co.uk)', s.custom_domain || ''); if (!domain) return false; const r = await api('/api/hosting/' + s.id + '/domain', { domain }); toast(r.instructions); }, { cls: 'ghost', done: 'Domain request saved' }),
+        s.custom_domain_status === 'pending' && act('Activate domain', async () => { if (!confirm('Only continue after this hostname has been attached to the fox-digital Worker in Cloudflare and its certificate is active.')) return false; await api('/api/hosting/' + s.id + '/domain/activate', { confirm: true }); }, { done: 'Domain activated' }),
+        s.custom_domain && act('Remove domain', async () => { if (!confirm('Remove the custom domain mapping from this website?')) return false; await api('/api/hosting/' + s.id + '/domain/remove', {}); }, { cls: 'ghost', done: 'Domain removed' }),
+        act(s.status === 'active' ? 'Suspend' : 'Restore', () => api('/api/hosting/' + s.id + '/status', { status: s.status === 'active' ? 'suspended' : 'active' }), { cls: 'ghost' })
+      )]
+    ], rows, 'No hosted websites yet. Complete a website project and set up hosting from its project page.'),
+    h('h3', {}, 'Subscription renewals and payment status'),
+    table([['Customer', (s) => s.business_name + ' · ' + s.email], ['Plan', (s) => pill(s.plan_code)], ['Billing status', (s) => pill(s.status)], ['Next renewal / period end', (s) => when(s.current_period_end)], ['Grace period ends', (s) => s.grace_until ? when(s.grace_until) : '–'], ['Cancel at period end', (s) => s.cancel_at_period_end ? 'Yes' : 'No']], subscriptions, 'No hosting subscriptions yet.')
+  ];
+};
 const discordPage = async (o) => [h('p', {}, o.discordBot ? 'Bot token is configured. Live setup is available inside an accepted Discord project.' : 'No bot token configured: plans only. See docs/DISCORD.md.'), projectTable((await list('projects')).filter((p) => p.type === 'discord'))];
 
 async function projectPage(o, id) {
@@ -163,8 +188,9 @@ async function projectPage(o, id) {
       !locked && files.length > 0 && act('Run QA', () => api(`/api/projects/${id}/qa`, {})),
       files.length > 0 && act('Download ZIP', () => download(zip(files), `${p.title.replace(/[^a-z0-9]+/gi, '-')}.zip`), { refresh: false, cls: 'ghost' }),
       locked && act('Draft final invoice again', () => api(`/api/projects/${id}/invoice`, { kind: 'final' }), { cls: 'ghost' }),
-      p.status === 'delivered' && hosting && h('a', { class: 'button ghost', href: `/hosted/${hosting.slug}/`, target: '_blank', rel: 'noopener' }, 'Open hosted website'),
-      p.status === 'delivered' && !hosting && act('Publish on free hosting', async () => { if (!confirm('Publish this fully paid website on Fox Digital hosting?')) return false; await api(`/api/projects/${id}/host`, { confirm: true }); }, { done: 'Website published' })),
+      p.status === 'delivered' && hosting && hosting.plan_code !== 'pending' && h('a', { class: 'button ghost', href: `/hosted/${hosting.slug}/`, target: '_blank', rel: 'noopener' }, 'Open hosted website'),
+      p.status === 'delivered' && hosting && hosting.plan_code === 'pending' && h('span', { class: 'muted' }, 'Awaiting customer hosting plan payment'),
+      p.status === 'delivered' && !hosting && act('Set up customer hosting', async () => { if (!confirm('Set up this fully paid website and create a private customer link? The site will go live after the customer chooses a monthly hosting plan.')) return false; const r = await api(`/api/projects/${id}/host`, { confirm: true }); copy(r.customerUrl); toast('Hosting set up. Private customer link copied.'); }, { refresh: false, done: 'Hosting link created' })),
     report && h('div', { class: 'card' }, h('strong', {}, report.passed ? 'QA passed' : 'QA failed'), [...report.errors.map((e) => h('p', {}, pill('failed'), ' ', e)), ...report.warnings.map((w) => h('p', {}, pill('pending'), ' ', w))]),
     index && [h('h3', {}, 'Preview'), h('iframe', { sandbox: '', title: 'Website preview', srcdoc: index.content.replace('<link rel="stylesheet" href="styles.css">', () => `<style>${css}</style>`) })],
     p.type === 'discord' && discordLive && !locked && [h('h3', {}, 'Live Discord setup'), form([field('Server (guild) ID', 'guildId', { value: p.guild_id || '', required: true }), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'confirm', required: true }), 'The server owner has authorised these changes')], 'Create roles and channels', async (v) => { const r = await api(`/api/projects/${id}/provision`, { guildId: v.guildId.trim(), confirm: v.confirm === 'on' }); toast(`Created ${r.created.length}. Remaining ${r.remaining}.`); })],
@@ -190,7 +216,7 @@ async function finance(o) {
     h('h3', {}, 'Online orders'),
     table([['Date', (o) => when(o.created_at)], ['Order', (o) => o.id.slice(0,8).toUpperCase()], ['Customer', (o) => o.business_name + ' · ' + o.email], ['Items', (o) => { try { return JSON.parse(o.items).map(x => x.name).join(', '); } catch { return '–'; } }], ['Project brief', (o) => { try { const items=JSON.parse(o.items); const entries=items.flatMap(x=>Object.entries(x.requirements||{}).map(([k,v])=>`${k}: ${v}`)); return entries.length ? h('details', {}, h('summary', {}, 'View answers'), h('pre', {}, entries.join('\\n'))) : 'No brief'; } catch { return '–'; } }], ['Due now', (o) => money(o.total)], ['Project total', (o) => money(o.contract_total)], ['Status', (o) => pill(o.status)]], orders, 'No online orders yet.'),
     h('h3', {}, 'Stripe event inbox'),
-    h('p', { class: 'muted' }, 'Verified Stripe notifications appear here. They are not automatically matched to invoices or marked paid: check the amount, customer and payment in Stripe before recording it against the correct invoice. Duplicate deliveries are stored once.'),
+    h('p', { class: 'muted' }, 'Verified Stripe notifications appear here. Successful project checkouts and hosting subscription lifecycle events are matched automatically; unrelated payments, refunds and disputes remain for owner review. Duplicate deliveries are stored once.'),
     table([['Received', (e) => when(e.received_at)], ['Event', (e) => e.event_type], ['Payment / object', (e) => e.object_id || '–'], ['Amount', (e) => e.amount == null ? '–' : money(e.amount)], ['Currency', (e) => (e.currency || '–').toUpperCase()], ['Customer', (e) => e.customer_email || e.customer_id || '–'], ['Payment link', (e) => e.payment_link_id || '–'], ['Status', (e) => pill(e.status)]], stripeEvents, 'No Stripe events received. Configure a Stripe webhook endpoint to send events to this Worker.'),
     h('h3', {}, 'Payments'), table([['When', (p) => when(p.created_at)], ['Invoice', (p) => p.number], ['Method', (p) => p.method], ['Amount', (p) => money(p.amount)], ['Reference', (p) => p.reference || '–']], await list('payments'), 'No payments recorded.'),
     h('h3', {}, 'Expenses'), table([['Description', (e) => e.description], ['Amount', (e) => money(e.amount)], ['Status', (e) => pill(e.status)]], await list('expenses'), 'No expenses.'),

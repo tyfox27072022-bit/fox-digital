@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { SERVICES, priceRange, gbp, DEPOSIT_THRESHOLD, DEPOSIT_PERCENT, PAYMENT_METHODS } from '../../packages/shared/pricing.js';
+import { SERVICES, HOSTING_PLANS, priceRange, gbp, DEPOSIT_THRESHOLD, DEPOSIT_PERCENT, PAYMENT_METHODS } from '../../packages/shared/pricing.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '../..');
@@ -44,8 +44,8 @@ ${script ? `<script src="config.js"></script><script src="${script}"></script>` 
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const f of ['styles.css', 'intake.js', 'status.js', 'checkout.js', 'checkout.html', 'checkout.css']) copyFileSync(join(here, 'assets', f), join(out, f));
-writeFileSync(join(out, 'config.js'), `window.FOX_API = ${JSON.stringify(apiUrl)};\nwindow.FOX_SERVICES = ${JSON.stringify(SERVICES.map(({code,name,min,monthly,blurb})=>({code,name,min,monthly:!!monthly,blurb})))};\n`);
+for (const f of ['styles.css', 'intake.js', 'status.js', 'checkout.js', 'checkout.html', 'checkout.css', 'hosting.html', 'hosting.css', 'hosting.js']) copyFileSync(join(here, 'assets', f), join(out, f));
+writeFileSync(join(out, 'config.js'), `window.FOX_API = ${JSON.stringify(apiUrl)};\nwindow.FOX_SERVICES = ${JSON.stringify(SERVICES.map(({code,name,min,monthly,blurb})=>({code,name,min,monthly:!!monthly,blurb})))};\nwindow.FOX_HOSTING_PLANS = ${JSON.stringify(HOSTING_PLANS)};\n`);
 writeFileSync(join(out, '_headers'), `/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${apiUrl} https://cloudflareinsights.com https://api.stripe.com; frame-src https://*.stripe.com; base-uri 'none'; frame-ancestors 'none'\n`);
 
 const cards = (items) => '<div class="grid">' + items.map((s) => '<article class="card"><h3>' + esc(s.name) + '</h3><p class="price">' + priceRange(s) + '</p><p>' + esc(s.blurb) + '</p><a class="button" href="checkout.html?service=' + encodeURIComponent(s.code) + '">Choose service</a></article>').join('') + '</div>';
@@ -77,7 +77,7 @@ ${area('Discord needs (if relevant)', 'discordNeeds', 'maxlength="1000"')}
 <div id="result" class="full" role="status" aria-live="polite"></div>
 </form></div></section>`, 'intake.js');
 
-page('pricing.html', 'Pricing', 'Prices in GBP for websites, Discord setup, automation and care.', `<section><div class="wrap"><h1>Pricing</h1><p>The final figure within each range depends on size and is confirmed in your written quote.</p>${cards(SERVICES)}</div></section>`);
+page('pricing.html', 'Pricing', 'Prices in GBP for websites, Discord setup, automation, care and hosting.', `<section><div class="wrap"><h1>Pricing</h1><p>The final figure within each range depends on size and is confirmed in your written quote.</p>${cards(SERVICES)}<h2>Managed website hosting</h2><p>Monthly hosting is available once your website has been built and approved. Your private customer link lets you activate billing and manage your subscription.</p><div class="grid">${HOSTING_PLANS.map((p) => '<article class="card"><h3>' + esc(p.name) + '</h3><p class="price">' + gbp(p.monthly) + '/month</p><p>' + esc(p.description) + '</p><p class="small">One website · billed monthly · cancel through Stripe</p></article>').join('')}</div></div></section>`);
 page('payment.html', 'Payment', 'Secure payment for Fox Digital services.', '<section><div class="wrap narrow"><h1>Pay securely</h1><p>Choose the services you need, review your order and pay in the secure checkout embedded on this website.</p><a class="button" href="checkout.html">Continue to checkout</a></div></section>');
 page('portfolio.html', 'Sample work types', 'Examples of the kinds of work offered.', `<section><div class="wrap"><h1>Sample work types</h1><p>These describe the kinds of project on offer. They are examples, not past clients.</p><div class="grid">${[['One-page launch site', 'Offer, key details and a contact route.'], ['Small business website', 'Services, about and contact, readable on phones.'], ['Community Discord', 'Welcome area, support channels, roles and permissions.'], ['Form-to-sheet automation', 'Enquiries logged and flagged for follow-up.'], ['Website refresh', 'Clearer content and layout for an existing site.'], ['Monthly care', 'Checks, backups and small edits.']].map(([t, d]) => `<article class="card"><p class="tag">Sample type</p><h3>${t}</h3><p>${d}</p></article>`).join('')}</div></div></section>`);
 page('status.html', 'Your project status', 'Private status page.', `<section><div class="wrap narrow"><h1>Your status</h1><div id="status" aria-live="polite">Loading…</div></div></section>`, 'status.js');
@@ -97,7 +97,7 @@ page('terms.html', 'Terms', 'Short terms and conditions.', `<section><div class=
 <li><strong>Your material.</strong> You confirm you may use any text, images and logos you supply.</li>
 <li><strong>Changes.</strong> One round of reasonable changes is included. Extra work is quoted first.</li>
 <li><strong>Ownership.</strong> Once paid in full, the finished work made for you is yours. Third-party tools keep their own terms.</li>
-<li><strong>Accounts.</strong> Domains, hosting and servers should be in your name. Never send us passwords.</li>
+<li><strong>Accounts.</strong> Domains and third-party accounts should be in your name. Never send us passwords.</li>\n<li><strong>Managed hosting.</strong> Hosting plans renew monthly until cancelled through the secure Stripe billing portal. If a renewal payment fails, we allow up to 7 days to update the payment method; hosting may then be suspended until payment succeeds. Domain registration and third-party service fees are separate. Custom domains must be attached to the Fox Digital Cloudflare Worker before activation.</li>
 <li><strong>Third parties.</strong> We cannot guarantee free services, search rankings or sales results.</li>
 <li><strong>Cancellation.</strong> If you are a consumer, you may have a 14-day cancellation right. If you ask us to start sooner, you pay for work done. Deposits are refunded less work done.</li>
 <li><strong>Problems.</strong> Tell us within 14 days of delivery and we will fix faults in our work. Your statutory rights are not affected.</li>
