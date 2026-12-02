@@ -469,6 +469,7 @@ route('POST', '/api/settings', async ({ env, body }) => {
 });
 
 async function serveHostedSite(request, env) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
   const url = new URL(request.url);
   const segments = url.pathname.split('/');
   const slugPart = segments[2] || '';
@@ -484,7 +485,7 @@ async function serveHostedSite(request, env) {
   if (!file) return new Response('Not found', { status: 404 });
   const ext = path.split('.').pop().toLowerCase();
   const types = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json; charset=utf-8', txt: 'text/plain; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', ico: 'image/x-icon', xml: 'application/xml; charset=utf-8' };
-  return new Response(file.content, { headers: {
+  return new Response(request.method === 'HEAD' ? null : file.content, { headers: {
     'Content-Type': types[ext] || 'application/octet-stream',
     'Cache-Control': 'public, max-age=300',
     'X-Content-Type-Options': 'nosniff',
