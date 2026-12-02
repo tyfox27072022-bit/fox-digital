@@ -9,3 +9,5 @@ export async function onRequest({ request }) {
 }
 
 // Pages routes all /api/* requests through the existing Worker.
+
+// Keep the public Pages hostname as the browser-visible API origin.
