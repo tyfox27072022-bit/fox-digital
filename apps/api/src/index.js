@@ -42,7 +42,7 @@ const leadStmt = (env, lead) =>
 // ---------------- public ----------------
 route('POST', '/api/public/checkout/session', async ({ env, body, request }) => createEmbeddedCheckout(env, body, request), { open: true });
 route('GET', '/api/public/checkout/order', async ({ env, url }) => getCheckoutOrder(env, url.searchParams.get('session_id')), { open: true });
-route('GET', '/api/public/hosting/site', async ({ env, url }) => getPublicHostingSite(env, url.searchParams.get('token')), { open: true });
+route('POST', '/api/public/hosting/site', async ({ env, body }) => getPublicHostingSite(env, body.token), { open: true });
 route('POST', '/api/public/hosting/checkout', async ({ env, body, request }) => createHostingCheckout(env, body, request), { open: true });
 route('POST', '/api/public/hosting/portal', async ({ env, body, request }) => createHostingPortal(env, body, request), { open: true });
 route('POST', '/api/public/hosting/domain', async ({ env, body }) => {
