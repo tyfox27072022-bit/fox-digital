@@ -328,7 +328,7 @@ test('public embedded checkout rate-limits repeated attempts for one email', asy
   }
   const { createEmbeddedCheckout } = await import('../apps/api/src/checkout.js');
   const response = await createEmbeddedCheckout(env, {
-    items: ['landing'], email, contactName: 'Buyer', businessName: 'Example',
+    items: ['landing'], email, contactName: 'Buyer', businessName: 'Example', requirements: { landing: { goals: 'Launch a service page', audience: 'Local customers' } },
   }, new Request('https://fox.example/api/public/checkout/session', { method: 'POST' }));
   assert.equal(response.status, 429);
   assert.match((await response.json()).error, /Too many checkout attempts/);
