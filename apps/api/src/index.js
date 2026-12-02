@@ -45,6 +45,21 @@ route('GET', '/api/public/checkout/order', async ({ env, url }) => getCheckoutOr
 route('GET', '/api/public/hosting/site', async ({ env, url }) => getPublicHostingSite(env, url.searchParams.get('token')), { open: true });
 route('POST', '/api/public/hosting/checkout', async ({ env, body, request }) => createHostingCheckout(env, body, request), { open: true });
 route('POST', '/api/public/hosting/portal', async ({ env, body, request }) => createHostingPortal(env, body, request), { open: true });
+route('POST', '/api/public/hosting/domain', async ({ env, body }) => {
+  const token = typeof body.token === 'string' ? body.token : '';
+  if (!/^[a-f0-9]{48,128}$/i.test(token)) fail(404, 'This private hosting link is invalid');
+  const site = await one(env, 'SELECT id,plan_code FROM hosted_sites WHERE manage_token_hash=?', await L.sha256(token));
+  if (!site || site.plan_code === 'pending') fail(409, 'Choose and activate a hosting plan before requesting a custom domain');
+  const domain = normalizeCustomDomain(body.domain) || fail(400, 'Enter a valid hostname, for example www.example.com');
+  const conflict = await one(env, 'SELECT id FROM hosted_sites WHERE custom_domain=? AND id!=?', domain, site.id);
+  if (conflict) fail(409, 'That domain is already assigned to another hosted website');
+  await env.DB.batch([
+    q(env, "UPDATE hosted_sites SET custom_domain=?,custom_domain_status='pending',updated_at=? WHERE id=?", domain, now(), site.id),
+    auditStmt(env, 'customer', 'website.custom_domain_requested', site.id + ' ' + domain),
+  ]);
+  return { ok: true, domain, status: 'pending' };
+});
+
 
 route('GET', '/api/health', async ({ env }) => ({ ok: true, mode: env.AI ? 'free-ai' : 'templates', paidAi: false }), { open: true });
 
