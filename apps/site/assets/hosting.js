@@ -8,7 +8,7 @@
  function showError(e){root.replaceChildren(el('p','hosting-error',e.message||'Could not load your hosting account.'));}
  async function render(){
   if(!/^[a-f0-9]{64}$/i.test(token)){root.replaceChildren(el('p','hosting-error','This private link is missing or invalid. Ask Fox Digital for a new customer link.'));return;}
-  let d=await request('/api/public/hosting/site?token='+encodeURIComponent(token));
+  let d=await request('/api/public/hosting/site','POST',{token});
   if(new URLSearchParams(location.search).has('session_id')){
    for(let i=0;i<8&&!['active','trialing','past_due'].includes(d.site.subscription_status||'');i++){
     await new Promise(resolve=>setTimeout(resolve,1500));
