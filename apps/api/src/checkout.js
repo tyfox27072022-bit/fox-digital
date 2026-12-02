@@ -1,4 +1,5 @@
 import { SERVICES, DEPOSIT_THRESHOLD, DEPOSIT_PERCENT } from '../../../packages/shared/pricing.js';
+import { publicOrigin } from './lib.js';
 
 const clean = (v, max = 200) => {
   if (typeof v !== 'string') throw new Error('Invalid checkout details');
@@ -135,7 +136,7 @@ export async function createEmbeddedCheckout(env, body, request) {
   await env.DB.prepare('INSERT INTO checkout_orders (id,email,contact_name,business_name,items,total,contract_total,currency,status,created_at,lead_id,customer_id,project_id,quote_id,status_token_hash,fulfilment_status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .bind(orderId, email, contactName, businessName, JSON.stringify(items), total, contractTotal, 'gbp', 'pending_payment', createdAt, leadId, customerId, projectId, quoteId, statusTokenHash, 'pending').run();
 
-  const origin = new URL(request.url).origin;
+  const origin = publicOrigin(request);
   const params = buildCheckoutParams({ orderId, email, items: selected, origin, paymentKind });
   let response;
   try {
