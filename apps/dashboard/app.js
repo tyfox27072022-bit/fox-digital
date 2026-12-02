@@ -147,11 +147,12 @@ const customers = async () => table([['Business', (c) => h('a', { class: 'button
 
 const projectTable = (rows) => table([['Project', (p) => h('a', { class: 'button', href: `#project/${p.id}` }, p.title)], ['Type', (p) => p.type], ['Status', (p) => pill(p.status)], ['Customer accepted', (p) => (p.customer_id ? 'Yes' : 'Not yet')], ['Updated', (p) => when(p.updated_at)]], rows, 'No projects yet.');
 const projects = async () => projectTable(await list('projects'));
-const websitePage = async () => [h('p', { class: 'muted' }, 'Open a project to preview, edit, check and download the website pack.'), projectTable((await list('projects')).filter((p) => p.type === 'website'))];
+const websitePage = async () => [h('p', { class: 'muted' }, 'Build, check and download website projects. Fully paid, delivered websites can be published on Fox Digital free-tier hosting.'), projectTable((await list('projects')).filter((p) => p.type === 'website'))];
+const hostingPage = async () => [h('p', { class: 'muted' }, 'Fox Digital free-tier hosting. Websites are served from the existing Cloudflare Worker and D1 database; no R2 bucket or paid hosting plan is required. Custom domains and monthly subscriptions are not enabled yet.'), table([['Business', (s) => s.business_name], ['Website', (s) => h('a', { href: `/hosted/${s.slug}/`, target: '_blank', rel: 'noopener' }, s.slug)], ['Plan', (s) => pill(s.plan_code)], ['Status', (s) => pill(s.status)], ['Published', (s) => when(s.created_at)], ['', (s) => act(s.status === 'active' ? 'Suspend' : 'Restore', () => api(`/api/hosting/${s.id}/status`, { status: s.status === 'active' ? 'suspended' : 'active' }), { cls: 'ghost' })]], await list('hosted_sites'), 'No hosted websites yet.')];
 const discordPage = async (o) => [h('p', {}, o.discordBot ? 'Bot token is configured. Live setup is available inside an accepted Discord project.' : 'No bot token configured: plans only. See docs/DISCORD.md.'), projectTable((await list('projects')).filter((p) => p.type === 'discord'))];
 
 async function projectPage(o, id) {
-  const { project: p, files, discordLive } = await api(`/api/projects/${id}`);
+  const { project: p, files, hosting, discordLive } = await api(`/api/projects/${id}`);
   const report = p.qa_report && JSON.parse(p.qa_report);
   const index = files.find((f) => f.path === 'index.html');
   const css = files.find((f) => f.path === 'styles.css')?.content || '';
@@ -161,7 +162,9 @@ async function projectPage(o, id) {
     h('p', { class: 'row' }, !locked && act(files.length ? 'Rebuild (overwrites edits)' : 'Build deliverables', async () => { if (files.length && !confirm('Rebuild and overwrite your edits?')) return false; await api(`/api/projects/${id}/build`, {}); }),
       !locked && files.length > 0 && act('Run QA', () => api(`/api/projects/${id}/qa`, {})),
       files.length > 0 && act('Download ZIP', () => download(zip(files), `${p.title.replace(/[^a-z0-9]+/gi, '-')}.zip`), { refresh: false, cls: 'ghost' }),
-      locked && act('Draft final invoice again', () => api(`/api/projects/${id}/invoice`, { kind: 'final' }), { cls: 'ghost' })),
+      locked && act('Draft final invoice again', () => api(`/api/projects/${id}/invoice`, { kind: 'final' }), { cls: 'ghost' }),
+      p.status === 'delivered' && hosting && h('a', { class: 'button ghost', href: `/hosted/${hosting.slug}/`, target: '_blank', rel: 'noopener' }, 'Open hosted website'),
+      p.status === 'delivered' && !hosting && act('Publish on free hosting', async () => { if (!confirm('Publish this fully paid website on Fox Digital hosting?')) return false; await api(`/api/projects/${id}/host`, { confirm: true }); }, { done: 'Website published' })),
     report && h('div', { class: 'card' }, h('strong', {}, report.passed ? 'QA passed' : 'QA failed'), [...report.errors.map((e) => h('p', {}, pill('failed'), ' ', e)), ...report.warnings.map((w) => h('p', {}, pill('pending'), ' ', w))]),
     index && [h('h3', {}, 'Preview'), h('iframe', { sandbox: '', title: 'Website preview', srcdoc: index.content.replace('<link rel="stylesheet" href="styles.css">', () => `<style>${css}</style>`) })],
     p.type === 'discord' && discordLive && !locked && [h('h3', {}, 'Live Discord setup'), form([field('Server (guild) ID', 'guildId', { value: p.guild_id || '', required: true }), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'confirm', required: true }), 'The server owner has authorised these changes')], 'Create roles and channels', async (v) => { const r = await api(`/api/projects/${id}/provision`, { guildId: v.guildId.trim(), confirm: v.confirm === 'on' }); toast(`Created ${r.created.length}. Remaining ${r.remaining}.`); })],
@@ -243,7 +246,7 @@ async function security(o) {
     h('h3', {}, 'Session'), act('Sign out', async () => { await api('/api/auth/logout', {}); store.set(null); }, { cls: 'ghost' })];
 }
 
-const PAGES = { overview: ['Overview', overview], agents: ['AI agents', agents], leads: ['Leads', leads], customers: ['Customers', customers], pipeline: ['Sales pipeline', pipeline], projects: ['Projects', projects], website: ['Website builder', websitePage], discord: ['Discord', discordPage], marketing: ['Marketing', marketing], support: ['Support', support], finance: ['Finance', finance], invoices: ['Invoices', invoices], approvals: ['Approvals', approvals], logs: ['Activity logs', logs], settings: ['AI / settings', settings], security: ['Security', security], lead: ['Lead', leadPage, 'leads'], project: ['Project', projectPage, 'projects'] };
+const PAGES = { overview: ['Overview', overview], agents: ['AI agents', agents], leads: ['Leads', leads], customers: ['Customers', customers], pipeline: ['Sales pipeline', pipeline], projects: ['Projects', projects], website: ['Website builder', websitePage], hosting: ['Website hosting', hostingPage], discord: ['Discord', discordPage], marketing: ['Marketing', marketing], support: ['Support', support], finance: ['Finance', finance], invoices: ['Invoices', invoices], approvals: ['Approvals', approvals], logs: ['Activity logs', logs], settings: ['AI / settings', settings], security: ['Security', security], lead: ['Lead', leadPage, 'leads'], project: ['Project', projectPage, 'projects'] };
 
 async function loginPage() {
   const { needsSetup } = await api('/api/auth/state');
