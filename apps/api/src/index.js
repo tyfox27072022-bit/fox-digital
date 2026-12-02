@@ -164,6 +164,7 @@ const LISTS = {
   tasks: 'SELECT * FROM agent_tasks ORDER BY created_at DESC',
   logs: 'SELECT * FROM audit_logs ORDER BY created_at DESC',
   deployments: 'SELECT * FROM website_deployments ORDER BY created_at DESC',
+  hosted_sites: "SELECT hs.id,hs.project_id,hs.slug,hs.status,hs.plan_code,hs.created_at,hs.updated_at,p.title,l.business_name,l.email FROM hosted_sites hs JOIN projects p ON p.id=hs.project_id JOIN leads l ON l.id=p.lead_id ORDER BY hs.created_at DESC",
   stripe_events: 'SELECT event_id, event_type, object_id, object_type, amount, currency, payment_status, customer_id, customer_email, payment_link_id, metadata, payload_summary, status, received_at, processed_at FROM stripe_webhook_events ORDER BY received_at DESC',
 };
 route('GET', '/api/list/:name', async ({ env, params, url }) => {
@@ -296,6 +297,7 @@ route('POST', '/api/projects/:id/discord-key', async ({ env, params, body }) => 
 route('GET', '/api/projects/:id', async ({ env, params }) => ({
   project: await getProject(env, params.id),
   files: await all(env, 'SELECT path, content, updated_at FROM deliverables WHERE project_id=? ORDER BY path', params.id),
+  hosting: await one(env, 'SELECT id,slug,status,plan_code,created_at,updated_at FROM hosted_sites WHERE project_id=?', params.id),
   discordLive: !!env.DISCORD_BOT_TOKEN,
 }));
 const notStopped = async (env) => { if (await L.isStopped(env)) fail(423, 'Emergency stop is on'); };
@@ -330,6 +332,48 @@ route('POST', '/api/projects/:id/provision', async ({ env, params, body }) => {
   const result = await provision(env, body.guildId, plan);
   await env.DB.batch([q(env, 'UPDATE projects SET guild_id=?, updated_at=? WHERE id=?', body.guildId, now(), p.id), auditStmt(env, 'owner', 'discord.provisioned', `created ${result.created.length}, remaining ${result.remaining}`)]);
   return result;
+});
+
+
+// Publish an approved, fully-paid static website using the existing D1 deliverables.
+// This deliberately uses no R2 bucket, paid hosting plan, or external deployment service.
+route('POST', '/api/projects/:id/host', async ({ env, params, body, request }) => {
+  await notStopped(env);
+  if (body.confirm !== true) fail(400, 'Confirm that this website is ready to publish');
+  const p = await getProject(env, params.id);
+  if (p.type !== 'website' || p.status !== 'delivered' || !p.customer_id) fail(409, 'The website must be accepted and delivered before hosting');
+  let qa;
+  try { qa = JSON.parse(p.qa_report || '{}'); } catch { qa = {}; }
+  if (qa.passed !== true) fail(409, 'The website must pass QA before hosting');
+  const invoices = await one(env, "SELECT COUNT(*) AS total, SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) AS paid FROM invoices WHERE project_id=?", p.id);
+  if (!invoices?.total || invoices.paid !== invoices.total) fail(409, 'All project invoices must be paid before publishing');
+  const files = await all(env, 'SELECT path,content FROM deliverables WHERE project_id=? ORDER BY path', p.id);
+  if (!files.some((f) => f.path === 'index.html')) fail(409, 'The website is missing index.html');
+  if (files.length > 40 || files.some((f) => typeof f.content !== 'string' || f.content.length > 200000 || !/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,119}$/.test(f.path) || f.path.split('/').some((s) => s === '.' || s === '..'))) fail(400, 'Website files exceed hosting limits or contain an invalid path');
+  const existing = await one(env, 'SELECT id,slug FROM hosted_sites WHERE project_id=?', p.id);
+  const base = (p.title || 'website').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'website';
+  const slug = existing?.slug || `${base}-${p.id.replace(/[^a-z0-9]/gi, '').slice(-6).toLowerCase()}`;
+  const id = existing?.id || uid();
+  const timestamp = now();
+  const origin = new URL(request.url).origin;
+  const url = `${origin}/hosted/${slug}/`;
+  await env.DB.batch([
+    q(env, "INSERT INTO hosted_sites (id,project_id,slug,status,plan_code,created_at,updated_at) VALUES (?,?,?,'active','free',?,?) ON CONFLICT(project_id) DO UPDATE SET status='active',updated_at=excluded.updated_at", id, p.id, slug, timestamp, timestamp),
+    q(env, 'INSERT INTO website_deployments (id,project_id,url,host,created_at) VALUES (?,?,?,?,?)', uid(), p.id, url, new URL(request.url).host, timestamp),
+    auditStmt(env, 'owner', 'website.hosted', `${p.id} ${slug}`),
+  ]);
+  return { ok: true, slug, url, plan: 'free' };
+});
+route('POST', '/api/hosting/:id/status', async ({ env, params, body }) => {
+  const status = body.status;
+  if (!['active', 'suspended'].includes(status)) fail(400, 'Status must be active or suspended');
+  const row = await one(env, 'SELECT id FROM hosted_sites WHERE id=?', params.id);
+  if (!row) fail(404, 'Hosted website not found');
+  await env.DB.batch([
+    q(env, 'UPDATE hosted_sites SET status=?,updated_at=? WHERE id=?', status, now(), params.id),
+    auditStmt(env, 'owner', status === 'active' ? 'website.hosting_restored' : 'website.hosting_suspended', params.id),
+  ]);
+  return { ok: true, status };
 });
 
 // ---------------- money ----------------
@@ -424,6 +468,32 @@ route('POST', '/api/settings', async ({ env, body }) => {
   return { ok: true };
 });
 
+async function serveHostedSite(request, env) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
+  const url = new URL(request.url);
+  const segments = url.pathname.split('/');
+  const slugPart = segments[2] || '';
+  if (segments[1] !== 'hosted' || !/^[a-z0-9-]+$/i.test(slugPart)) return new Response('Not found', { status: 404 });
+  const slug = slugPart.toLowerCase();
+  const site = await one(env, "SELECT project_id,status FROM hosted_sites WHERE slug=?", slug);
+  if (!site || site.status !== 'active') return new Response('Website unavailable', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  let path;
+  try { path = segments.slice(3).map(decodeURIComponent).join('/') || 'index.html'; } catch { return new Response('Not found', { status: 404 }); }
+  if (path.endsWith('/')) path += 'index.html';
+  if (!path || path.split('/').some((part) => !part || part === '.' || part === '..') || !/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,119}$/.test(path)) return new Response('Not found', { status: 404 });
+  const file = await one(env, 'SELECT content FROM deliverables WHERE project_id=? AND path=?', site.project_id, path);
+  if (!file) return new Response('Not found', { status: 404 });
+  const ext = path.split('.').pop().toLowerCase();
+  const types = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json; charset=utf-8', txt: 'text/plain; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', ico: 'image/x-icon', xml: 'application/xml; charset=utf-8' };
+  return new Response(request.method === 'HEAD' ? null : file.content, { headers: {
+    'Content-Type': types[ext] || 'application/octet-stream',
+    'Cache-Control': 'public, max-age=300',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Content-Security-Policy': "default-src 'self' https: data:; script-src 'self' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+  } });
+}
+
 // ---------------- entry ----------------
 function corsHeaders(request, env) {
   const origin = request.headers.get('origin');
@@ -436,6 +506,7 @@ function corsHeaders(request, env) {
 export default {
   async fetch(request, env, ctx) {
     const requestUrl = new URL(request.url);
+    if (requestUrl.pathname.startsWith('/hosted/')) return serveHostedSite(request, env);
     if (requestUrl.pathname === '/api/stripe/webhook') return handleStripeWebhook(request, env);
     if (requestUrl.pathname === '/api/discord/interactions') {
       if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
