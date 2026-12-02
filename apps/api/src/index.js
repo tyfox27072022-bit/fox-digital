@@ -49,7 +49,7 @@ route('POST', '/api/public/hosting/domain', async ({ env, body }) => {
   const token = typeof body.token === 'string' ? body.token : '';
   if (!/^[a-f0-9]{48,128}$/i.test(token)) fail(404, 'This private hosting link is invalid');
   const site = await one(env, 'SELECT id,plan_code FROM hosted_sites WHERE manage_token_hash=?', await L.sha256(token));
-  if (!site || site.plan_code === 'pending') fail(409, 'Choose and activate a hosting plan before requesting a custom domain');
+  if (!site || !['business','premium'].includes(site.plan_code)) fail(409, 'Custom domains are included with Business and Premium hosting. Choose one of those plans first.');
   const domain = normalizeCustomDomain(body.domain) || fail(400, 'Enter a valid hostname, for example www.example.com');
   const conflict = await one(env, 'SELECT id FROM hosted_sites WHERE custom_domain=? AND id!=?', domain, site.id);
   if (conflict) fail(409, 'That domain is already assigned to another hosted website');
@@ -400,7 +400,8 @@ route('POST', '/api/hosting/:id/access-link', async ({ env, params, request }) =
 });
 route('POST', '/api/hosting/:id/domain', async ({ env, params, body }) => {
   const domain = normalizeCustomDomain(body.domain) || fail(400, 'Enter a valid hostname, for example www.example.com');
-  const site = await one(env, 'SELECT id FROM hosted_sites WHERE id=?', params.id) || fail(404, 'Hosted website not found');
+  const site = await one(env, 'SELECT id,plan_code FROM hosted_sites WHERE id=?', params.id) || fail(404, 'Hosted website not found');
+  if (!['business','premium'].includes(site.plan_code)) fail(409, 'Custom domains require Business or Premium hosting');
   const conflict = await one(env, 'SELECT id FROM hosted_sites WHERE custom_domain=? AND id!=?', domain, site.id);
   if (conflict) fail(409, 'That domain is already assigned to another hosted website');
   await env.DB.batch([
@@ -411,8 +412,9 @@ route('POST', '/api/hosting/:id/domain', async ({ env, params, body }) => {
 });
 route('POST', '/api/hosting/:id/domain/activate', async ({ env, params, body }) => {
   if (body.confirm !== true) fail(400, 'Confirm that Cloudflare has attached this hostname to the fox-digital Worker and its certificate is active');
-  const site = await one(env, 'SELECT id,custom_domain FROM hosted_sites WHERE id=?', params.id) || fail(404, 'Hosted website not found');
+  const site = await one(env, 'SELECT id,custom_domain,plan_code FROM hosted_sites WHERE id=?', params.id) || fail(404, 'Hosted website not found');
   if (!site.custom_domain) fail(409, 'Add a custom domain first');
+  if (!['business','premium'].includes(site.plan_code)) fail(409, 'Custom domains require Business or Premium hosting');
   await env.DB.batch([
     q(env, "UPDATE hosted_sites SET custom_domain_status='active',updated_at=? WHERE id=?", now(), site.id),
     auditStmt(env, 'owner', 'website.custom_domain_activated', site.id + ' ' + site.custom_domain),
