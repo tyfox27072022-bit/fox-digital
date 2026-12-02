@@ -58,7 +58,7 @@ route('POST', '/api/public/hosting/domain', async ({ env, body }) => {
     auditStmt(env, 'customer', 'website.custom_domain_requested', site.id + ' ' + domain),
   ]);
   return { ok: true, domain, status: 'pending' };
-});
+}, { open: true });
 
 
 route('GET', '/api/health', async ({ env }) => ({ ok: true, mode: env.AI ? 'free-ai' : 'templates', paidAi: false }), { open: true });
