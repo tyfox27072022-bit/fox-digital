@@ -1,5 +1,5 @@
 import { HOSTING_PLANS } from '../../../packages/shared/pricing.js';
-import { q, one, now, uid, sha256, fail } from './lib.js';
+import { q, one, now, uid, sha256, fail, publicOrigin } from './lib.js';
 
 const tokenHash = (token) => sha256(token);
 const planFor = (code) => HOSTING_PLANS.find((p) => p.code === code);
@@ -27,7 +27,7 @@ export async function createHostingCheckout(env, body, request) {
   if (['incomplete','active','trialing','past_due','unpaid'].includes(site.subscription_status || '')) fail(409, 'A hosting subscription already exists or is processing. Use Manage billing instead.');
   const usage = await one(env, 'SELECT COUNT(*) AS files,COALESCE(SUM(length(CAST(content AS BLOB))),0) AS bytes FROM deliverables WHERE project_id=?', site.project_id);
   if ((usage?.files || 0) > plan.maxFiles || (usage?.bytes || 0) > plan.maxBytes) fail(409, 'This website is larger than the selected plan allows. Choose a higher hosting plan or ask Fox Digital to optimise the files.');
-  const origin = new URL(request.url).origin;
+  const origin = publicOrigin(request);
   const p = new URLSearchParams();
   p.set('mode', 'subscription');
   p.set('ui_mode', 'embedded_page');
@@ -63,7 +63,7 @@ export async function createHostingPortal(env, body, request) {
     FROM hosted_sites hs LEFT JOIN hosting_subscriptions sub ON sub.hosted_site_id=hs.id WHERE hs.manage_token_hash=?`, await tokenHash(String(token || '')));
   if (!site) fail(404, 'This private hosting link is invalid.');
   if (!site.stripe_customer_id || !['active','trialing','past_due','unpaid'].includes(site.status || '')) fail(409, 'There is no active billing account to manage yet.');
-  const origin = new URL(request.url).origin;
+  const origin = publicOrigin(request);
   const p = new URLSearchParams({ customer: site.stripe_customer_id, return_url: origin + '/hosting.html#' + token });
   let response;
   try {
