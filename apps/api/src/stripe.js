@@ -95,6 +95,7 @@ async function fulfilCheckoutOrder(env, orderId, session, ctx) {
   const deposit = contractTotal > 15000 && order.total < contractTotal ? order.total : 0;
   const projectTitle = `${order.business_name}: ${items.map((x) => x.name).join(', ').slice(0, 100)}`;
   const invoiceId = `stripe-order-${order.id}`;
+  const invoiceKind = order.total < contractTotal ? 'deposit' : 'final';
   const invoiceNumber = `FD-${new Date().getUTCFullYear()}-${order.id.slice(0,8).toUpperCase()}`;
   await env.DB.batch([
     q(env, `INSERT OR IGNORE INTO leads (id,business_name,contact_name,email,service_type,source,intake,status_token_hash,score,stage,proposal,created_at,updated_at)
@@ -108,7 +109,7 @@ async function fulfilCheckoutOrder(env, orderId, session, ctx) {
     q(env, 'INSERT OR IGNORE INTO projects (id,lead_id,customer_id,type,title,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',
       order.project_id, order.lead_id, order.customer_id, serviceType, projectTitle, timestamp, timestamp),
     q(env, `INSERT OR IGNORE INTO invoices (id,number,project_id,customer_id,kind,amount,status,issued_at,created_at) VALUES (?,?,?,?,? ,?,'paid',?,?)`,
-      invoiceId, invoiceNumber, order.project_id, order.customer_id, 'deposit', order.total, timestamp, timestamp),
+      invoiceId, invoiceNumber, order.project_id, order.customer_id, invoiceKind, order.total, timestamp, timestamp),
     q(env, 'INSERT OR IGNORE INTO payments (id,invoice_id,amount,method,reference,created_at) VALUES (?,?,? ,\'stripe\',?,?)',
       `stripe-payment-${order.id}`, invoiceId, order.total, session.id, timestamp),
     q(env, `UPDATE checkout_orders SET fulfilment_status='completed' WHERE id=? AND status='paid'`, order.id),
