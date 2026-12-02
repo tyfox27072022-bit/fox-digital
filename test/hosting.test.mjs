@@ -64,7 +64,7 @@ test('hosting subscription events control access, renewals, grace periods and cu
   assert.equal((await sendEvent(env,sessionEvent)).status,200);
   assert.equal((await env.DB.prepare('SELECT status FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_host_1').first()).status,'active');
   assert.equal((await env.DB.prepare('SELECT plan_code FROM hosted_sites WHERE id=?').bind('site_host_1').first()).plan_code,'business');
-  const customerInfo = await worker.fetch(new Request('https://fox.example/api/public/hosting/site?token='+token),env);
+  const customerInfo = await worker.fetch(new Request('https://fox.example/api/public/hosting/site',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token})}),env);
   assert.equal(customerInfo.status,200);
   assert.equal((await customerInfo.json()).site.business_name,'Example Bakery');
   const liveUrl='https://fox.example/hosted/example-bakery/';
