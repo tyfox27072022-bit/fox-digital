@@ -23,9 +23,9 @@ export const SERVICES = [
 
 // Monthly website hosting. All amounts are GBP pence; Stripe Checkout creates the recurring price at purchase time.
 export const HOSTING_PLANS = [
-  { code: 'starter', name: 'Starter Hosting', monthly: 999, maxFiles: 20, maxBytes: 1500000, description: 'One static website, SSL and a Fox Digital hosted address.' },
-  { code: 'business', name: 'Business Hosting', monthly: 1999, maxFiles: 40, maxBytes: 4000000, description: 'One business website, SSL, custom-domain support and one small content update request per month.' },
-  { code: 'premium', name: 'Premium Hosting', monthly: 2999, maxFiles: 40, maxBytes: 8000000, description: 'One larger business website, SSL, custom-domain support and up to three small content update requests per month.' },
+  { code: 'starter', name: 'Starter Hosting', monthly: 999, maxFiles: 20, maxBytes: 1500000, description: 'One static website, SSL and a Fox Digital hosted address, with up to 20 files and 1.5 MB of content.' },
+  { code: 'business', name: 'Business Hosting', monthly: 1999, maxFiles: 40, maxBytes: 4000000, description: 'One business website, SSL, custom-domain support and up to 4 MB of website files.' },
+  { code: 'premium', name: 'Premium Hosting', monthly: 2999, maxFiles: 40, maxBytes: 8000000, description: 'One larger business website, SSL, custom-domain support and up to 8 MB of website files.' },
 ];
 
 export const DEPOSIT_THRESHOLD = 15000; // jobs OVER £150 need a deposit
