@@ -11,7 +11,7 @@ Fox Digital uses a free-first AI router. It never selects a paid model as a fall
 | OpenRouter | `openrouter/free` | Enabled with a key; uses the free-model router only, with provider data collection denied |
 | Cloudflare Workers AI | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Uses the existing AI binding and Cloudflare's daily free allocation |
 | SambaNova Cloud | `gpt-oss-120b` | Evaluation/preview only; isolated from production |
-| Cohere | `command-r7b-12-2024` | Trial/evaluation only; never used for production customer work |
+| Cohere | `command-a-plus-05-2026` | Trial/evaluation only; never used for production customer work |
 | NVIDIA NIM | `meta/llama-3.3-70b-instruct` | Developer trial only; never used for production customer work |
 
 ## Required Worker secrets
