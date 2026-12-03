@@ -33,7 +33,7 @@ test('all five additional provider adapters call their fixed free/evaluation end
   const cases = [
     { id: 'openrouter', key: 'OPENROUTER_API_KEY', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'openrouter/free', preview: false },
     { id: 'sambanova', key: 'SAMBANOVA_API_KEY', url: 'https://api.sambanova.ai/v1/chat/completions', model: 'gpt-oss-120b', preview: true },
-    { id: 'cohere', key: 'COHERE_API_KEY', url: 'https://api.cohere.com/compatibility/v1/chat/completions', model: 'command-r7b-12-2024', preview: true },
+    { id: 'cohere', key: 'COHERE_API_KEY', url: 'https://api.cohere.ai/compatibility/v1/chat/completions', model: 'command-a-plus-05-2026', preview: true },
     { id: 'nvidia_nim', key: 'NVIDIA_NIM_API_KEY', url: 'https://integrate.api.nvidia.com/v1/chat/completions', model: 'meta/llama-3.3-70b-instruct', preview: true },
   ];
   try {
