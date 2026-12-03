@@ -19,7 +19,7 @@ const providers = (env) => [
   ...(env.EXTERNAL_AI_ENABLED === '1' && env.OPENROUTER_API_KEY ? [{ id: 'openrouter', model: 'openrouter/free' }] : []),
   ...(env.AI ? [{ id: 'cloudflare', model: env.AI_MODEL || DEFAULT_MODEL }] : []),
   ...(evaluationAllowed(env) && env.SAMBANOVA_API_KEY ? [{ id: 'sambanova', model: env.SAMBANOVA_MODEL || 'gpt-oss-120b', evaluationOnly: true }] : []),
-  ...(evaluationAllowed(env) && env.COHERE_API_KEY ? [{ id: 'cohere', model: env.COHERE_MODEL || 'command-r7b-12-2024', evaluationOnly: true }] : []),
+  ...(evaluationAllowed(env) && env.COHERE_API_KEY ? [{ id: 'cohere', model: env.COHERE_MODEL || 'command-a-plus-05-2026', evaluationOnly: true }] : []),
   ...(evaluationAllowed(env) && env.NVIDIA_NIM_API_KEY ? [{ id: 'nvidia_nim', model: env.NVIDIA_NIM_MODEL || 'meta/llama-3.3-70b-instruct', evaluationOnly: true }] : []),
 ];
 
@@ -36,7 +36,7 @@ async function requestOpenAICompatible(env, provider, messages, properties) {
     groq: { url: 'https://api.groq.com/openai/v1/chat/completions', key: env.GROQ_API_KEY },
     openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', key: env.OPENROUTER_API_KEY },
     sambanova: { url: 'https://api.sambanova.ai/v1/chat/completions', key: env.SAMBANOVA_API_KEY },
-    cohere: { url: 'https://api.cohere.com/compatibility/v1/chat/completions', key: env.COHERE_API_KEY },
+    cohere: { url: 'https://api.cohere.ai/compatibility/v1/chat/completions', key: env.COHERE_API_KEY },
     nvidia_nim: { url: 'https://integrate.api.nvidia.com/v1/chat/completions', key: env.NVIDIA_NIM_API_KEY },
   }[provider.id];
   const headers = { Authorization: `Bearer ${config.key}`, 'Content-Type': 'application/json' };
