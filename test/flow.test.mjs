@@ -97,7 +97,7 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
 
   const status = (await call(env, 'POST', '/api/public/status', { token: clientToken })).data;
   assert.equal(status.project.progress, 'Delivered');
-  assert.equal(status.project.url, 'https://bakery.pages.dev');
+  assert.equal(status.project.url, hosted.url);
   assert.equal(status.invoices.length, 2);
   assert.equal((await call(env, 'POST', '/api/public/invoice', { token: clientToken, invoiceId: final.id })).status, 200);
   assert.equal((await call(env, 'POST', '/api/public/invoice', { token: 'wrong', invoiceId: final.id })).status, 404);
