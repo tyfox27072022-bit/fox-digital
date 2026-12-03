@@ -260,10 +260,10 @@ const agents = async (o) => [h('div', { class: 'row' }, act('Run full business c
 const LABELS = { business_name: 'Trading name', legal_name: 'Your legal name (required on invoices and site)', business_address: 'Business address (required on invoices and site)', contact_email: 'Contact email', bank_account_name: 'Bank account name', bank_sort_code: 'Sort code', bank_account_number: 'Account number', paypal_note: 'PayPal note', site_url: 'Public site URL (https)', hot_score: 'Hot lead score (0–100)', ai_enabled: 'AI writing (1 = on, 0 = off)' };
 async function settings(o) {
   const ai = o.ai;
-  const providers = (ai.providers || []).map((p) => h('p', { class: 'muted' }, `${p.id}: ${p.enabled ? 'enabled' : p.configured ? 'key present, provider disabled' : 'not configured'} · ${p.model}`));
+  const providers = (ai.providers || []).map((p) => h('p', { class: 'muted' }, `${p.id}: ${p.enabled ? 'enabled' : p.evaluationOnly ? (p.configured ? 'key present · preview/evaluation only' : 'preview/evaluation only · not configured') : p.configured ? 'key present, provider disabled' : 'not configured'} · ${p.model}${p.note ? ` · ${p.note}` : ''}`));
   return [h('div', { class: 'card' }, h('strong', {}, 'AI writing'), h('p', {}, !ai.connected ? 'No AI provider is enabled: templates are used.' : o.settings.ai_enabled === '1' ? `On. ${ai.usedToday} of ${ai.dailyLimit} calls used today (UTC).` : 'Switched off: templates are used.'), providers,
       ai.connected && act('Test AI', async () => { const r = await api('/api/ai/test', {}); toast(`AI replied: ${r.text || 'OK'} · ${r.provider} (${r.model})`); return false; }, { refresh: false })),
-    h('p', { class: 'muted' }, 'External providers require EXTERNAL_AI_ENABLED=1 and API keys stored as Cloudflare Worker secrets. Keep provider accounts on free tiers; this app does not enable paid billing.'),
+    h('p', { class: 'muted' }, 'External providers require EXTERNAL_AI_ENABLED=1 and API keys stored as Cloudflare Worker secrets. OpenRouter is restricted to free models. SambaNova, Cohere and NVIDIA are evaluation-only and are blocked from production customer work. Keep all accounts on free tiers; this app does not enable paid billing.'),
     form(Object.entries(LABELS).map(([k, l]) => field(l, k, { value: o.settings[k], type: k === 'business_address' ? 'textarea' : 'text' })), 'Request change', async (v) => { await api('/api/settings', { changes: v }); toast('Added to Approvals'); await render(); })];
 }
 async function security(o) {
