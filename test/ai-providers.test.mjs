@@ -28,7 +28,7 @@ test('production only enables commercial/free-routed providers', async () => {
   }
 });
 
-test('all five additional provider adapters call their fixed free/evaluation endpoints', async () => {
+test('new external provider adapters call their fixed free/evaluation endpoints', async () => {
   const originalFetch = globalThis.fetch;
   const cases = [
     { id: 'openrouter', key: 'OPENROUTER_API_KEY', url: 'https://openrouter.ai/api/v1/chat/completions', model: 'openrouter/free', preview: false },
