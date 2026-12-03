@@ -5,7 +5,7 @@ import { one, audit } from './lib.js';
 
 export const DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 export const dailyLimit = (env) => Number(env.AI_DAILY_LIMIT) || 40;
-export const callsToday = async (env) => (await one(env, "SELECT COUNT(*) AS n FROM audit_logs WHERE actor='ai' AND created_at >= ?", new Date().toISOString().slice(0, 10))).n;
+export const callsToday = async (env) => (await one(env, "SELECT COUNT(*) AS n FROM audit_logs WHERE actor='ai' AND action='ai.request' AND created_at >= ?", new Date().toISOString().slice(0, 10))).n;
 
 const SYSTEM = `You write plain British English for a small UK digital services business.
 Use only facts in the brief. Never invent reviews, testimonials, clients, awards, qualifications, years of experience, locations, opening hours, numbers, prices, guarantees or contact details.
@@ -108,11 +108,12 @@ export async function askDetailed(env, task, brief, properties) {
   if (!available.length) return { output: null, provider: null, reason: 'No AI provider is configured. Add a free-tier API key or use the Cloudflare AI binding.' };
   const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: `${task}\n\nBRIEF:\n${JSON.stringify(brief)}` }];
   const failures = [];
+  await audit(env, 'ai', 'ai.request', `eligible:${available.map((p) => p.id).join(',')}`);
   for (const provider of available) {
     try {
       const output = await requestProvider(env, provider, messages, properties);
       if (!output || typeof output !== 'object' || Array.isArray(output)) throw new Error('Provider returned invalid JSON data');
-      await audit(env, 'ai', 'ai.call', `ok:${provider.id}:${provider.model}`);
+      await audit(env, 'ai_result', 'ai.call', `ok:${provider.id}:${provider.model}`);
       return { output, provider: provider.id, model: provider.model };
     } catch (e) {
       const reason = String(e?.message || 'provider failed').slice(0, 220);
