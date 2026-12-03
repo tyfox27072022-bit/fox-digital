@@ -16,7 +16,7 @@ Fox Digital uses a free-first AI router. It never selects a paid model as a fall
 
 ## Required Worker secrets
 
-Add keys only for providers you have personally registered with:
+Create keys only for providers you have personally registered with, then add them in Cloudflare Dashboard → Workers & Pages → fox-digital → Settings → Variables and Secrets → Add secret. Keep the values as secrets (not plain-text variables). For evaluation-only providers, add the keys only to the preview environment if you want to test them; do not add or enable them for production customer workflows. The current production Worker has no keys for these four new external providers yet.\n\nAdd keys only for providers you have personally registered with:
 
 - `OPENROUTER_API_KEY`
 - `SAMBANOVA_API_KEY`
