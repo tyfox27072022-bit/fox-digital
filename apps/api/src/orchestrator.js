@@ -29,7 +29,8 @@ async function agentContext(env, task) {
   ]);
   return {
     memory,
-    previous: previous.map((r) => ({ agent: r.agent_code, task: String(r.title).slice(0, 100), result: String(r.result || '').slice(0, 300) })),\n    handoffs: handoffs.map((r) => ({ from: r.from_agent, subject: String(r.subject).slice(0, 100), body: String(r.body).slice(0, 300) })),
+    previous: previous.map((r) => ({ agent: r.agent_code, task: String(r.title).slice(0, 100), result: String(r.result || '').slice(0, 300) })),
+    handoffs: handoffs.map((r) => ({ from: r.from_agent, subject: String(r.subject).slice(0, 100), body: String(r.body).slice(0, 300) })),
   };
 }
 
@@ -77,11 +78,13 @@ export async function runNext(env, actor = 'orchestrator') {
   if (!claim.meta.changes) return { status: 'busy', taskId: task.id, summary: 'Another worker already claimed this task.' };
   try {
     const context = await agentContext(env, task);
-    if (context.handoffs.length) await env.DB.batch(context.handoffs.map((message) => q(env, \"UPDATE agent_messages SET status='read',read_at=? WHERE id=? AND status='unread'\", now(), message.id)));\n    const result = await runStep(env, task.step_code, actor, context);
+    if (context.handoffs.length) await env.DB.batch(context.handoffs.map((message) => q(env, \"UPDATE agent_messages SET status='read',read_at=? WHERE id=? AND status='unread'\", now(), message.id)));
+    const result = await runStep(env, task.step_code, actor, context);
     const status = result.status === 'done' ? 'done' : result.status === 'skipped' ? 'blocked' : 'failed';
     const summary = result.summary || 'Workflow completed without a summary';
     await q(env, 'INSERT INTO agent_messages (id,goal_id,task_id,from_agent,to_agent,subject,body,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-      uid(), task.goal_id, task.id, task.agent_code, 'ceo', `${status === 'blocked' ? 'Blocked' : status === 'failed' ? 'Failed' : 'Completed'}: ${task.title}`, summary.slice(0, 2000), 'unread', now()).run();\n    const next = await one(env, "SELECT agent_code FROM orchestration_tasks WHERE goal_id=? AND status='queued' AND id!=? ORDER BY created_at LIMIT 1", task.goal_id, task.id);
+      uid(), task.goal_id, task.id, task.agent_code, 'ceo', `${status === 'blocked' ? 'Blocked' : status === 'failed' ? 'Failed' : 'Completed'}: ${task.title}`, summary.slice(0, 2000), 'unread', now()).run();
+    const next = await one(env, "SELECT agent_code FROM orchestration_tasks WHERE goal_id=? AND status='queued' AND id!=? ORDER BY created_at LIMIT 1", task.goal_id, task.id);
     if (next && next.agent_code !== task.agent_code) {
       await q(env, 'INSERT INTO agent_messages (id,goal_id,task_id,from_agent,to_agent,subject,body,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
         uid(), task.goal_id, task.id, task.agent_code, next.agent_code, `Handoff: ${task.title}`, summary.slice(0, 1000), 'unread', now()).run();
