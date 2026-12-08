@@ -67,7 +67,7 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [ ] Verify customer approval is required before final delivery/deployment.
 
 ## 9. QA and testing
-- [x] CI runs tests and build on Ubuntu and Windows; latest run passed (run #48003878305; both Ubuntu and Windows).
+- [x] CI runs tests and build on Ubuntu and Windows; latest run passed (run #48004600291; both Ubuntu and Windows).
 - [x] Regression tests cover private order status tokens, webhook concurrency, hosting checkout concurrency, subscription identity and rebuild protection.
 - [~] Existing QA checks required deliverable files and service-specific outputs.
 - [ ] Add browser-based end-to-end tests, accessibility checks and security regression coverage.
@@ -93,6 +93,7 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [x] Billing portal session creation is bound to the customer identified by the private site token; cancelled subscriptions are rejected.
 - [x] Custom-domain requests require an eligible active subscription (or payment grace period); hostname uniqueness conflicts return a controlled response.
 - [x] Custom-domain serving is gated to Business/Premium; downgrades suspend the custom hostname without deleting its mapping, and upgrades restore it (regression-tested).
+- [x] Paid hosting edits are checked against the active plan's file-count and byte quotas; hosted delivery is suspended when stored usage exceeds the current plan after downgrade, with files retained (regression-tested).
 - [x] Hosting invoice events are bound to the stored Stripe customer and cannot change access for another customer; renewal recovery clears payment-failure grace state.
 - [x] Subscription updates persist the billing-period end and scheduled-cancellation flag; scheduled cancellation keeps service active until Stripe confirms cancellation.
 - [~] Cancellation, failed-payment, grace-expiry and out-of-order webhook paths have regression coverage; renewal and full billing reconciliation audit remain open.
