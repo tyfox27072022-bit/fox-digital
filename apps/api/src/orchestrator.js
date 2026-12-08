@@ -66,10 +66,21 @@ export async function runNext(env, actor = 'orchestrator') {
       uid(), task.goal_id, task.id, task.agent_code, 'ceo', `Completed: ${task.title}`, summary.slice(0, 2000), 'unread', now()).run();
     await q(env, 'UPDATE orchestration_tasks SET status=?,result=?,completed_at=? WHERE id=?', status, summary.slice(0, 1000), now(), task.id).run();
     const remaining = await one(env, "SELECT COUNT(*) AS n FROM orchestration_tasks WHERE goal_id=? AND status IN ('queued','running')", task.goal_id);
-    if (!remaining.n) await q(env, "UPDATE business_goals SET status='completed',updated_at=? WHERE id=?", now(), task.goal_id).run();
+    if (!remaining.n) {
+      const issues = await one(env, "SELECT COUNT(*) AS n FROM orchestration_tasks WHERE goal_id=? AND status IN ('failed','blocked')", task.goal_id);
+      await q(env, "UPDATE business_goals SET status=?,updated_at=? WHERE id=?",
+        issues.n ? 'completed_with_issues' : 'completed', now(), task.goal_id).run();
+    }
     return { status, taskId: task.id, agent: task.agent_code, step: task.step_code, summary };
   } catch (error) {
-    await q(env, "UPDATE orchestration_tasks SET status='failed',result=?,completed_at=? WHERE id=?", String(error?.message || 'Task failed').slice(0, 1000), now(), task.id).run();
+    const failure = String(error?.message || 'Task failed').slice(0, 1000);
+    // A failed specialist must report to the CEO; failures are never silently lost.
+    await env.DB.batch([
+      q(env, "UPDATE orchestration_tasks SET status='failed',result=?,completed_at=? WHERE id=?", failure, now(), task.id),
+      q(env, 'INSERT INTO agent_messages (id,goal_id,task_id,from_agent,to_agent,subject,body,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+        uid(), task.goal_id, task.id, task.agent_code, 'ceo', `Failed: ${task.title}`, failure.slice(0, 2000), 'unread', now()),
+      q(env, "UPDATE business_goals SET status='failed',updated_at=? WHERE id=?", now(), task.goal_id),
+    ]);
     throw error;
   }
 }
