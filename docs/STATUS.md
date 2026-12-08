@@ -34,3 +34,6 @@
 - Added the scheduled worker hook to advance one queued CEO task per existing business-cycle invocation.
 
 - Added a fail-closed AI billing guard: Cloudflare AI inference does not run unless `AI_BILLING_MODE=free` is explicitly configured. This is intended to prevent accidental metered inference; leave it unset if the account's billing status is uncertain.
+
+- Added constrained AI-generated CEO goal planning with an allow-list of existing workflow steps and deterministic fallback; no free-only AI configuration means no model call.
+- Added conditional task claiming to prevent duplicate concurrent execution and pause/resume controls for goals.
