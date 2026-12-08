@@ -66,7 +66,7 @@ export async function personalNote(env, lead, purpose, context = {}) {
     businessContext: (context.memory || []).slice(0, 8).map((x) => ({
       key: String(x.key || '').slice(0, 80), value: String(x.value || '').slice(0, 300),
     })),
-    priorWork: (context.previous || []).slice(0, 5).map((x) => ({
+    handoffs: (context.handoffs || []).slice(0, 5).map((x) => ({\n      from: String(x.from || '').slice(0, 40), subject: String(x.subject || '').slice(0, 100), body: String(x.body || '').slice(0, 200),\n    })),\n    priorWork: (context.previous || []).slice(0, 5).map((x) => ({
       agent: String(x.agent || '').slice(0, 40), task: String(x.task || '').slice(0, 100),
       result: String(x.result || '').slice(0, 200),
     })),
