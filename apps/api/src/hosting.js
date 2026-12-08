@@ -25,6 +25,8 @@ export async function createHostingCheckout(env, body, request) {
     WHERE hs.manage_token_hash=?`, await tokenHash(String(token || '')));
   if (!site || site.status !== 'active') fail(404, 'This website is not available for hosting changes.');
   if (['incomplete','active','trialing','past_due','unpaid'].includes(site.subscription_status || '')) fail(409, 'A hosting subscription already exists or is processing. Use Manage billing instead.');
+  const usage = await one(env, 'SELECT COUNT(*) AS files,COALESCE(SUM(length(CAST(content AS BLOB))),0) AS bytes FROM deliverables WHERE project_id=?', site.project_id);
+  if ((usage?.files || 0) > plan.maxFiles || (usage?.bytes || 0) > plan.maxBytes) fail(409, 'This website is larger than the selected plan allows. Choose a higher hosting plan or ask Fox Digital to optimise the files.');
   const intentId = uid();
   const timestamp = now();
   const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
@@ -35,8 +37,6 @@ export async function createHostingCheckout(env, body, request) {
     WHERE hosting_checkout_intents.status='failed' OR hosting_checkout_intents.expires_at<=?`,
     intentId, site.id, plan.code, expiresAt, timestamp, timestamp, timestamp).run();
   if (!reservation.meta.changes) fail(409, 'A hosting checkout is already being prepared for this website. Please wait a few minutes and try again.');
-  const usage = await one(env, 'SELECT COUNT(*) AS files,COALESCE(SUM(length(CAST(content AS BLOB))),0) AS bytes FROM deliverables WHERE project_id=?', site.project_id);
-  if ((usage?.files || 0) > plan.maxFiles || (usage?.bytes || 0) > plan.maxBytes) fail(409, 'This website is larger than the selected plan allows. Choose a higher hosting plan or ask Fox Digital to optimise the files.');
   const origin = publicOrigin(request);
   const p = new URLSearchParams();
   p.set('mode', 'subscription');
