@@ -64,6 +64,17 @@ test('customer order status is available by private link only after payment, not
   assert.equal(history.results.length,1);
   assert.equal(history.results[0].kind,'customer_revision');
 
+  for (let i = 0; i < 4; i++) {
+    const additional = await worker.fetch(new Request('https://fox.example/api/public/revision-request',{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token,request:`Additional revision detail number ${i + 1}, please adjust the footer spacing and typography.`})
+    }),env);
+    assert.equal(additional.status,200,'the customer may submit up to five revision requests per hour');
+  }
+  const rateLimited = await worker.fetch(new Request('https://fox.example/api/public/revision-request',{
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token,request:'One more change request that should now be rate limited.'})
+  }),env);
+  assert.equal(rateLimited.status,429,'revision requests are rate limited');
+
   const guessedReference = await worker.fetch(new Request('https://fox.example/api/public/status',{
     method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:orderId})
   }),env);
