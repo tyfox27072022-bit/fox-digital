@@ -270,6 +270,8 @@ test('CEO orchestrator queues bounded business work and provider keys stay encry
   assert.equal(policy.policy.production_deployments_enabled, '0');
   assert.ok(policy.permissions.length > 0);
   assert.ok(policy.permissions.every((p) => p.enabled === 0), 'all agent permissions default to deny');
+  assert.equal((await api('POST', '/api/orchestrator/run', {})).status, 'idle');
+
   const goal = await api('POST', '/api/orchestrator/goals', {
     title: 'Grow Fox Digital',
     objective: 'Increase qualified enquiries and improve delivery quality without spending money.',
