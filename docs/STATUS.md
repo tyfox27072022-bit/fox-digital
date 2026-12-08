@@ -20,3 +20,12 @@
 - Dashboard lists show the latest 100 rows.
 - Single owner account; no password reset email (see DEPLOY.md to reset).
 - Settings other than the dashboard's (site text, trader details on the public site) come from site.config.json and need a redeploy.
+
+## New development-branch work (not yet deployed)
+- Added a CEO orchestration queue: owner goals are decomposed into nine bounded workflow tasks; one queued task advances per scheduled business-cycle invocation.
+- Added shared agent memory storage and orchestration task/goal tables.
+- Added an AES-GCM encrypted provider-key vault. Keys are created disabled, masked in list responses, and can be deleted. Plaintext keys are not returned.
+- Added tests for orchestration queue creation/advancement and provider-key encryption/disabled-by-default behaviour.
+- Provider inference is deliberately not enabled yet. Exact model pricing, per-request budget enforcement and explicit approval gates must be implemented before any saved key can be used.
+- The new migration (0003 and 0004) has not been applied to any remote database. The branch has not been deployed.
+- These changes have not been executed in this environment; run the full test suite and verify Cloudflare D1/Worker behaviour before deployment.
