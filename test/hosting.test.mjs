@@ -141,6 +141,20 @@ test('hosting subscription events control access, renewals, grace periods and cu
   assert.equal((await worker.fetch(new Request('https://www.example-bakery.co.uk/'),env)).status,200,
     'restoring an eligible plan re-enables the preserved custom-domain mapping');
 
+  // A plan downgrade cannot continue serving a site whose stored files exceed
+  // the lower plan's quotas. Existing files are retained for a future upgrade.
+  await env.DB.batch(Array.from({length:18},(_,i)=>env.DB.prepare(
+    'INSERT INTO deliverables (id,project_id,path,content,updated_at) VALUES (?,?,?,?,?)'
+  ).bind('quota_file_'+i,'proj_host_1','extra-'+i+'.txt','x',stamp)));
+  const quotaDowngrade = {...reupgrade,id:'evt_host_quota_downgrade',created:2500000002,data:{object:{
+    ...reupgrade.data.object,metadata:{hosting_site_id:'site_host_1',plan_code:'starter'}
+  }}};
+  assert.equal((await sendEvent(env,quotaDowngrade)).status,200);
+  assert.equal((await worker.fetch(new Request(liveUrl),env)).status,404,
+    'Starter must not serve a website whose file count exceeds its plan quota');
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM deliverables WHERE project_id=?').bind('proj_host_1').first()).n,21,
+    'downgrade retains customer files rather than deleting them');
+
   const deleted = {id:'evt_host_deleted',object:'event',type:'customer.subscription.deleted',livemode:true,data:{object:{id:'sub_host_1',object:'subscription',customer:'cus_host_1',status:'canceled',metadata:{hosting_site_id:'site_host_1',plan_code:'business'}}}};
   const orderedDelete = {...deleted,created:3000000000};
   assert.equal((await sendEvent(env,orderedDelete)).status,200);
