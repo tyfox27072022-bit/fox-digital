@@ -35,7 +35,7 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [x] Hosting checkout intent reservation prevents duplicate concurrent checkouts.
 - [x] Stripe webhook fulfilment uses an atomic claim to prevent duplicate fulfilment.
 - [x] Subscription webhook identity is bound to the matching site, plan and checkout reservation.
-- [x] Project rebuilds with existing deliverables require explicit overwrite confirmation.
+- [x] Project rebuilds with existing deliverables require explicit overwrite confirmation; the owner dashboard sends the explicit confirmation only after the warning is accepted.
 - [ ] Complete full checkout failure, refund, dispute and reconciliation testing.
 
 ## 5. AI builders and service delivery
