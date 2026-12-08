@@ -245,3 +245,38 @@ test('busy runs with AI on stay within the query limit', async () => {
   }
   assert.ok((await api.rows('tasks')).every((t) => t.status === 'done'));
 });
+
+test('CEO orchestrator queues bounded business work and provider keys stay encrypted and disabled', async () => {
+  const env = makeEnv();
+  env.AI_KEY_ENCRYPTION_KEY = 'test-encryption-master-key-32-characters-minimum';
+  const api = await owner(env);
+  const goal = await api('POST', '/api/orchestrator/goals', {
+    title: 'Grow Fox Digital',
+    objective: 'Increase qualified enquiries and improve delivery quality without spending money.',
+  });
+  assert.ok(goal.id);
+  assert.equal(goal.tasks, 9);
+  let board = await api('GET', '/api/orchestrator');
+  assert.equal(board.goals.length, 1);
+  assert.equal(board.queued, 9);
+  const first = await api('POST', '/api/orchestrator/run');
+  assert.equal(first.step, 'research');
+  board = await api('GET', '/api/orchestrator');
+  assert.equal(board.queued, 8);
+
+  const secret = 'sk-test-not-a-real-provider-secret-123456';
+  const saved = await api('POST', '/api/providers/keys', {
+    provider: 'openai', label: 'Primary test', model: 'gpt-test', apiKey: secret,
+  });
+  assert.equal(saved.key.enabled, false);
+  const row = await env.DB.prepare('SELECT ciphertext,nonce,enabled FROM provider_credentials WHERE id=?').bind(saved.key.id).first();
+  assert.notEqual(row.ciphertext, secret);
+  assert.equal(row.enabled, 0);
+  const listed = await api('GET', '/api/providers/keys');
+  assert.equal(listed.keys.length, 1);
+  assert.equal(listed.keys[0].enabled, 0);
+  assert.equal(JSON.stringify(listed).includes(secret), false);
+  await api('DELETE', `/api/providers/keys/${saved.key.id}`);
+  assert.equal((await api('GET', '/api/providers/keys')).keys.length, 0);
+});
+
