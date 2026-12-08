@@ -266,10 +266,13 @@ test('CEO orchestrator queues bounded business work and provider keys stay encry
   board = await api('GET', '/api/orchestrator');
   assert.equal(board.queued, 8);
   const inbox = await api('GET', '/api/orchestrator/messages');
-  assert.equal(inbox.messages.length, 1);
-  assert.equal(inbox.messages[0].from_agent, 'sales');
-  await api('POST', `/api/orchestrator/messages/${inbox.messages[0].id}/read`, {});
-  assert.equal((await api('GET', '/api/orchestrator/messages')).messages[0].status, 'read');
+  const ceoReport = inbox.messages.find((message) => message.to_agent === 'ceo');
+  assert.ok(ceoReport);
+  assert.equal(ceoReport.from_agent, 'sales');
+  const handoff = inbox.messages.find((message) => message.to_agent === 'runner');
+  assert.ok(handoff, 'next specialist should receive a handoff');
+  await api('POST', `/api/orchestrator/messages/${ceoReport.id}/read`, {});
+  assert.equal((await api('GET', '/api/orchestrator/messages')).messages.find((message) => message.id === ceoReport.id).status, 'read');
 
   const secret = 'sk-test-not-a-real-provider-secret-123456';
   const saved = await api('POST', '/api/providers/keys', {
