@@ -455,7 +455,19 @@ route('POST', '/api/projects/:id/file', async ({ env, params, body }) => {
   const p = await getProject(env, params.id);
   if (p.status === 'delivered') fail(409, 'Delivered projects are locked');
   if (typeof body.content !== 'string' || body.content.length > 200_000) fail(400, 'File content is missing or too large');
-  const r = await run(env, 'UPDATE deliverables SET content=?, updated_at=? WHERE project_id=? AND path=?', body.content, now(), p.id, text(body.path, 'Path', { max: 100 }));
+  const path = text(body.path, 'Path', { max: 100 });
+  const hosted = await one(env, 'SELECT id,plan_code FROM hosted_sites WHERE project_id=? AND status=\'active\'', p.id);
+  const plan = HOSTING_PLANS.find((candidate) => candidate.code === hosted?.plan_code);
+  if (plan) {
+    const usage = await one(env, `SELECT COUNT(*) AS files,
+      COALESCE(SUM(length(CAST(content AS BLOB))),0) AS bytes,
+      COALESCE(MAX(CASE WHEN path=? THEN length(CAST(content AS BLOB)) END),0) AS old_bytes
+      FROM deliverables WHERE project_id=?`, path, p.id);
+    if (!usage || usage.files > plan.maxFiles || usage.bytes - usage.old_bytes + new TextEncoder().encode(body.content).length > plan.maxBytes) {
+      fail(409, 'This edit would exceed the active hosting plan limits. Upgrade the plan or optimise the website files first.');
+    }
+  }
+  const r = await run(env, 'UPDATE deliverables SET content=?, updated_at=? WHERE project_id=? AND path=?', body.content, now(), p.id, path);
   if (!r.meta.changes) fail(404, 'File not found');
   // Any edit invalidates QA and a waiting handover request.
   await env.DB.batch([
@@ -691,6 +703,15 @@ async function serveHostedSite(request, env) {
   // downgrade, but stop serving it until the site returns to an eligible plan.
   const customDomainEligible = isPathHost || ['business', 'premium'].includes(site?.plan_code);
   if (!site || site.status !== 'active' || !billingActive || !customDomainEligible) return new Response('Website unavailable', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  const hostingPlan = HOSTING_PLANS.find((candidate) => candidate.code === site.plan_code);
+  if (hostingPlan) {
+    const usage = await one(env, `SELECT COUNT(*) AS files,
+      COALESCE(SUM(length(CAST(content AS BLOB))),0) AS bytes
+      FROM deliverables WHERE project_id=?`, site.project_id);
+    if (!usage || usage.files > hostingPlan.maxFiles || usage.bytes > hostingPlan.maxBytes) {
+      return new Response('Website exceeds its hosting plan limits', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+    }
+  }
   const file = await one(env, 'SELECT content FROM deliverables WHERE project_id=? AND path=?', site.project_id, path);
   if (!file) return new Response('Not found', { status: 404 });
   const ext = path.split('.').pop().toLowerCase();
