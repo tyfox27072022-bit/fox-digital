@@ -148,11 +148,24 @@ export async function applyHostingStripeEvent(env, event) {
     const meta = object.metadata || {};
     const siteId = meta.hosting_site_id;
     const plan = planFor(meta.plan_code);
-    const existing = await one(env, 'SELECT hosted_site_id FROM hosting_subscriptions WHERE stripe_subscription_id=?', object.id);
+    const existing = await one(env, 'SELECT hosted_site_id,stripe_customer_id FROM hosting_subscriptions WHERE stripe_subscription_id=?', object.id);
     const target = siteId || existing?.hosted_site_id;
     if (!target || !object.id) return false;
     const customerId = typeof object.customer === 'string' ? object.customer : null;
     if (!customerId) return false;
+    // Never let subscription metadata move an existing Stripe subscription
+    // between customer sites or silently replace its Stripe customer.
+    if (existing && (existing.hosted_site_id !== target || existing.stripe_customer_id !== customerId)) return false;
+    // A new subscription must originate from a checkout intent created for
+    // this exact site and plan. This also supports subscription.created arriving
+    // before checkout.session.completed, because the intent is reserved first.
+    if (!existing) {
+      if (!meta.hosting_checkout_intent_id || !plan) return false;
+      const intent = await one(env, `SELECT id,status FROM hosting_checkout_intents
+        WHERE id=? AND hosted_site_id=? AND plan_code=?`,
+        meta.hosting_checkout_intent_id, target, plan.code);
+      if (!intent || !['pending','created','completed'].includes(intent.status)) return false;
+    }
     const status = type === 'customer.subscription.deleted' ? 'canceled' : String(object.status || 'incomplete');
     const end = Number.isSafeInteger(object.current_period_end) ? new Date(object.current_period_end * 1000).toISOString() : null;
     const pastDue = status === 'past_due' ? now() : null;
