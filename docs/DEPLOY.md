@@ -36,3 +36,7 @@ The AI workforce page adds goal submission, a task queue and provider-key manage
 New provider keys are AES-GCM encrypted in D1 and remain disabled. The current implementation deliberately does not make requests to those providers. Do not enable provider calls until model pricing, per-request budget enforcement and a specific owner approval workflow are implemented and tested. Saving a key is not permission to spend money.
 
 The new D1 migrations `0003_orchestration.sql` and `0004_provider_vault.sql` must be reviewed and applied to the correct development database before deploying this branch. They have not been applied remotely by this work.
+
+### AI billing safety
+
+Cloudflare Workers AI can incur charges depending on account plan and usage. AI inference is fail-closed unless the Worker variable `AI_BILLING_MODE=free` is explicitly set. Do not set it unless you have verified that this workload is restricted to a no-charge free allowance. If unsure, leave it unset; template-based workflows continue to work. Provider API keys remain disabled and are not used.
