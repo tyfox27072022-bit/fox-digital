@@ -265,6 +265,11 @@ test('CEO orchestrator queues bounded business work and provider keys stay encry
   assert.equal(first.step, 'research');
   board = await api('GET', '/api/orchestrator');
   assert.equal(board.queued, 8);
+  const inbox = await api('GET', '/api/orchestrator/messages');
+  assert.equal(inbox.messages.length, 1);
+  assert.equal(inbox.messages[0].from_agent, 'sales');
+  await api('POST', `/api/orchestrator/messages/${inbox.messages[0].id}/read`, {});
+  assert.equal((await api('GET', '/api/orchestrator/messages')).messages[0].status, 'read');
 
   const secret = 'sk-test-not-a-real-provider-secret-123456';
   const saved = await api('POST', '/api/providers/keys', {
