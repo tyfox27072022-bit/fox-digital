@@ -2,6 +2,7 @@
 // approval-safe business workflow steps. It never calls external services or spends money.
 import { q, all, one, uid, now, isStopped, fail, text } from './lib.js';
 import { STEPS, runStep } from './agents.js';
+import { ask, safeText } from './ai.js';
 
 const PLAN = [
   ['sales', 'research', 'Research and qualify existing enquiries'],
@@ -15,16 +16,35 @@ const PLAN = [
   ['finance', 'invoices', 'Prepare invoice drafts where workflow rules allow'],
 ];
 
+async function planGoal(env, title, objective) {
+  const properties = { tasks: { type: 'array', items: { type: 'object', properties: {
+    step: { type: 'string', enum: Object.keys(STEPS) },
+    title: { type: 'string' },
+  }, required: ['step', 'title'], additionalProperties: false } } };
+  const generated = await ask(env,
+    'Act as Fox Digital CEO. Break this objective into an ordered plan using ONLY the allowed workflow step codes. Choose only directly useful steps. Titles must be short and internal. Do not propose spending, contacting customers, publishing, deploying, or any external action.',
+    { business: 'Fox Digital', goal: title, objective, allowedSteps: Object.keys(STEPS) }, properties);
+  if (!Array.isArray(generated?.tasks) || !generated.tasks.length) return PLAN;
+  const safe = [];
+  for (const item of generated.tasks.slice(0, 9)) {
+    if (!Object.hasOwn(STEPS, item.step)) continue;
+    const label = safeText(item.title, { goal: title, objective }, 100);
+    if (label) safe.push([STEPS[item.step][0], item.step, label]);
+  }
+  return safe.length ? safe : PLAN;
+}
+
 export async function createGoal(env, title, objective) {
   if (await isStopped(env)) fail(423, 'Emergency stop is on');
+  const plan = await planGoal(env, title, objective);
   const id = uid(), stamp = now();
   await env.DB.batch([
-    q(env, 'INSERT INTO business_goals (id,title,objective,status,created_at,updated_at) VALUES (?,?,?,\'active\',?,?)', id, title, objective, stamp, stamp),
-    ...PLAN.map(([agent, step, label]) => q(env,
-      'INSERT INTO orchestration_tasks (id,goal_id,agent_code,step_code,title,status,created_at) VALUES (?,?,?,?,?,\'queued\',?)',
+    q(env, "INSERT INTO business_goals (id,title,objective,status,created_at,updated_at) VALUES (?,?,?,'active',?,?)", id, title, objective, stamp, stamp),
+    ...plan.map(([agent, step, label]) => q(env,
+      "INSERT INTO orchestration_tasks (id,goal_id,agent_code,step_code,title,status,created_at) VALUES (?,?,?,?,?,'queued',?)",
       uid(), id, agent, step, label, stamp)),
   ]);
-  return { id, tasks: PLAN.length };
+  return { id, tasks: plan.length, planner: plan === PLAN ? 'safe_fallback' : 'ai_planned' };
 }
 
 export async function runNext(env, actor = 'orchestrator') {
