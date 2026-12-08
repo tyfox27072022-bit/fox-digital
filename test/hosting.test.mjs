@@ -150,6 +150,10 @@ test('hosting subscription events control access, renewals, grace periods and cu
     ...reupgrade.data.object,metadata:{hosting_site_id:'site_host_1',plan_code:'starter'}
   }}};
   assert.equal((await sendEvent(env,quotaDowngrade)).status,200);
+  assert.equal((await env.DB.prepare('SELECT plan_code FROM hosted_sites WHERE id=?').bind('site_host_1').first()).plan_code,'starter',
+    'the subscription update must persist the downgraded plan');
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM deliverables WHERE project_id=?').bind('proj_host_1').first()).n,21,
+    'the quota fixture contains more than the Starter file allowance');
   assert.equal((await worker.fetch(new Request(liveUrl),env)).status,404,
     'Starter must not serve a website whose file count exceeds its plan quota');
   assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM deliverables WHERE project_id=?').bind('proj_host_1').first()).n,21,
