@@ -270,6 +270,7 @@ test('CEO orchestrator queues bounded business work and provider keys stay encry
   assert.equal(policy.policy.production_deployments_enabled, '0');
   assert.ok(policy.permissions.length > 0);
   assert.ok(policy.permissions.every((p) => p.enabled === 0), 'all agent permissions default to deny');
+  assert.equal((await api('POST', '/api/orchestrator/policy/permissions/sales/spend_money', { enabled: true }).catch((e) => e.message.includes('permission') ? 'blocked' : 'error')), 'blocked');
   assert.equal((await api('POST', '/api/orchestrator/run', {})).status, 'idle');
 
   const goal = await api('POST', '/api/orchestrator/goals', {
