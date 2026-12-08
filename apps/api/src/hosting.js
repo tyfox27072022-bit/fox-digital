@@ -123,12 +123,14 @@ export async function applyHostingStripeEvent(env, event) {
       WHERE id=? AND hosted_site_id=? AND (stripe_session_id IS NULL OR stripe_session_id=?) AND status IN ('pending','created','completed')`,
       object.id, now(), intent.id, site.id, object.id).run();
     if (!bound.meta.changes) return false;
+    const existingForSite = await one(env, 'SELECT stripe_customer_id,stripe_subscription_id,status FROM hosting_subscriptions WHERE hosted_site_id=?', site.id);
+    if (existingForSite) return false;
     const timestamp = now();
+    const eventCreated = Number.isSafeInteger(event?.created) ? event.created : Math.floor(Date.now() / 1000);
     await env.DB.batch([
-      q(env, `INSERT INTO hosting_subscriptions (id,hosted_site_id,stripe_customer_id,stripe_subscription_id,plan_code,status,created_at,updated_at)
-        VALUES (?,?,?,?,?,'active',?,?)
-        ON CONFLICT(hosted_site_id) DO UPDATE SET stripe_customer_id=excluded.stripe_customer_id,stripe_subscription_id=excluded.stripe_subscription_id,plan_code=excluded.plan_code,status='active',past_due_since=NULL,grace_until=NULL,updated_at=excluded.updated_at`,
-        uid(), site.id, object.customer, object.subscription, plan.code, timestamp, timestamp),
+      q(env, `INSERT INTO hosting_subscriptions (id,hosted_site_id,stripe_customer_id,stripe_subscription_id,plan_code,status,last_stripe_event_created,created_at,updated_at)
+        VALUES (?,?,?,?,?,'active',?,?,?)`,
+        uid(), site.id, object.customer, object.subscription, plan.code, eventCreated, timestamp, timestamp),
       q(env, "UPDATE hosted_sites SET plan_code=?,status='active',updated_at=? WHERE id=?", plan.code, timestamp, site.id),
       q(env, 'INSERT OR IGNORE INTO website_deployments (id,project_id,url,host,created_at) VALUES (?,?,?,?,?)', 'hosting-' + site.id, site.project_id, 'https://fox-digital.quinnlanfox20.workers.dev/hosted/' + site.slug + '/', 'fox-digital.quinnlanfox20.workers.dev', timestamp),
     ]);
