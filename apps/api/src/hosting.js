@@ -135,13 +135,14 @@ export async function applyHostingStripeEvent(env, event) {
     return true;
   }
   const subscriptionId = typeof object.subscription === 'string' ? object.subscription : object.id;
+  const eventCreated = Number.isSafeInteger(event?.created) ? event.created : Math.floor(Date.now() / 1000);
   if (type === 'invoice.paid' && subscriptionId) {
-    const updated = await q(env, `UPDATE hosting_subscriptions SET status='active',last_invoice_id=?,past_due_since=NULL,grace_until=NULL,updated_at=? WHERE stripe_subscription_id=?`, object.id || null, now(), subscriptionId).run();
+    const updated = await q(env, `UPDATE hosting_subscriptions SET status='active',last_invoice_id=?,past_due_since=NULL,grace_until=NULL,last_stripe_event_created=?,updated_at=? WHERE stripe_subscription_id=? AND status!='canceled' AND COALESCE(last_stripe_event_created,0)<=?`, object.id || null, eventCreated, now(), subscriptionId, eventCreated).run();
     return updated.meta.changes > 0;
   }
   if (type === 'invoice.payment_failed' && subscriptionId) {
     const grace = new Date(Date.now() + 7 * 864e5).toISOString();
-    const updated = await q(env, `UPDATE hosting_subscriptions SET status='past_due',last_invoice_id=?,past_due_since=COALESCE(past_due_since,?),grace_until=COALESCE(grace_until,?),updated_at=? WHERE stripe_subscription_id=?`, object.id || null, now(), grace, now(), subscriptionId).run();
+    const updated = await q(env, `UPDATE hosting_subscriptions SET status='past_due',last_invoice_id=?,past_due_since=COALESCE(past_due_since,?),grace_until=COALESCE(grace_until,?),last_stripe_event_created=?,updated_at=? WHERE stripe_subscription_id=? AND status!='canceled' AND COALESCE(last_stripe_event_created,0)<=?`, object.id || null, now(), grace, eventCreated, now(), subscriptionId, eventCreated).run();
     return updated.meta.changes > 0;
   }
   if (type === 'customer.subscription.created' || type === 'customer.subscription.updated' || type === 'customer.subscription.deleted') {
@@ -167,17 +168,21 @@ export async function applyHostingStripeEvent(env, event) {
       if (!intent || !['pending','created','completed'].includes(intent.status)) return false;
     }
     const status = type === 'customer.subscription.deleted' ? 'canceled' : String(object.status || 'incomplete');
+    const eventCreated = Number.isSafeInteger(event?.created) ? event.created : Math.floor(Date.now() / 1000);
+    const latest = await one(env, 'SELECT last_stripe_event_created FROM hosting_subscriptions WHERE stripe_subscription_id=?', object.id);
+    if (latest?.last_stripe_event_created != null && Number(latest.last_stripe_event_created) > eventCreated) return false;
     const end = Number.isSafeInteger(object.current_period_end) ? new Date(object.current_period_end * 1000).toISOString() : null;
     const pastDue = status === 'past_due' ? now() : null;
     const grace = status === 'past_due' ? new Date(Date.now() + 7 * 864e5).toISOString() : null;
     await env.DB.batch([
-      q(env, `INSERT INTO hosting_subscriptions (id,hosted_site_id,stripe_customer_id,stripe_subscription_id,plan_code,status,current_period_end,cancel_at_period_end,past_due_since,grace_until,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+      q(env, `INSERT INTO hosting_subscriptions (id,hosted_site_id,stripe_customer_id,stripe_subscription_id,plan_code,status,current_period_end,cancel_at_period_end,past_due_since,grace_until,last_stripe_event_created,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(hosted_site_id) DO UPDATE SET stripe_customer_id=excluded.stripe_customer_id,stripe_subscription_id=excluded.stripe_subscription_id,
         plan_code=COALESCE(excluded.plan_code,hosting_subscriptions.plan_code),status=excluded.status,current_period_end=excluded.current_period_end,
         cancel_at_period_end=excluded.cancel_at_period_end,past_due_since=CASE WHEN excluded.status='past_due' THEN COALESCE(hosting_subscriptions.past_due_since,excluded.past_due_since) ELSE NULL END,
-        grace_until=CASE WHEN excluded.status='past_due' THEN COALESCE(hosting_subscriptions.grace_until,excluded.grace_until) ELSE NULL END,updated_at=excluded.updated_at`,
-        uid(), target, customerId, object.id, plan?.code || 'starter', status, end, object.cancel_at_period_end ? 1 : 0, pastDue, grace, now(), now()),
+        grace_until=CASE WHEN excluded.status='past_due' THEN COALESCE(hosting_subscriptions.grace_until,excluded.grace_until) ELSE NULL END,
+        last_stripe_event_created=excluded.last_stripe_event_created,updated_at=excluded.updated_at`,
+        uid(), target, customerId, object.id, plan?.code || 'starter', status, end, object.cancel_at_period_end ? 1 : 0, pastDue, grace, eventCreated, now(), now()),
       q(env, 'UPDATE hosted_sites SET plan_code=?,updated_at=? WHERE id=?', plan?.code || 'starter', now(), target),
     ]);
     return true;
