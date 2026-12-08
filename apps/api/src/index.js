@@ -393,7 +393,7 @@ route('GET', '/api/projects/:id', async ({ env, params }) => ({
   discordLive: !!env.DISCORD_BOT_TOKEN,
 }));
 const notStopped = async (env) => { if (await L.isStopped(env)) fail(423, 'Emergency stop is on'); };
-route('POST', '/api/projects/:id/build', async ({ env, params }) => { await notStopped(env); const n = await buildProject(env, params.id); await audit(env, 'owner', 'project.built', params.id); return { files: n }; });
+route('POST', '/api/projects/:id/build', async ({ env, params, body }) => { await notStopped(env); const overwrite = body?.confirmOverwrite === true; const n = await buildProject(env, params.id, { overwrite }); await audit(env, 'owner', overwrite ? 'project.rebuilt_with_overwrite' : 'project.built', params.id); return { files: n }; });
 route('POST', '/api/projects/:id/qa', async ({ env, params }) => { await notStopped(env); const report = await qaProject(env, params.id); await audit(env, 'owner', 'project.qa', `${params.id} passed=${report.passed}`); return report; });
 route('POST', '/api/projects/:id/file', async ({ env, params, body }) => {
   const p = await getProject(env, params.id);
