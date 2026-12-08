@@ -24,6 +24,7 @@ async function owner(env) {
   assert.equal(r.status, 200, r.data.error);
   const token = r.data.token;
   const api = async (method, path, body, expected = 200) => { const x = await call(env, method, path, body, token); assert.equal(x.status, expected, `${path}: ${JSON.stringify(x.data)}`); return x.data; };
+  api.token = token;
   api.rows = async (n) => (await api('GET', `/api/list/${n}`)).rows;
   api.approve = async (type, input = {}, expected = 200) => { const a = (await api.rows('approvals')).find((x) => x.type === type && x.status === 'pending'); assert.ok(a, `no pending ${type}`); return api('POST', `/api/approvals/${a.id}`, { approve: true, ...input }, expected); };
   api.cycle = async () => { for (const s of Object.keys(STEPS)) { const r = await api('POST', `/api/cycle/${s}`, {}); assert.notEqual(r.status, 'failed', s); } };
@@ -101,7 +102,7 @@ test('security: auth, validation, lockout, CORS, injection', async () => {
   assert.equal((await call(env, 'GET', '/api/overview')).status, 401);
   const ownerApi = await owner(env);
   await env.DB.prepare("UPDATE users SET role='agent' WHERE email='owner@example.com'").run();
-  assert.equal((await ownerApi('GET', '/api/overview', undefined, 403).catch(() => ({status:0}))).status, 0, 'owner helper throws on forbidden responses');
+  assert.equal((await call(env, 'GET', '/api/overview', null, ownerApi.token)).status, 403, 'non-owner sessions cannot use private routes');
   await env.DB.prepare("UPDATE users SET role='owner' WHERE email='owner@example.com'").run();
   assert.equal((await call(env, 'POST', '/api/auth/setup', { setupToken: 'nope', email: 'a@b.com', password: 'x'.repeat(14) })).status, 403);
   await owner(env);
