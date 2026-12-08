@@ -37,3 +37,6 @@
 
 - Added constrained AI-generated CEO goal planning with an allow-list of existing workflow steps and deterministic fallback; no free-only AI configuration means no model call.
 - Added conditional task claiming to prevent duplicate concurrent execution and pause/resume controls for goals.
+
+- Added durable agent-to-agent handoff messages: completed specialist tasks send a bounded result to the CEO inbox; owners can review and mark messages read in the workforce dashboard.
+- Added migration 0005 for the handoff inbox and automated coverage for message creation and acknowledgement.
