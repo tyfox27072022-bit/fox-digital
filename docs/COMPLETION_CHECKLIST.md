@@ -97,6 +97,7 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [x] Customer hosting page shows plan file/storage limits, current usage, readable billing state, grace-period guidance and retention behaviour for suspended hosting/custom domains; API usage/grace fields are regression-tested.
 - [x] Hosting invoice events are bound to the stored Stripe customer and cannot change access for another customer; renewal recovery clears payment-failure grace state.
 - [x] Subscription updates persist the billing-period end and scheduled-cancellation flag; scheduled cancellation keeps service active until Stripe confirms cancellation.
+- [x] A cancelled hosting subscription can be restarted only through a fresh reserved checkout and a different paid Stripe subscription; old subscription events remain terminal.
 - [~] Cancellation, failed-payment, grace-expiry and out-of-order webhook paths have regression coverage; renewal and full billing reconciliation audit remain open.
 - [ ] Document customer DNS, SSL, backups, restore and hosting support procedures.
 
@@ -160,6 +161,7 @@ Fox Digital is complete only when:
 - Opaque-origin sandbox for customer HTML, SVG and XML served from the shared Workers hostname.
 - Custom-domain eligibility checks, unique-hostname conflict handling and serving-time plan enforcement across downgrade/upgrade.
 - Invoice customer-identity binding and renewal recovery regression tests.
+- Safe hosting restart after confirmed cancellation with a fresh checkout reservation.
 - Customer hosting account usage summary and plain-language billing/grace-period guidance.
 - Subscription billing-period and cancel-at-period-end state regression tests.
 - Private customer order-status token regression tests.
