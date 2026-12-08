@@ -70,3 +70,5 @@ Existing branch code contains rule-based business workflow steps and approval-ga
 The first CEO queue uses a deterministic nine-step plan mapped to the existing safe business workflows. It is a working orchestration foundation, not yet a fully reasoning autonomous AI CEO. It does not browse the public web, cold-contact prospects, publish posts, deploy production code, or transact. Those capabilities require separately permissioned integrations and tests.
 
 The provider vault stores keys encrypted but leaves them disabled. No saved provider key is used for inference. The existing Cloudflare AI writing integration remains separate and is subject to its configured daily limit and Cloudflare account plan.
+
+- Cloudflare AI inference also fails closed unless `AI_BILLING_MODE=free` is explicitly configured after verifying no-charge free-tier use. Dashboard AI toggles alone cannot authorize a potentially billable call.
