@@ -7,12 +7,14 @@ const planFor = (code) => HOSTING_PLANS.find((p) => p.code === code);
 export async function getPublicHostingSite(env, token) {
   if (typeof token !== 'string' || !/^[a-f0-9]{48,128}$/i.test(token)) fail(404, 'This private hosting link is invalid.');
   const site = await one(env, `SELECT hs.id,hs.slug,hs.status,hs.plan_code,hs.custom_domain,hs.custom_domain_status,
-    p.title,l.business_name,sub.status AS subscription_status,sub.current_period_end,sub.cancel_at_period_end
+    p.title,l.business_name,sub.status AS subscription_status,sub.current_period_end,sub.cancel_at_period_end,sub.grace_until
     FROM hosted_sites hs JOIN projects p ON p.id=hs.project_id JOIN leads l ON l.id=p.lead_id
     LEFT JOIN hosting_subscriptions sub ON sub.hosted_site_id=hs.id
     WHERE hs.manage_token_hash=?`, await tokenHash(token));
   if (!site) fail(404, 'This private hosting link is invalid or has expired.');
-  return { site, plans: HOSTING_PLANS };
+  const usage = await one(env, `SELECT COUNT(*) AS files,COALESCE(SUM(length(CAST(content AS BLOB))),0) AS bytes
+    FROM deliverables WHERE project_id=(SELECT project_id FROM hosted_sites WHERE id=?)`, site.id);
+  return { site, plans: HOSTING_PLANS, usage: { files: usage?.files || 0, bytes: usage?.bytes || 0 } };
 }
 
 export async function createHostingCheckout(env, body, request) {
