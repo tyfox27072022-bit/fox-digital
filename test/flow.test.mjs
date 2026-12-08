@@ -121,7 +121,7 @@ test('security: auth, HttpOnly sessions, CSRF, rate limits, headers, validation,
   const api = await owner(env);
   assert.equal((await call(env, 'POST', '/api/auth/setup', { setupToken: env.SETUP_TOKEN, email: 'two@example.com', password: 'x'.repeat(14) })).status, 409);
   const stored = await env.DB.prepare('SELECT password_hash FROM users').first();
-  assert.match(stored.password_hash, /^pbkdf2\\$100000\\$/);
+  assert.match(stored.password_hash, /^pbkdf2\$100000\$/);
 
   const login = await call(env, 'POST', '/api/auth/login', { email: 'owner@example.com', password: 'correct horse battery' });
   assert.equal(login.status, 200);
