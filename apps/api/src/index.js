@@ -86,7 +86,7 @@ route('POST', '/api/public/hosting/domain', async ({ env, body }) => {
     throw error;
   }
   await q(env, 'INSERT INTO audit_logs (id,actor,action,detail,created_at) VALUES (?,?,?,?,?)',
-    uid(), 'customer', 'website.custom_domain_requested', site.id + ' ' + domain).run();
+    uid(), 'customer', 'website.custom_domain_requested', site.id + ' ' + domain, now()).run();
   return { ok: true, domain, status: 'pending' };
 }, { open: true });
 
