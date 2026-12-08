@@ -6,7 +6,7 @@ import { STEPS, CRON, CRON_GROUPS, runStep, adCopy, autoQuote, CHANNELS } from '
 import { qaCheck, buildWebsite } from '../apps/api/src/builders.js';
 import { SERVICES, depositFor } from '../packages/shared/pricing.js';
 import { createD1 } from '../scripts/d1-shim.mjs';
-import { DEFAULT_MODEL, safeText } from '../apps/api/src/ai.js';
+import { DEFAULT_MODEL, safeText, personalNote } from '../apps/api/src/ai.js';
 import { readFileSync } from 'node:fs';
 
 const makeEnv = () => ({ DB: createD1().migrate(), SETUP_TOKEN: 'test-setup-token-123', AUTH_PEPPER: 'pepper', ALLOWED_ORIGINS: 'https://dash.example' });
@@ -310,4 +310,27 @@ test('CEO receives blocked specialist reports and goals retain issue status', as
   assert.ok(blocked, 'CEO inbox should contain a blocked-task report');
   assert.equal(blocked.to_agent, 'ceo');
   assert.match(blocked.body, /disabled/);
+});
+
+
+test('specialists receive bounded shared memory and previous work as reference context', async () => {
+  const env = makeEnv();
+  await owner(env);
+  await env.DB.prepare("UPDATE settings SET value='1' WHERE key='ai_enabled'").run();
+  env.AI_BILLING_MODE = 'free';
+  let prompt = '';
+  env.AI = { run: async (_model, input) => {
+    prompt = input.messages[1].content;
+    return { response: { text: 'We can help shape the website around your stated goals.' } };
+  } };
+  const note = await personalNote(env, {
+    business_name: 'Test Bakery', service_type: 'website',
+    intake: { goals: 'Show our bread', pages: 'Home, Menu' },
+  }, 'proposal', {
+    memory: [{ key: 'brand_tone', value: 'Friendly, clear British English' }],
+    previous: [{ agent: 'sales', task: 'Qualify enquiry', result: 'Four pages requested' }],
+  });
+  assert.ok(note);
+  assert.match(prompt, /Friendly, clear British English/);
+  assert.match(prompt, /Four pages requested/);
 });
