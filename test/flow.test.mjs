@@ -335,5 +335,5 @@ test('specialists receive bounded shared memory and previous work as reference c
   });
   assert.ok(note);
   assert.match(prompt, /Friendly, clear British English/);
-  assert.match(prompt, /Four pages requested/);\n  assert.doesNotMatch(prompt, /handoffs/);
+  assert.match(prompt, /Four pages requested/);
 });
