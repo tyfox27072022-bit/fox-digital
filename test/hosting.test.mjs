@@ -109,7 +109,23 @@ test('hosting subscription events control access, renewals, grace periods and cu
   assert.match(await custom.text(),/Hosted bakery site/);
 
   const deleted = {id:'evt_host_deleted',object:'event',type:'customer.subscription.deleted',livemode:true,data:{object:{id:'sub_host_1',object:'subscription',customer:'cus_host_1',status:'canceled',metadata:{hosting_site_id:'site_host_1',plan_code:'business'}}}};
-  assert.equal((await sendEvent(env,deleted)).status,200);
+  const orderedDelete = {...deleted,created:3000000000};
+  assert.equal((await sendEvent(env,orderedDelete)).status,200);
+  assert.equal((await worker.fetch(new Request(liveUrl),env)).status,404);
+
+  const staleUpdate = {...deleted,id:'evt_host_stale_update',type:'customer.subscription.updated',created:2999999999,data:{object:{
+    ...deleted.data.object,status:'active'
+  }}};
+  assert.equal((await sendEvent(env,staleUpdate)).status,200);
+  assert.equal((await env.DB.prepare('SELECT status FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_host_1').first()).status,'canceled',
+    'an older subscription update cannot undo a later cancellation');
+
+  const lateInvoice = {id:'evt_host_late_invoice',object:'event',type:'invoice.paid',created:3000000001,livemode:true,data:{object:{
+    id:'in_host_late',object:'invoice',subscription:'sub_host_1',customer:'cus_host_1',currency:'gbp',amount_paid:1999
+  }}};
+  assert.equal((await sendEvent(env,lateInvoice)).status,200);
+  assert.equal((await env.DB.prepare('SELECT status FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_host_1').first()).status,'canceled',
+    'a late invoice event cannot reactivate a canceled subscription');
   assert.equal((await worker.fetch(new Request(liveUrl),env)).status,404);
 });
 
