@@ -114,15 +114,15 @@ export async function applyHostingStripeEvent(env, event) {
     if (!plan || object.currency !== 'gbp' || object.amount_total !== plan.monthly) return false;
     const site = await one(env, 'SELECT id,project_id,slug FROM hosted_sites WHERE id=? AND status=\'active\'', meta.hosting_site_id);
     if (!site || object.client_reference_id !== site.id) return false;
-    if (meta.hosting_checkout_intent_id) {
-      const intent = await one(env, `SELECT id,status,stripe_session_id FROM hosting_checkout_intents
-        WHERE id=? AND hosted_site_id=? AND plan_code=?`, meta.hosting_checkout_intent_id, site.id, plan.code);
-      if (!intent || !['pending','created','completed'].includes(intent.status)
-        || (intent.stripe_session_id && intent.stripe_session_id !== object.id)) return false;
-      await q(env, `UPDATE hosting_checkout_intents SET stripe_session_id=?,status='completed',updated_at=?
-        WHERE id=? AND hosted_site_id=? AND (stripe_session_id IS NULL OR stripe_session_id=?)`,
-        object.id, now(), intent.id, site.id, object.id).run();
-    }
+    if (!meta.hosting_checkout_intent_id) return false;
+    const intent = await one(env, `SELECT id,status,stripe_session_id FROM hosting_checkout_intents
+      WHERE id=? AND hosted_site_id=? AND plan_code=?`, meta.hosting_checkout_intent_id, site.id, plan.code);
+    if (!intent || !['pending','created','completed'].includes(intent.status)
+      || (intent.stripe_session_id && intent.stripe_session_id !== object.id)) return false;
+    const bound = await q(env, `UPDATE hosting_checkout_intents SET stripe_session_id=?,status='completed',updated_at=?
+      WHERE id=? AND hosted_site_id=? AND (stripe_session_id IS NULL OR stripe_session_id=?) AND status IN ('pending','created','completed')`,
+      object.id, now(), intent.id, site.id, object.id).run();
+    if (!bound.meta.changes) return false;
     const timestamp = now();
     await env.DB.batch([
       q(env, `INSERT INTO hosting_subscriptions (id,hosted_site_id,stripe_customer_id,stripe_subscription_id,plan_code,status,created_at,updated_at)
