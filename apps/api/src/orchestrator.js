@@ -73,22 +73,23 @@ export async function runNext(env, actor = 'orchestrator') {
     await q(env, "UPDATE orchestration_tasks SET status='blocked',result=?,completed_at=? WHERE id=?", 'Unknown workflow step', now(), task.id).run();
     return { status: 'blocked', taskId: task.id, summary: 'Task references an unavailable workflow step.' };
   }
-  const started = now();
-  const claim = await q(env, "UPDATE orchestration_tasks SET status='running',started_at=? WHERE id=? AND status='queued'", started, task.id).run();
-  if (!claim.meta.changes) return { status: 'busy', taskId: task.id, summary: 'Another worker already claimed this task.' };
+  // Check least-privilege permissions before claiming the task for execution.
   const permissions = await all(env, 'SELECT permission_code,enabled FROM agent_permissions WHERE agent_code=? AND permission_code IN (?,?)', task.agent_code, 'read_business_data', 'write_internal_drafts');
   const allowed = new Set(permissions.filter((p) => p.enabled === 1).map((p) => p.permission_code));
   if (!allowed.has('read_business_data') || !allowed.has('write_internal_drafts')) {
     const summary = 'Blocked: required read_business_data or write_internal_drafts permission is disabled for this specialist.';
-    await env.DB.batch([
-      q(env, "UPDATE orchestration_tasks SET status='blocked',result=?,completed_at=? WHERE id=? AND status='running'", summary, now(), task.id),
-      q(env, 'INSERT INTO agent_messages (id,goal_id,task_id,from_agent,to_agent,subject,body,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-        uid(), task.goal_id, task.id, task.agent_code, 'ceo', `Permission blocked: ${task.title}`, summary, 'unread', now()),
-    ]);
+    const blocked = await q(env, "UPDATE orchestration_tasks SET status='blocked',result=?,completed_at=? WHERE id=? AND status='queued'", summary, now(), task.id).run();
+    if (!blocked.meta.changes) return { status: 'busy', taskId: task.id, summary: 'Another worker already claimed this task.' };
+    await q(env, 'INSERT INTO agent_messages (id,goal_id,task_id,from_agent,to_agent,subject,body,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      uid(), task.goal_id, task.id, task.agent_code, 'ceo', `Permission blocked: ${task.title}`, summary, 'unread', now()).run();
     const remaining = await one(env, "SELECT COUNT(*) AS n FROM orchestration_tasks WHERE goal_id=? AND status IN ('queued','running')", task.goal_id);
     if (!remaining.n) await q(env, "UPDATE business_goals SET status='completed_with_issues',updated_at=? WHERE id=?", now(), task.goal_id).run();
     return { status: 'blocked', taskId: task.id, agent: task.agent_code, summary };
   }
+
+  const started = now();
+  const claim = await q(env, "UPDATE orchestration_tasks SET status='running',started_at=? WHERE id=? AND status='queued'", started, task.id).run();
+  if (!claim.meta.changes) return { status: 'busy', taskId: task.id, summary: 'Another worker already claimed this task.' };
 
   try {
     const context = await agentContext(env, task);
