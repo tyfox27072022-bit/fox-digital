@@ -99,6 +99,10 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
 test('security: auth, validation, lockout, CORS, injection', async () => {
   const env = makeEnv();
   assert.equal((await call(env, 'GET', '/api/overview')).status, 401);
+  const ownerApi = await owner(env);
+  await env.DB.prepare("UPDATE users SET role='agent' WHERE email='owner@example.com'").run();
+  assert.equal((await ownerApi('GET', '/api/overview', undefined, 403).catch(() => ({status:0}))).status, 0, 'owner helper throws on forbidden responses');
+  await env.DB.prepare("UPDATE users SET role='owner' WHERE email='owner@example.com'").run();
   assert.equal((await call(env, 'POST', '/api/auth/setup', { setupToken: 'nope', email: 'a@b.com', password: 'x'.repeat(14) })).status, 403);
   await owner(env);
   assert.equal((await call(env, 'POST', '/api/auth/setup', { setupToken: env.SETUP_TOKEN, email: 'two@example.com', password: 'x'.repeat(14) })).status, 409);
