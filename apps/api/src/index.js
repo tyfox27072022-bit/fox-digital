@@ -687,7 +687,10 @@ async function serveHostedSite(request, env) {
   const billingActive = site?.plan_code === 'free'
     || ['active', 'trialing'].includes(site?.subscription_status)
     || (site?.subscription_status === 'past_due' && site?.grace_until && site.grace_until > now());
-  if (!site || site.status !== 'active' || !billingActive) return new Response('Website unavailable', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  // Custom domains are a Business/Premium feature. Keep the mapping intact on
+  // downgrade, but stop serving it until the site returns to an eligible plan.
+  const customDomainEligible = isPathHost || ['business', 'premium'].includes(site?.plan_code);
+  if (!site || site.status !== 'active' || !billingActive || !customDomainEligible) return new Response('Website unavailable', { status: 404, headers: { 'Cache-Control': 'no-store' } });
   const file = await one(env, 'SELECT content FROM deliverables WHERE project_id=? AND path=?', site.project_id, path);
   if (!file) return new Response('Not found', { status: 404 });
   const ext = path.split('.').pop().toLowerCase();
