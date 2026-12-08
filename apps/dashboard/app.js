@@ -233,6 +233,15 @@ async function workforce() {
     toast(`Goal created with ${out.tasks} planned tasks`);
     await render();
   });
+  const memoryForm = form([
+    field('Scope', 'scope', { value: 'business', required: true }),
+    field('Memory key', 'key', { required: true }),
+    field('Information to remember', 'value', { type: 'textarea', required: true }),
+  ], 'Save shared memory', async (v) => {
+    await api('/api/orchestrator/memory', v);
+    toast('Shared business memory saved');
+    await render();
+  });
   const keyForm = form([
     field('Provider', 'provider', { options: providers.supported.map((p) => [p, p]) }),
     field('Label', 'label', { required: true }),
@@ -252,6 +261,9 @@ async function workforce() {
     h('h3', {}, 'Business goals and agent tasks'),
     table([['Goal', (g) => g.title], ['Status', (g) => pill(g.status)], ['Created', (g) => when(g.created_at)]], board.goals),
     table([['Agent', (t) => t.agent_code], ['Task', (t) => t.title], ['Status', (t) => pill(t.status)], ['Result', (t) => t.result || 'Waiting']], board.tasks),
+    h('h3', {}, 'Shared business memory'),
+    memoryForm,
+    table([['Scope', (m) => m.scope], ['Key', (m) => m.memory_key], ['Information', (m) => m.memory_value], ['Updated', (m) => when(m.updated_at)]], board.memory),
     h('h3', {}, 'AI provider API keys'),
     h('p', { class: 'muted' }, 'Keys are encrypted using the Worker secret AI_KEY_ENCRYPTION_KEY. New keys are always disabled. Provider calls, model tests and paid usage are not enabled until budget enforcement and explicit approval are complete.'),
     keyForm,
