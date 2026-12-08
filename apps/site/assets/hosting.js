@@ -12,7 +12,7 @@
   if(new URLSearchParams(location.search).has('session_id')){
    for(let i=0;i<8&&!['active','trialing','past_due'].includes(d.site.subscription_status||'');i++){
     await new Promise(resolve=>setTimeout(resolve,1500));
-    d=await request('/api/public/hosting/site?token='+encodeURIComponent(token));
+    d=await request('/api/public/hosting/site','POST',{token});
    }
   }
   const s=d.site, plans=d.plans||[];
