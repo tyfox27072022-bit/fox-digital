@@ -67,7 +67,7 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [ ] Verify customer approval is required before final delivery/deployment.
 
 ## 9. QA and testing
-- [x] CI runs tests and build on Ubuntu and Windows; latest run passed (run #48001132131).
+- [x] CI runs tests and build on Ubuntu and Windows; latest run passed (run #48001265680).
 - [x] Regression tests cover private order status tokens, webhook concurrency, hosting checkout concurrency, subscription identity and rebuild protection.
 - [~] Existing QA checks required deliverable files and service-specific outputs.
 - [ ] Add browser-based end-to-end tests, accessibility checks and security regression coverage.
@@ -90,7 +90,8 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [x] Customer HTML served on the shared Workers hostname is sandboxed without same-origin privileges.
 - [~] Hosted-site serving checks site/subscription status and grace handling; full lifecycle/portal verification remains open.
 - [~] Custom-domain request is captured; DNS/activation still requires manual operational steps.
-- [~] Cancellation, failed-payment, grace-expiry and out-of-order webhook paths have regression coverage; portal, renewal and full billing reconciliation audit remain open.
+- [x] Billing portal session creation is bound to the customer identified by the private site token; cancelled subscriptions are rejected.
+- [~] Cancellation, failed-payment, grace-expiry and out-of-order webhook paths have regression coverage; renewal and full billing reconciliation audit remain open.
 - [ ] Document customer DNS, SSL, backups, restore and hosting support procedures.
 
 ## 13. Payments on customers' own websites
@@ -149,6 +150,7 @@ Fox Digital is complete only when:
 - Concurrent hosting checkout intent reservation and expiry-race handling.
 - Hosting subscription identity binding to checkout reservation.
 - Stripe event ordering and terminal cancellation protections for hosted subscriptions.
+- Billing portal customer-identity and cancelled-subscription regression coverage.
 - Opaque-origin sandbox for customer HTML served from the shared Workers hostname.
 - Private customer order-status token regression tests.
 - Automation client brief and implementation-plan preservation.
