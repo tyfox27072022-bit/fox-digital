@@ -37,7 +37,8 @@ export async function createHostingCheckout(env, body, request) {
     VALUES (?,?,?,'pending',?,?,?)
     ON CONFLICT(hosted_site_id) DO UPDATE SET id=excluded.id,plan_code=excluded.plan_code,status='pending',
       stripe_session_id=NULL,expires_at=excluded.expires_at,created_at=excluded.created_at,updated_at=excluded.updated_at
-    WHERE hosting_checkout_intents.status='failed' OR hosting_checkout_intents.expires_at<=?`,
+    WHERE hosting_checkout_intents.status='failed' OR hosting_checkout_intents.expires_at<=?
+       OR EXISTS (SELECT 1 FROM hosting_subscriptions WHERE hosted_site_id=excluded.hosted_site_id AND status='canceled')`,
     intentId, site.id, plan.code, expiresAt, timestamp, timestamp, timestamp).run();
   if (!reservation.meta.changes) fail(409, 'A hosting checkout is already being prepared for this website. Please wait a few minutes and try again.');
   const origin = publicOrigin(request);
@@ -126,16 +127,23 @@ export async function applyHostingStripeEvent(env, event) {
       object.id, now(), intent.id, site.id, object.id).run();
     if (!bound.meta.changes) return false;
     const existingForSite = await one(env, 'SELECT stripe_customer_id,stripe_subscription_id,status FROM hosting_subscriptions WHERE hosted_site_id=?', site.id);
-    if (existingForSite) return false;
+    if (existingForSite && (existingForSite.status !== 'canceled' || existingForSite.stripe_subscription_id === object.subscription)) return false;
     const timestamp = now();
     const eventCreated = Number.isSafeInteger(event?.created) ? event.created : Math.floor(Date.now() / 1000);
-    await env.DB.batch([
-      q(env, `INSERT INTO hosting_subscriptions (id,hosted_site_id,stripe_customer_id,stripe_subscription_id,plan_code,status,last_stripe_event_created,created_at,updated_at)
-        VALUES (?,?,?,?,?,'active',?,?,?)`,
-        uid(), site.id, object.customer, object.subscription, plan.code, eventCreated, timestamp, timestamp),
+    const subscriptionWrite = existingForSite
+      ? q(env, `UPDATE hosting_subscriptions SET stripe_customer_id=?,stripe_subscription_id=?,plan_code=?,status='active',
+          current_period_end=NULL,cancel_at_period_end=0,last_invoice_id=NULL,past_due_since=NULL,grace_until=NULL,
+          last_stripe_event_created=?,updated_at=? WHERE hosted_site_id=? AND status='canceled' AND stripe_subscription_id=?`,
+          object.customer, object.subscription, plan.code, eventCreated, timestamp, site.id, existingForSite.stripe_subscription_id)
+      : q(env, `INSERT INTO hosting_subscriptions (id,hosted_site_id,stripe_customer_id,stripe_subscription_id,plan_code,status,last_stripe_event_created,created_at,updated_at)
+          VALUES (?,?,?,?,?,'active',?,?,?)`,
+          uid(), site.id, object.customer, object.subscription, plan.code, eventCreated, timestamp, timestamp);
+    const results = await env.DB.batch([
+      subscriptionWrite,
       q(env, "UPDATE hosted_sites SET plan_code=?,status='active',updated_at=? WHERE id=?", plan.code, timestamp, site.id),
       q(env, 'INSERT OR IGNORE INTO website_deployments (id,project_id,url,host,created_at) VALUES (?,?,?,?,?)', 'hosting-' + site.id, site.project_id, 'https://fox-digital.quinnlanfox20.workers.dev/hosted/' + site.slug + '/', 'fox-digital.quinnlanfox20.workers.dev', timestamp),
     ]);
+    if (!results[0]?.meta?.changes) return false;
     return true;
   }
   const subscriptionId = typeof object.subscription === 'string' ? object.subscription : object.id;
