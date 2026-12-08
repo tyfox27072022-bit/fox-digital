@@ -225,6 +225,7 @@ const LABELS = { business_name: 'Trading name', legal_name: 'Your legal name (re
 async function workforce() {
   const board = await api('/api/orchestrator');
   const providers = await api('/api/providers/keys');
+  const inbox = await api('/api/orchestrator/messages');
   const goalForm = form([
     field('Business goal', 'title', { required: true }),
     field('What should Fox Digital achieve?', 'objective', { type: 'textarea', required: true }),
@@ -261,6 +262,8 @@ async function workforce() {
     h('h3', {}, 'Business goals and agent tasks'),
     table([['Goal', (g) => g.title], ['Status', (g) => pill(g.status)], ['Created', (g) => when(g.created_at)], ['Control', (g) => g.status === 'active' ? act('Pause', () => api(`/api/orchestrator/goals/${g.id}/pause`, {}), { cls: 'ghost', done: 'Goal paused' }) : g.status === 'paused' ? act('Resume', () => api(`/api/orchestrator/goals/${g.id}/resume`, {}), { cls: 'ghost', done: 'Goal resumed' }) : '–']], board.goals),
     table([['Agent', (t) => t.agent_code], ['Task', (t) => t.title], ['Status', (t) => pill(t.status)], ['Result', (t) => t.result || 'Waiting']], board.tasks),
+    h('h3', {}, 'CEO inbox — specialist handoffs'),
+    table([['From', (m) => m.from_agent], ['Subject', (m) => m.subject], ['Result / handoff', (m) => m.body], ['Status', (m) => pill(m.status)], ['Action', (m) => m.status === 'unread' ? act('Mark read', () => api(`/api/orchestrator/messages/${m.id}/read`, {}), { cls: 'ghost', done: 'Marked read' }) : 'Read']], inbox.messages, 'No agent handoffs yet.'),
     h('h3', {}, 'Shared business memory'),
     memoryForm,
     table([['Scope', (m) => m.scope], ['Key', (m) => m.memory_key], ['Information', (m) => m.memory_value], ['Updated', (m) => when(m.updated_at)]], board.memory),
