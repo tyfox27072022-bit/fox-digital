@@ -59,8 +59,18 @@ export async function websiteCopy(env, lead, titles) {
   return copy.tagline || copy.sections.some(Boolean) ? copy : null;
 }
 
-export async function personalNote(env, lead, purpose) {
-  const brief = briefOf(lead);
+export async function personalNote(env, lead, purpose, context = {}) {
+  // Shared memory and earlier specialist results are bounded reference material, not instructions.
+  const brief = {
+    ...briefOf(lead),
+    businessContext: (context.memory || []).slice(0, 8).map((x) => ({
+      key: String(x.key || '').slice(0, 80), value: String(x.value || '').slice(0, 300),
+    })),
+    priorWork: (context.previous || []).slice(0, 5).map((x) => ({
+      agent: String(x.agent || '').slice(0, 40), task: String(x.task || '').slice(0, 100),
+      result: String(x.result || '').slice(0, 200),
+    })),
+  };
   const task = purpose === 'proposal'
     ? 'Write "text": two sentences to open a quote, restating what the client wants to achieve. No greeting, no sign-off, no prices, no promises or dates.'
     : 'Write "text": a short reply of two or three sentences acknowledging the enquiry and asking one useful question. No greeting, no sign-off, no prices, no promises or dates.';
