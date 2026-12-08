@@ -340,6 +340,10 @@ route('POST', '/api/expenses', async ({ env, body }) => {
 
 // ---------------- CEO / business orchestration ----------------
 route('GET', '/api/orchestrator', async ({ env }) => Orchestrator.overview(env));
+route('GET', '/api/orchestrator/policy', async ({ env }) => ({
+  policy: Object.fromEntries((await all(env, 'SELECT policy_key,policy_value FROM operating_policy')).map((r) => [r.policy_key, r.policy_value])),
+  permissions: await all(env, 'SELECT agent_code,permission_code,enabled FROM agent_permissions ORDER BY agent_code,permission_code'),
+}));
 route('POST', '/api/orchestrator/goals', async ({ env, body }) => {
   const title = text(body.title, 'Goal title', { max: 120, required: true });
   const objective = text(body.objective, 'Goal objective', { max: 2000, required: true, multiline: true });
