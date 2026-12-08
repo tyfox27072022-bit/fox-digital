@@ -475,6 +475,10 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil((async () => { for (const step of CRON_GROUPS[new Date(event.scheduledTime).getUTCMinutes()] || []) await runStep(env, step); })());
+    ctx.waitUntil((async () => {
+      for (const step of CRON_GROUPS[new Date(event.scheduledTime).getUTCMinutes()] || []) await runStep(env, step);
+      // Advance at most one CEO-planned task per scheduled invocation; no task means no work.
+      await Orchestrator.runNext(env, 'cron-orchestrator');
+    })());
   },
 };
