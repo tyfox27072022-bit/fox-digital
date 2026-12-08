@@ -196,6 +196,7 @@ test('pricing, quotes, ads, QA and cron config agree', () => {
 test('free AI writing: used when safe, rejected when it invents, falls back when failing', async () => {
   const env = makeEnv();
   let mode = 'good', calls = 0;
+  env.AI_BILLING_MODE = 'free';
   env.AI = { run: async (model, input) => {
     calls++;
     assert.equal(model, DEFAULT_MODEL);
@@ -234,6 +235,7 @@ test('free AI writing: used when safe, rejected when it invents, falls back when
 
 test('busy runs with AI on stay within the query limit', async () => {
   const env = makeEnv();
+  env.AI_BILLING_MODE = 'free';
   env.AI = { run: async (m, input) => ({ response: Object.keys(input.response_format.json_schema.properties).includes('tagline') ? { tagline: 'We help local people.', sections: ['We help.'] } : { text: 'We help local people.' } }) };
   env.AI_DAILY_LIMIT = '999';
   const api = await owner(env);
