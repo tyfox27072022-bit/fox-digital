@@ -96,12 +96,36 @@ route('POST', '/api/public/status', async ({ env, body }) => {
   const project = await one(env, 'SELECT p.id, p.type, p.status, (SELECT url FROM website_deployments WHERE project_id=p.id ORDER BY created_at DESC LIMIT 1) AS url FROM projects p WHERE lead_id=?', lead.id);
   const invoices = project ? await all(env, "SELECT id, number, amount, status FROM invoices WHERE project_id=? AND status IN ('issued','paid','refunded')", project.id) : [];
   const progress = !project ? null : project.status === 'delivered' ? 'Delivered' : quote?.status === 'accepted' ? 'In progress' : 'Being prepared';
+  const previewFiles = project && project.type === 'website' && ['built','qa_passed'].includes(project.status)
+    ? await all(env, "SELECT path,content FROM deliverables WHERE project_id=? AND path IN ('index.html','styles.css')", project.id) : [];
+  const preview = previewFiles.some((f) => f.path === 'index.html')
+    ? { html: previewFiles.find((f) => f.path === 'index.html').content, css: previewFiles.find((f) => f.path === 'styles.css')?.content || '' } : null;
+  const revisionRequests = project ? await all(env, "SELECT detail,created_at FROM lead_interactions WHERE lead_id=? AND kind='customer_revision' ORDER BY created_at DESC LIMIT 10", lead.id) : [];
   return {
     business: lead.business_name, received: lead.created_at, stage: lead.stage,
     quote: quote && { ...quote, items: JSON.parse(quote.items) },
-    project: project && { type: project.type, progress, url: project.status === 'delivered' ? project.url : null },
+    project: project && { type: project.type, progress, url: project.status === 'delivered' ? project.url : null, preview },
+    revisionRequests,
     invoices,
   };
+}, { open: true });
+
+route('POST', '/api/public/revision-request', async ({ env, body }) => {
+  const token = text(body.token, 'Token', { max: 100, required: true });
+  const hash = await L.sha256(token);
+  const lead = await one(env, 'SELECT id FROM leads WHERE status_token_hash=?', hash);
+  if (!lead) fail(404, 'This private customer link is invalid');
+  const project = await one(env, 'SELECT id,status FROM projects WHERE lead_id=?', lead.id);
+  if (!project) fail(409, 'There is no project ready for revision yet');
+  if (project.status === 'delivered') fail(409, 'This project has been delivered. Contact support to discuss a change.');
+  const count = await one(env, "SELECT COUNT(*) AS total FROM lead_interactions WHERE lead_id=? AND kind='customer_revision' AND created_at>?", lead.id, new Date(Date.now() - 60 * 60 * 1000).toISOString());
+  if (Number(count?.total || 0) >= 5) fail(429, 'Too many revision requests. Please try again later.');
+  const detail = text(body.request, 'Revision request', { min: 20, max: 2000, required: true, multiline: true });
+  await env.DB.batch([
+    q(env, "INSERT INTO lead_interactions (id,lead_id,kind,detail,created_at) VALUES (?,?, 'customer_revision', ?,?)", uid(), lead.id, detail, now()),
+    auditStmt(env, 'customer', 'project.revision_requested', project.id),
+  ]);
+  return { ok: true };
 }, { open: true });
 
 route('POST', '/api/public/invoice', async ({ env, body }) => {
