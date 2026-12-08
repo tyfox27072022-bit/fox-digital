@@ -8,7 +8,7 @@ import { provision } from './discord.js';
 import { handleDiscordInteraction } from './discord-interactions.js';
 import { invoiceHtml } from './invoice.js';
 import { ask, askDetailed, callsToday, dailyLimit, providerStatus } from './ai.js';
-import { handleStripeWebhook } from './stripe.js';
+import { handleStripeWebhook, retryCheckoutFulfilment } from './stripe.js';
 import { createEmbeddedCheckout, getCheckoutOrder } from './checkout.js';
 import { getPublicHostingSite, createHostingCheckout, createHostingPortal, normalizeCustomDomain, expireHostingGrace } from './hosting.js';
 
@@ -810,6 +810,6 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil((async () => { await expireHostingGrace(env); for (const step of CRON_GROUPS[new Date(event.scheduledTime).getUTCMinutes()] || []) await runStep(env, step); })());
+    ctx.waitUntil((async () => { await expireHostingGrace(env); await retryCheckoutFulfilment(env, ctx); for (const step of CRON_GROUPS[new Date(event.scheduledTime).getUTCMinutes()] || []) await runStep(env, step); })());
   },
 };
