@@ -63,6 +63,7 @@ test('hosting subscription events control access, renewals, grace periods and cu
     env.DB.prepare('INSERT INTO customers (id,lead_id,business_name,contact_name,email,created_at) VALUES (?,?,?,?,?,?)').bind('cust_host_1','lead_host_1','Example Bakery','Buyer','buyer@example.com',stamp),
     env.DB.prepare('INSERT INTO projects (id,lead_id,customer_id,type,title,created_at,updated_at) VALUES (?,?,?,?,?,?,?)').bind('proj_host_1','lead_host_1','cust_host_1','website','Example Bakery Website',stamp,stamp),
     env.DB.prepare('INSERT INTO deliverables (id,project_id,path,content,updated_at) VALUES (?,?,?,?,?)').bind('file_host_1','proj_host_1','index.html','<!doctype html><html><body>Hosted bakery site</body></html>',stamp),
+    env.DB.prepare('INSERT INTO deliverables (id,project_id,path,content,updated_at) VALUES (?,?,?,?,?)').bind('file_host_svg_1','proj_host_1','logo.svg','<svg xmlns="http://www.w3.org/2000/svg"><script>window.compromised=true</script></svg>',stamp),
     env.DB.prepare("INSERT INTO hosted_sites (id,project_id,slug,status,plan_code,created_at,updated_at,manage_token_hash) VALUES (?,?,?,'active','pending',?,?,?)").bind('site_host_1','proj_host_1','example-bakery',stamp,stamp,tokenHash),
   ]);
   await env.DB.prepare(`INSERT INTO hosting_checkout_intents (id,hosted_site_id,plan_code,status,expires_at,created_at,updated_at)
@@ -92,6 +93,10 @@ test('hosting subscription events control access, renewals, grace periods and cu
     'customer HTML on the shared Workers origin must run in an opaque sandboxed origin');
   assert.doesNotMatch(hostedCsp,/sandbox[^;]*allow-same-origin/,
     'customer content must never receive same-origin privileges');
+  const svgResponse = await worker.fetch(new Request('https://fox.example/hosted/example-bakery/logo.svg'),env);
+  assert.equal(svgResponse.status,200);
+  assert.match(svgResponse.headers.get('content-security-policy') || '',/sandbox allow-scripts allow-forms allow-popups/,
+    'SVG documents must also be isolated because browsers can execute embedded scripts');
 
   const failed = {id:'evt_host_failed',object:'event',type:'invoice.payment_failed',livemode:true,data:{object:{id:'in_host_1',object:'invoice',subscription:'sub_host_1',customer:'cus_host_1',currency:'gbp',amount_paid:0}}};
   assert.equal((await sendEvent(env,failed)).status,200);
