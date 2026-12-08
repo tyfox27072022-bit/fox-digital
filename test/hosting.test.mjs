@@ -179,3 +179,21 @@ test('hosting checkout reservation prevents concurrent duplicate Stripe sessions
   assert.equal((await sendEvent(env,forgedSession)).status,200);
   assert.equal((await env.DB.prepare('SELECT stripe_subscription_id FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_intent_1').first()).stripe_subscription_id,'sub_intent_1');
 });
+
+
+test('an expired hosting checkout releases a reservation even if Stripe webhook beats session persistence', async () => {
+  const env = envForTest();
+  const stamp = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO leads (id,business_name,contact_name,email,service_type,source,intake,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').bind('lead_expiry_1','Expiry Bakery','Buyer','expiry@example.com','website','checkout','{}',stamp,stamp),
+    env.DB.prepare('INSERT INTO projects (id,lead_id,type,title,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind('proj_expiry_1','lead_expiry_1','website','Expiry Bakery',stamp,stamp),
+    env.DB.prepare("INSERT INTO hosted_sites (id,project_id,slug,status,plan_code,created_at,updated_at,manage_token_hash) VALUES (?,?,?,'active','free',?,?,?)").bind('site_expiry_1','proj_expiry_1','expiry-bakery',stamp,stamp,'e'.repeat(64)),
+    env.DB.prepare("INSERT INTO hosting_checkout_intents (id,hosted_site_id,plan_code,status,expires_at,created_at,updated_at) VALUES (?,?,?,'pending',?,?,?)").bind('intent_expiry_1','site_expiry_1','starter',new Date(Date.now()+86400000).toISOString(),stamp,stamp),
+  ]);
+  const expired = {id:'evt_expiry_1',object:'event',type:'checkout.session.expired',livemode:true,data:{object:{
+    id:'cs_expiry_1',object:'checkout.session',metadata:{hosting_site_id:'site_expiry_1',hosting_checkout_intent_id:'intent_expiry_1'}
+  }}};
+  assert.equal((await sendEvent(env,expired)).status,200);
+  const intent = await env.DB.prepare('SELECT status,stripe_session_id FROM hosting_checkout_intents WHERE id=?').bind('intent_expiry_1').first();
+  assert.deepEqual(intent,{status:'failed',stripe_session_id:'cs_expiry_1'});
+});
