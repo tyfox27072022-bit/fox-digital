@@ -198,3 +198,38 @@ test('an expired hosting checkout releases a reservation even if Stripe webhook 
   assert.equal(intent.status,'failed');
   assert.equal(intent.stripe_session_id,'cs_expiry_1');
 });
+
+
+test('subscription webhooks cannot attach an unreserved subscription or change its customer/site identity', async () => {
+  const env = envForTest();
+  const stamp = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO leads (id,business_name,contact_name,email,service_type,source,intake,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').bind('lead_identity_1','Identity Bakery','Buyer','identity@example.com','website','checkout','{}',stamp,stamp),
+    env.DB.prepare('INSERT INTO projects (id,lead_id,type,title,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind('proj_identity_1','lead_identity_1','website','Identity Bakery',stamp,stamp),
+    env.DB.prepare("INSERT INTO hosted_sites (id,project_id,slug,status,plan_code,created_at,updated_at,manage_token_hash) VALUES (?,?,?,'active','starter',?,?,?)").bind('site_identity_1','proj_identity_1','identity-bakery',stamp,stamp,'f'.repeat(64)),
+  ]);
+
+  const unreserved = {id:'evt_identity_unreserved',object:'event',type:'customer.subscription.created',livemode:true,data:{object:{
+    id:'sub_unreserved_1',object:'subscription',customer:'cus_attacker_1',status:'active',
+    metadata:{hosting_site_id:'site_identity_1',plan_code:'starter'}
+  }}};
+  assert.equal((await sendEvent(env,unreserved)).status,200);
+  assert.equal(await env.DB.prepare('SELECT COUNT(*) AS n FROM hosting_subscriptions').then(r=>r.first()).then(r=>r.n),0,
+    'subscription without a matching checkout intent must not be attached');
+
+  await env.DB.prepare("INSERT INTO hosting_checkout_intents (id,hosted_site_id,plan_code,status,expires_at,created_at,updated_at) VALUES (?,?,?,'created',?,?,?)")
+    .bind('intent_identity_1','site_identity_1','starter',new Date(Date.now()+86400000).toISOString(),stamp,stamp).run();
+  const valid = {id:'evt_identity_valid',object:'event',type:'customer.subscription.created',livemode:true,data:{object:{
+    id:'sub_identity_1',object:'subscription',customer:'cus_real_1',status:'active',
+    metadata:{hosting_site_id:'site_identity_1',plan_code:'starter',hosting_checkout_intent_id:'intent_identity_1'}
+  }}};
+  assert.equal((await sendEvent(env,valid)).status,200);
+  assert.equal((await env.DB.prepare('SELECT stripe_customer_id FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_identity_1').first()).stripe_customer_id,'cus_real_1');
+
+  const swapped = {...valid,id:'evt_identity_swapped',type:'customer.subscription.updated',data:{object:{
+    ...valid.data.object,customer:'cus_other_1',metadata:{...valid.data.object.metadata,hosting_site_id:'site_identity_1'}
+  }}};
+  assert.equal((await sendEvent(env,swapped)).status,200);
+  assert.equal((await env.DB.prepare('SELECT stripe_customer_id FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_identity_1').first()).stripe_customer_id,'cus_real_1',
+    'an existing subscription must remain bound to its original Stripe customer');
+});
