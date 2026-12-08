@@ -105,7 +105,6 @@ test('security: auth, validation, lockout, CORS, injection', async () => {
   assert.equal((await call(env, 'GET', '/api/overview', null, ownerApi.token)).status, 403, 'non-owner sessions cannot use private routes');
   await env.DB.prepare("UPDATE users SET role='owner' WHERE email='owner@example.com'").run();
   assert.equal((await call(env, 'POST', '/api/auth/setup', { setupToken: 'nope', email: 'a@b.com', password: 'x'.repeat(14) })).status, 403);
-  await owner(env);
   assert.equal((await call(env, 'POST', '/api/auth/setup', { setupToken: env.SETUP_TOKEN, email: 'two@example.com', password: 'x'.repeat(14) })).status, 409);
   const stored = await env.DB.prepare('SELECT password_hash FROM users').first();
   assert.match(stored.password_hash, /^pbkdf2\$100000\$/);
