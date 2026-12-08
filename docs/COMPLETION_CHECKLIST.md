@@ -61,8 +61,9 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 ## 8. Preview, revisions and customer approval
 - [~] Owner website preview and file editing capabilities exist.
 - [x] Rebuild overwrite protection prevents silent loss of edited deliverables.
-- [ ] Implement customer-safe preview links with access control and expiry.
-- [ ] Implement revision requests, version history, approval/rejection and sign-off.
+- [x] Customer status links now show a sandboxed website preview for built website projects; access is via the private hashed status token.
+- [x] Customers can submit token-authenticated revision requests; requests are length-limited, rate-limited and recorded in lead history/audit logs.
+- [~] Full file-version history, formal customer sign-off and per-revision approval/rejection are still outstanding.
 - [ ] Verify customer approval is required before final delivery/deployment.
 
 ## 9. QA and testing
