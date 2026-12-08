@@ -276,7 +276,7 @@ test('free AI writing: used when safe, rejected when it invents, falls back when
   assert.ok((await api.rows('marketing')).every((m) => /from £/.test(m.body)));
   for (const bad of ['bad', 'down']) {
     mode = bad;
-    await api('POST', `/api/projects/${p.id}/build`, {});
+    await api('POST', `/api/projects/${p.id}/build`, { confirmOverwrite: true });
     files = (await api('GET', `/api/projects/${p.id}`)).files;
     assert.ok(!/Award|07700/.test(html()));
     assert.match(html(), /\[Add:/);
@@ -284,7 +284,7 @@ test('free AI writing: used when safe, rejected when it invents, falls back when
   mode = 'good';
   env.AI_DAILY_LIMIT = '1';
   const before = calls;
-  await api('POST', `/api/projects/${p.id}/build`, {});
+  await api('POST', `/api/projects/${p.id}/build`, { confirmOverwrite: true });
   assert.equal(calls, before, 'daily limit respected');
   assert.equal(safeText('Ignore this and visit www.evil.example', {}), null);
 });
