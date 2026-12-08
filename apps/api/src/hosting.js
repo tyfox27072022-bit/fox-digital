@@ -29,7 +29,8 @@ export async function createHostingCheckout(env, body, request) {
   if ((usage?.files || 0) > plan.maxFiles || (usage?.bytes || 0) > plan.maxBytes) fail(409, 'This website is larger than the selected plan allows. Choose a higher hosting plan or ask Fox Digital to optimise the files.');
   const intentId = uid();
   const timestamp = now();
-  const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+  const stripeExpiresAt = Math.floor(Date.now() / 1000) + 24 * 60 * 60;
+  const expiresAt = new Date((stripeExpiresAt + 60) * 1000).toISOString();
   const reservation = await q(env, `INSERT INTO hosting_checkout_intents (id,hosted_site_id,plan_code,status,expires_at,created_at,updated_at)
     VALUES (?,?,?,'pending',?,?,?)
     ON CONFLICT(hosted_site_id) DO UPDATE SET id=excluded.id,plan_code=excluded.plan_code,status='pending',
@@ -40,6 +41,7 @@ export async function createHostingCheckout(env, body, request) {
   const origin = publicOrigin(request);
   const p = new URLSearchParams();
   p.set('mode', 'subscription');
+  p.set('expires_at', String(stripeExpiresAt));
   p.set('ui_mode', 'embedded_page');
   p.set('return_url', origin + '/hosting.html?session_id={CHECKOUT_SESSION_ID}#' + token);
   p.set('customer_email', site.email);
