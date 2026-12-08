@@ -114,7 +114,7 @@ test('security: auth, validation, lockout, CORS, injection', async () => {
   assert.equal(secure.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(secure.headers.get('x-frame-options'), 'DENY');
   assert.equal(secure.headers.get('referrer-policy'), 'no-referrer');
-  assert.equal(secure.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=());
+  assert.equal(secure.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
   assert.equal(secure.headers.get('cross-origin-resource-policy'), 'same-origin');
   assert.equal(secure.headers.get('strict-transport-security'), 'max-age=31536000');
   for (let i = 0; i < 5; i++) await call(env, 'POST', '/api/public/intake', enquiry());
