@@ -195,5 +195,6 @@ test('an expired hosting checkout releases a reservation even if Stripe webhook 
   }}};
   assert.equal((await sendEvent(env,expired)).status,200);
   const intent = await env.DB.prepare('SELECT status,stripe_session_id FROM hosting_checkout_intents WHERE id=?').bind('intent_expiry_1').first();
-  assert.deepEqual(intent,{status:'failed',stripe_session_id:'cs_expiry_1'});
+  assert.equal(intent.status,'failed');
+  assert.equal(intent.stripe_session_id,'cs_expiry_1');
 });
