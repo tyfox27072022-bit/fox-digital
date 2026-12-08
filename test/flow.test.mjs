@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../apps/api/src/index.js';
 import { STEPS, CRON, CRON_GROUPS, runStep, adCopy, autoQuote, CHANNELS } from '../apps/api/src/agents.js';
-import { qaCheck, buildWebsite } from '../apps/api/src/builders.js';
+import { qaCheck, buildWebsite, buildAutomation } from '../apps/api/src/builders.js';
 import { SERVICES, depositFor } from '../packages/shared/pricing.js';
 import { createD1 } from '../scripts/d1-shim.mjs';
 import { DEFAULT_MODEL, safeText } from '../apps/api/src/ai.js';
@@ -435,4 +435,27 @@ test('delayed embedded checkout events update only their matching unpaid order',
   const lateFailure = await send('checkout.session.async_payment_failed', 'unpaid');
   assert.equal(lateFailure.status, 200);
   assert.equal((await env.DB.prepare('SELECT status FROM checkout_orders WHERE id=?').bind(orderId).first()).status, 'paid');
+});
+
+test('automation deliverables retain the full customer brief and avoid unapproved outbound email', () => {
+  const files = buildAutomation({
+    business_name: 'Example Studio',
+    intake: {
+      goals: 'Reduce manual booking admin',
+      requirements: {
+        mini_crm: { workflow: 'Track enquiries from first contact to paid', customerFields: 'Name, email, requested service', stages: 'New, contacted, booked, complete' },
+        automation: { task: 'Create a follow-up task when a new enquiry arrives', tools: 'Google Sheets' },
+      },
+    },
+  });
+  const brief = files.find((f) => f.path === 'client-brief.md').content;
+  const plan = files.find((f) => f.path === 'automation-plan.md').content;
+  const code = files.find((f) => f.path === 'Code.gs').content;
+  assert.match(brief, /Track enquiries from first contact to paid/);
+  assert.match(brief, /Name, email, requested service/);
+  assert.match(brief, /Create a follow-up task when a new enquiry arrives/);
+  assert.match(plan, /not a deployed integration/);
+  assert.match(code, /Intentionally no outbound email/);
+  assert.doesNotMatch(code, /MailApp\\.sendEmail/);
+  assert.equal(qaCheck('automation', files).passed, true);
 });
