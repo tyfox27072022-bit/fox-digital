@@ -259,7 +259,7 @@ async function workforce() {
       h('h3', {}, 'CEO / Business Orchestrator'),
       h('p', { class: 'muted' }, `Safety policy: monthly budget £${(Number(policy.policy.monthly_budget_pence || 0) / 100).toFixed(2)}; provider calls ${policy.policy.provider_calls_enabled === '1' ? 'enabled' : 'disabled'}; external actions ${policy.policy.external_actions_enabled === '1' ? 'enabled' : 'disabled'}; production deployments ${policy.policy.production_deployments_enabled === '1' ? 'enabled' : 'disabled'}.`),
       h('h4', {}, 'Agent permission matrix — default deny'),
-      table([['Agent', (p) => p.agent_code], ['Permission', (p) => p.permission_code.replace(/_/g, ' ')], ['Enabled', (p) => pill(p.enabled ? 'enabled' : 'denied')]], policy.permissions),
+      table([['Agent', (p) => p.agent_code], ['Permission', (p) => p.permission_code.replace(/_/g, ' ')], ['Enabled', (p) => pill(p.enabled ? 'enabled' : 'denied')], ['Owner control', (p) => ['read_business_data', 'write_internal_drafts'].includes(p.permission_code) ? act(p.enabled ? 'Disable' : 'Enable', () => api(`/api/orchestrator/policy/permissions/${p.agent_code}/${p.permission_code}`, { enabled: !p.enabled }), { cls: 'ghost', done: p.enabled ? 'Permission disabled' : 'Permission enabled' }) : 'Locked until safeguards exist']], policy.permissions),
       h('p', {}, `${board.queued} queued tasks. The scheduler advances at most one CEO task per business-cycle invocation.`),
       act('Run next CEO task', () => api('/api/orchestrator/run'), { done: 'Next task processed' }),
       goalForm),
