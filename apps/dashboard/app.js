@@ -178,13 +178,13 @@ const hostingPage = async (o) => {
 const discordPage = async (o) => [h('p', {}, o.discordBot ? 'Bot token is configured. Live setup is available inside an accepted Discord project.' : 'No bot token configured: plans only. See docs/DISCORD.md.'), projectTable((await list('projects')).filter((p) => p.type === 'discord'))];
 
 async function projectPage(o, id) {
-  const { project: p, files, hosting, discordLive } = await api(`/api/projects/${id}`);
+  const { project: p, files, hosting, discordLive, versions = [], signedOff } = await api(`/api/projects/${id}`);
   const report = p.qa_report && JSON.parse(p.qa_report);
   const index = files.find((f) => f.path === 'index.html');
   const css = files.find((f) => f.path === 'styles.css')?.content || '';
   const locked = p.status === 'delivered';
   return [h('p', {}, h('a', { class: 'muted', href: '#projects' }, '← All projects'), ' · ', h('a', { class: 'muted', href: `#lead/${p.lead_id}` }, 'Lead')),
-    h('div', { class: 'row' }, h('strong', {}, p.title), pill(p.status), !p.customer_id && pill('customer not accepted')),
+    h('div', { class: 'row' }, h('strong', {}, p.title), pill(p.status), !p.customer_id && pill('customer not accepted'), p.type === 'website' && signedOff && pill('customer approved')),
     h('p', { class: 'row' }, !locked && act(files.length ? 'Rebuild (overwrites edits)' : 'Build deliverables', async () => { const confirmOverwrite = files.length > 0; if (confirmOverwrite && !confirm('Rebuild and overwrite your edits? This replaces the current generated files.')) return false; await api(`/api/projects/${id}/build`, { confirmOverwrite }); }),
       !locked && files.length > 0 && act('Run QA', () => api(`/api/projects/${id}/qa`, {})),
       files.length > 0 && act('Download ZIP', () => download(zip(files), `${p.title.replace(/[^a-z0-9]+/gi, '-')}.zip`), { refresh: false, cls: 'ghost' }),
@@ -195,6 +195,7 @@ async function projectPage(o, id) {
     report && h('div', { class: 'card' }, h('strong', {}, report.passed ? 'QA passed' : 'QA failed'), [...report.errors.map((e) => h('p', {}, pill('failed'), ' ', e)), ...report.warnings.map((w) => h('p', {}, pill('pending'), ' ', w))]),
     index && [h('h3', {}, 'Preview'), h('iframe', { sandbox: '', title: 'Website preview', srcdoc: index.content.replace('<link rel="stylesheet" href="styles.css">', () => `<style>${css}</style>`) })],
     p.type === 'discord' && discordLive && !locked && [h('h3', {}, 'Live Discord setup'), form([field('Server (guild) ID', 'guildId', { value: p.guild_id || '', required: true }), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'confirm', required: true }), 'The server owner has authorised these changes')], 'Create roles and channels', async (v) => { const r = await api(`/api/projects/${id}/provision`, { guildId: v.guildId.trim(), confirm: v.confirm === 'on' }); toast(`Created ${r.created.length}. Remaining ${r.remaining}.`); })],
+    !locked && versions.length > 0 && h('details', {}, h('summary', {}, `Earlier versions (${versions.length})`), versions.map((v) => h('div', { class: 'row' }, h('span', {}, `${when(v.created_at)} · ${v.reason}`), act('Restore', async () => { if (!confirm('Replace the current files with this version? The current files are saved first.')) return false; await api(`/api/projects/${id}/restore`, { versionId: v.id, confirm: true }); }, { cls: 'ghost', done: 'Restored. Run QA again.' })))),
     h('h3', {}, 'Files'), files.map((f) => { const area = h('textarea', { class: 'code', 'aria-label': f.path, readonly: locked }, f.content); return h('details', {}, h('summary', {}, f.path), area, h('div', { class: 'row' }, !locked && act('Save file', () => api(`/api/projects/${id}/file`, { path: f.path, content: area.value }), { done: 'Saved. Run QA again.' }), act('Copy', () => copy(area.value), { refresh: false, cls: 'ghost' }))); })];
 }
 
@@ -245,12 +246,12 @@ async function approvals() {
     pending.map((a) => {
       const box = h('div');
       const url = h('input', { type: 'url', placeholder: 'https://client-site.pages.dev', 'aria-label': 'Live URL' });
-      const ack = h('input', { type: 'checkbox' }), dep = h('input', { type: 'checkbox' });
+      const ack = h('input', { type: 'checkbox' }), dep = h('input', { type: 'checkbox' }), offline = h('input', { type: 'checkbox' });
       const warnings = JSON.parse(a.payload).warnings || [];
       return h('div', { class: 'card', style: 'margin-bottom:.7rem' }, h('div', { class: 'row' }, h('strong', {}, a.title), pill(a.type)),
-        a.type === 'deploy_handover' && [h('label', {}, 'Live URL (required for websites)', url), warnings.length > 0 && h('p', {}, 'Warnings: ' + warnings.join('; ')), h('label', { class: 'check' }, ack, 'I have checked any QA warnings'), h('label', { class: 'check' }, dep, 'Hand over even if the deposit is unpaid')], box,
+        a.type === 'deploy_handover' && [h('label', {}, 'Live URL (required for websites)', url), warnings.length > 0 && h('p', {}, 'Warnings: ' + warnings.join('; ')), h('label', { class: 'check' }, ack, 'I have checked any QA warnings'), h('label', { class: 'check' }, dep, 'Hand over even if the deposit is unpaid'), h('label', { class: 'check' }, offline, 'Websites: I hold the customer\'s written approval (not given on their status page)')], box,
         h('div', { class: 'row' }, act('View details', () => detail(a, box), { refresh: false, cls: 'ghost' }),
-          act('Approve', () => api(`/api/approvals/${a.id}`, { approve: true, liveUrl: url.value.trim(), acknowledgeWarnings: ack.checked, allowUnpaidDeposit: dep.checked }), { done: 'Approved' }),
+          act('Approve', () => api(`/api/approvals/${a.id}`, { approve: true, liveUrl: url.value.trim(), acknowledgeWarnings: ack.checked, allowUnpaidDeposit: dep.checked, approvedOutsidePortal: offline.checked }), { done: 'Approved' }),
           act('Reject', () => api(`/api/approvals/${a.id}`, { approve: false }), { cls: 'danger', done: 'Rejected' })));
     }),
     h('h3', {}, 'History'), table([['Title', (a) => a.title], ['Status', (a) => pill(a.status)], ['Decided', (a) => when(a.decided_at)]], rows.filter((a) => a.status !== 'pending'))];

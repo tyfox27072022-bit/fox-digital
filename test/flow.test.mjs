@@ -74,6 +74,13 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   await api.approve('deploy_handover', { liveUrl: 'https://bakery.pages.dev', acknowledgeWarnings: true }, 409); // deposit unpaid
   let invoices = await api.rows('invoices');
   await api('POST', `/api/invoices/${invoices[0].id}/payment`, { amount: invoices[0].amount, method: 'bank' });
+  await api.approve('deploy_handover', { liveUrl: 'https://bakery.pages.dev', acknowledgeWarnings: true }, 409); // customer has not approved
+  const review = (await call(env, 'POST', '/api/public/status', { token: clientToken })).data.project.preview;
+  assert.equal(review.canApprove, true);
+  assert.ok(review.pages.some((pg) => pg.path === 'menu.html'), 'multi-page preview');
+  assert.equal((await call(env, 'POST', '/api/public/approve', { token: clientToken, version: 'stale', confirm: true })).status, 409);
+  assert.equal((await call(env, 'POST', '/api/public/approve', { token: 'not-a-token', version: review.version, confirm: true })).status, 404);
+  assert.equal((await call(env, 'POST', '/api/public/approve', { token: clientToken, version: review.version, confirm: true })).status, 200);
   await api.approve('deploy_handover', { liveUrl: 'https://bakery.pages.dev', acknowledgeWarnings: true });
 
   invoices = await api.rows('invoices');
@@ -92,6 +99,8 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   const live = await worker.fetch(new Request(hosted.url), env);
   assert.equal(live.status, 200);
   assert.match(await live.text(), /Test Bakery/);
+  for (const path of ['menu.html', 'styles.css']) assert.equal((await worker.fetch(new Request(hosted.url + path), env)).status, 200, path);
+  for (const path of ['README.md', 'ACCESS.txt', 'SEO-CHECKLIST.md']) assert.equal((await worker.fetch(new Request(hosted.url + path), env)).status, 404, `${path} must stay private`);
   const siteRecord = (await api.rows('hosted_sites'))[0];
   await api('POST', `/api/hosting/${siteRecord.id}/status`, { status: 'suspended' });
   assert.equal((await worker.fetch(new Request(hosted.url), env)).status, 404);

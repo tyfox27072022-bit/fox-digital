@@ -8,6 +8,7 @@ import { provision } from './discord.js';
 import { handleDiscordInteraction } from './discord-interactions.js';
 import { invoiceHtml } from './invoice.js';
 import { ask, askDetailed, callsToday, dailyLimit, providerStatus } from './ai.js';
+import { isPublicSiteFile, projectFiles, filesHash, snapshotStmts } from './versions.js';
 import { handleStripeWebhook, retryCheckoutFulfilment } from './stripe.js';
 import { createEmbeddedCheckout, getCheckoutOrder } from './checkout.js';
 import { getPublicHostingSite, createHostingCheckout, createHostingPortal, normalizeCustomDomain, expireHostingGrace } from './hosting.js';
@@ -123,13 +124,25 @@ route('POST', '/api/public/status', async ({ env, body }) => {
   const lead = await one(env, 'SELECT id, business_name, stage, created_at FROM leads WHERE status_token_hash=?', hash);
   if (!lead) fail(404, 'No enquiry found for that link');
   const quote = await one(env, "SELECT items, total, deposit, status FROM quotes WHERE lead_id=? AND status IN ('sent','accepted') ORDER BY updated_at DESC LIMIT 1", lead.id);
-  const project = await one(env, 'SELECT p.id, p.type, p.status, (SELECT url FROM website_deployments WHERE project_id=p.id ORDER BY created_at DESC LIMIT 1) AS url FROM projects p WHERE lead_id=?', lead.id);
+  const project = await one(env, 'SELECT p.id, p.type, p.status, p.customer_id, (SELECT url FROM website_deployments WHERE project_id=p.id ORDER BY created_at DESC LIMIT 1) AS url FROM projects p WHERE lead_id=?', lead.id);
   const invoices = project ? await all(env, "SELECT id, number, amount, status FROM invoices WHERE project_id=? AND status IN ('issued','paid','refunded')", project.id) : [];
   const progress = !project ? null : project.status === 'delivered' ? 'Delivered' : quote?.status === 'accepted' ? 'In progress' : 'Being prepared';
-  const previewFiles = project && project.type === 'website' && ['built','qa_passed'].includes(project.status)
-    ? await all(env, "SELECT path,content FROM deliverables WHERE project_id=? AND path IN ('index.html','styles.css')", project.id) : [];
-  const preview = previewFiles.some((f) => f.path === 'index.html')
-    ? { html: previewFiles.find((f) => f.path === 'index.html').content, css: previewFiles.find((f) => f.path === 'styles.css')?.content || '' } : null;
+  let preview = null;
+  if (project && project.type === 'website' && ['built', 'ready'].includes(project.status)) {
+    const files = await projectFiles(env, project.id);
+    const index = files.find((f) => f.path === 'index.html');
+    if (index) {
+      const version = await filesHash(files);
+      const approved = await one(env, 'SELECT created_at FROM customer_signoffs WHERE project_id=? AND files_hash=?', project.id, version);
+      preview = {
+        html: index.content, css: files.find((f) => f.path === 'styles.css')?.content || '',
+        pages: files.filter((f) => f.path.endsWith('.html')).map((f) => ({ path: f.path, html: f.content })),
+        version, approvedAt: approved?.created_at || null,
+        // Only an accepted customer can sign off, and only once the checks have passed.
+        canApprove: !approved && !!project.customer_id && project.status === 'ready',
+      };
+    }
+  }
   const revisionRequests = project ? await all(env, "SELECT detail,created_at FROM lead_interactions WHERE lead_id=? AND kind='customer_revision' ORDER BY created_at DESC LIMIT 10", lead.id) : [];
   return {
     business: lead.business_name, received: lead.created_at, stage: lead.stage,
@@ -156,6 +169,24 @@ route('POST', '/api/public/revision-request', async ({ env, body, request }) => 
   await env.DB.batch([
     q(env, "INSERT INTO lead_interactions (id,lead_id,kind,detail,created_at) VALUES (?,?, 'customer_revision', ?,?)", uid(), lead.id, detail, now()),
     auditStmt(env, 'customer', 'project.revision_requested', project.id),
+  ]);
+  return { ok: true };
+}, { open: true });
+
+route('POST', '/api/public/approve', async ({ env, body, request }) => {
+  const hash = await L.sha256(text(body.token, 'Token', { max: 100, required: true }));
+  const lead = await one(env, 'SELECT id FROM leads WHERE status_token_hash=?', hash);
+  if (!lead) fail(404, 'This private customer link is invalid');
+  await enforcePublicRateLimit(env, request, 'approve', lead.id, 10);
+  if (body.confirm !== true) fail(400, 'Confirm that you approve this version');
+  const project = await one(env, "SELECT id FROM projects WHERE lead_id=? AND type='website' AND status='ready' AND customer_id IS NOT NULL", lead.id);
+  if (!project) fail(409, 'There is nothing ready for approval yet');
+  const version = await filesHash(await projectFiles(env, project.id));
+  if (body.version !== version) fail(409, 'The website has changed since you opened this page. Reload and review it again.');
+  await env.DB.batch([
+    q(env, 'INSERT OR IGNORE INTO customer_signoffs (id,project_id,files_hash,created_at) VALUES (?,?,?,?)', uid(), project.id, version, now()),
+    q(env, "INSERT INTO lead_interactions (id,lead_id,kind,detail,created_at) VALUES (?,?,'customer_approval',?,?)", uid(), lead.id, 'Customer approved website version ' + version.slice(0, 12), now()),
+    auditStmt(env, 'customer', 'project.approved', `${project.id} ${version.slice(0, 12)}`),
   ]);
   return { ok: true };
 }, { open: true });
@@ -446,6 +477,8 @@ route('GET', '/api/projects/:id', async ({ env, params }) => ({
   project: await getProject(env, params.id),
   files: await all(env, 'SELECT path, content, updated_at FROM deliverables WHERE project_id=? ORDER BY path', params.id),
   hosting: await one(env, 'SELECT id,slug,status,plan_code,created_at,updated_at FROM hosted_sites WHERE project_id=?', params.id),
+  versions: await all(env, 'SELECT id,reason,created_at FROM deliverable_versions WHERE project_id=? ORDER BY created_at DESC, rowid DESC', params.id),
+  signedOff: !!(await one(env, 'SELECT 1 AS x FROM customer_signoffs WHERE project_id=? AND files_hash=?', params.id, await filesHash(await projectFiles(env, params.id)))),
   discordLive: !!env.DISCORD_BOT_TOKEN,
 }));
 const notStopped = async (env) => { if (await L.isStopped(env)) fail(423, 'Emergency stop is on'); };
@@ -467,13 +500,34 @@ route('POST', '/api/projects/:id/file', async ({ env, params, body }) => {
       fail(409, 'This edit would exceed the active hosting plan limits. Upgrade the plan or optimise the website files first.');
     }
   }
-  const r = await run(env, 'UPDATE deliverables SET content=?, updated_at=? WHERE project_id=? AND path=?', body.content, now(), p.id, path);
-  if (!r.meta.changes) fail(404, 'File not found');
+  const before = await projectFiles(env, p.id);
+  if (!before.some((f) => f.path === path)) fail(404, 'File not found');
+  await env.DB.batch([
+    ...snapshotStmts(env, p.id, `Before editing ${path}`, before),
+    q(env, 'UPDATE deliverables SET content=?, updated_at=? WHERE project_id=? AND path=?', body.content, now(), p.id, path),
+  ]);
   // Any edit invalidates QA and a waiting handover request.
   await env.DB.batch([
     q(env, "UPDATE projects SET status='built', qa_report=NULL, updated_at=? WHERE id=?", now(), p.id),
     q(env, "UPDATE approvals SET status='superseded', decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending'", now(), p.id),
     auditStmt(env, 'owner', 'project.file_edited', `${p.id} ${body.path}`),
+  ]);
+  return { ok: true };
+});
+route('POST', '/api/projects/:id/restore', async ({ env, params, body }) => {
+  await notStopped(env);
+  const p = await getProject(env, params.id);
+  if (p.status === 'delivered') fail(409, 'Delivered projects are locked');
+  if (body.confirm !== true) fail(400, 'Confirm that you want to replace the current files');
+  const version = await one(env, 'SELECT files FROM deliverable_versions WHERE id=? AND project_id=?', text(body.versionId, 'Version', { max: 50, required: true }), p.id) || fail(404, 'Version not found');
+  const current = await projectFiles(env, p.id);
+  await env.DB.batch([
+    ...snapshotStmts(env, p.id, 'Before restore', current),
+    q(env, 'DELETE FROM deliverables WHERE project_id=?', p.id),
+    ...JSON.parse(version.files).map((f) => q(env, 'INSERT INTO deliverables (id,project_id,path,content,updated_at) VALUES (?,?,?,?,?)', uid(), p.id, f.path, f.content, now())),
+    q(env, "UPDATE projects SET status='built', qa_report=NULL, updated_at=? WHERE id=?", now(), p.id),
+    q(env, "UPDATE approvals SET status='superseded', decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending'", now(), p.id),
+    auditStmt(env, 'owner', 'project.version_restored', p.id),
   ]);
   return { ok: true };
 });
@@ -517,7 +571,7 @@ route('POST', '/api/projects/:id/host', async ({ env, params, body, request }) =
   const id = existing?.id || uid();
   const timestamp = now();
   const origin = L.publicOrigin(request);
-  const url = origin + '/hosted/' + slug + '/';
+  const url = new URL(request.url).origin + '/hosted/' + slug + '/';
   const manageToken = L.randomToken(32);
   const manageTokenHash = await L.sha256(manageToken);
   const planCode = existingSub?.plan_code || (existing?.plan_code === 'free' ? 'free' : 'pending');
@@ -695,7 +749,7 @@ async function serveHostedSite(request, env) {
     catch { return new Response('Not found', { status: 404 }); }
   }
   if (path.endsWith('/')) path += 'index.html';
-  if (!path || path.split('/').some((part) => !part || part === '.' || part === '..') || !/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,119}$/.test(path)) return new Response('Not found', { status: 404 });
+  if (!path || !isPublicSiteFile(path) || path.split('/').some((part) => !part || part === '.' || part === '..') || !/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,119}$/.test(path)) return new Response('Not found', { status: 404 });
   const billingActive = site?.plan_code === 'free'
     || ['active', 'trialing'].includes(site?.subscription_status)
     || (site?.subscription_status === 'past_due' && site?.grace_until && site.grace_until > now());

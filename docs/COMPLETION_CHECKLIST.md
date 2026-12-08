@@ -21,8 +21,8 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 ## 2. Public website and customer experience
 - [~] Public website and enquiry intake exist.
 - [~] Privacy acceptance and basic abuse/rate limiting exist on public intake.
-- [ ] Complete accessibility, mobile, browser and content review.
-- [ ] Complete public FAQ, service boundaries, delivery timelines and support expectations.
+- [~] Chromium checks at 375, 768 and 1366 px: no overflow, unlabelled fields or broken internal links. Contrast, screen reader and other browsers not checked.
+- [~] Help and support page added; standard delivery timelines still need an owner decision.
 
 ## 3. Customer accounts, sign-in and access
 - [~] Owner authentication and session protections exist; do not replace without a verified reason.
@@ -42,7 +42,8 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [~] Website, landing, Discord, automation and maintenance project types have builders/scaffolds.
 - [x] Automation intake requirements are preserved in a client brief and implementation plan.
 - [x] Automation starter scaffold does not send unapproved outbound email.
-- [ ] Expand builders into complete, service-specific deliverables and multi-page websites.
+- [x] Website services other than landing pages build separate pages; QA checks every page and page link.
+- [ ] Complete service-specific deliverables for the remaining services.
 - [ ] Add robust runtime/browser QA beyond heuristic file checks.
 - [ ] Define clear completion criteria and acceptance tests for each service.
 
@@ -63,8 +64,10 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [x] Rebuild overwrite protection prevents silent loss of edited deliverables.
 - [x] Customer status links now show a sandboxed website preview for built website projects; access is via the private hashed status token.
 - [x] Customers can submit token-authenticated revision requests; requests are length-limited, rate-limited and recorded in lead history/audit logs.
-- [~] Full file-version history, formal customer sign-off and per-revision approval/rejection are still outstanding.
-- [ ] Verify customer approval is required before final delivery/deployment.
+- [x] The last 10 file versions are kept and can be restored.
+- [x] Customers approve an exact website version; any later change needs a new approval.
+- [~] Per-revision accept/reject tracking is still outstanding.
+- [x] Website handover requires customer approval, or the owner's logged record of written approval.
 
 ## 9. QA and testing
 - [x] CI runs tests and build on Ubuntu and Windows; latest run passed (run #48079929661; both Ubuntu and Windows).
@@ -99,7 +102,7 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [x] Subscription updates persist the billing-period end and scheduled-cancellation flag; scheduled cancellation keeps service active until Stripe confirms cancellation.
 - [x] A cancelled hosting subscription can be restarted only through a fresh reserved checkout and a different paid Stripe subscription; old subscription events remain terminal.
 - [~] Cancellation, failed-payment, grace-expiry and out-of-order webhook paths have regression coverage; renewal and full billing reconciliation audit remain open.
-- [ ] Document customer DNS, SSL, backups, restore and hosting support procedures.
+- [~] Backup, restore and hosting-end procedures are in RUNBOOK.md (restore untested). DNS instructions still open.
 
 ## 13. Payments on customers' own websites
 - [ ] Design customer-owned payment processing so funds do not route through Fox Digital's own Stripe account.
@@ -169,6 +172,12 @@ Fox Digital is complete only when:
 - Automation client brief and implementation-plan preservation.
 - Safe automation starter scaffold with outbound email disabled pending approval.
 - Explicit confirmation before rebuilding projects with existing deliverables.
+
+## Added 8 December (branch claude/completion-checklist)
+- Hosted sites no longer serve briefs, checklists or access notes.
+- Hosted site links point at the Worker, which is what serves them.
+- Pages preview builds can no longer call the live API.
+- See RUNBOOK.md and OWNER_DECISIONS.md.
 
 ## Release boundary
 This checklist tracks branch work only. A passing CI run does not mean production has been deployed. No production deployment, production database migration, live Stripe configuration change, customer communication, paid service activation or destructive production action is authorised by this checklist.

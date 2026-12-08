@@ -22,11 +22,40 @@
     if (d.project && d.project.preview) {
       box.append(el('h3', 'Website preview'));
       var frame = el('iframe'); frame.title = 'Your website preview'; frame.setAttribute('sandbox', ''); frame.referrerPolicy = 'no-referrer';
-      var html = d.project.preview.html;
-      var css = (d.project.preview.css || '').replace(/<\\/style/gi, '<\\\\/style');
-      html = html.replace('<link rel="stylesheet" href="styles.css">', '<style>' + css + '</style>');
-      frame.srcdoc = html; frame.style.width = '100%'; frame.style.minHeight = '420px'; frame.style.border = '1px solid #ccc'; frame.style.borderRadius = '8px';
+      var css = (d.project.preview.css || '').replace(/<\/style/gi, '<\\/style');
+      var show = function (html) {
+        // Page links are switched with the buttons above; inside the sandbox they would leave the preview.
+        frame.srcdoc = html.replace('<link rel="stylesheet" href="styles.css">', function () { return '<style>' + css + '</style>'; })
+          .replace(/href="[^"#:]+\.html"/g, 'href="#"');
+      };
+      var pages = d.project.preview.pages || [{ path: 'index.html', html: d.project.preview.html }];
+      pages.sort(function (a, b) { return (b.path === 'index.html') - (a.path === 'index.html'); });
+      if (pages.length > 1) {
+        var bar = el('p');
+        pages.forEach(function (p) {
+          var b = el('button', p.path === 'index.html' ? 'Home' : p.path.replace(/\.html$/, '').replace(/-/g, ' '));
+          b.type = 'button'; b.className = 'button'; b.style.margin = '0 .5rem .5rem 0';
+          b.onclick = function () { show(p.html); };
+          bar.append(b);
+        });
+        box.append(bar);
+      }
+      show(d.project.preview.html);
+      frame.style.width = '100%'; frame.style.minHeight = '420px'; frame.style.border = '1px solid #ccc'; frame.style.borderRadius = '8px';
       box.append(frame);
+    }
+    if (d.project && d.project.preview && d.project.preview.approvedAt) {
+      box.append(el('p', 'You approved this version on ' + new Date(d.project.preview.approvedAt).toLocaleDateString('en-GB') + '.'));
+    }
+    if (d.project && d.project.preview && d.project.preview.canApprove) {
+      var approve = el('button', 'Approve this version'); approve.type = 'button'; approve.className = 'button';
+      approve.onclick = async function () {
+        if (!confirm('Approve this version of your website for delivery?')) return;
+        approve.disabled = true;
+        try { await post('/api/public/approve', { token: token, version: d.project.preview.version, confirm: true }); location.reload(); }
+        catch (e) { approve.disabled = false; box.append(el('p', e.message || 'Could not record your approval.')); }
+      };
+      box.append(el('p', 'Happy with it? Approve it so we can deliver. If not, ask for changes below.'), approve);
     }
     if (d.project && d.project.url && /^https:\/\//.test(d.project.url)) { var a = el('a', d.project.url); a.href = d.project.url; box.append(a); }
     if (d.project && d.project.preview) {

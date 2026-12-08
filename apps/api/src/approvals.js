@@ -2,6 +2,7 @@
 import { q, all, one, run, uid, now, addDays, auditStmt, approvalStmt, httpsUrl, text, fail, isStopped } from './lib.js';
 import { draftInvoice, projectStmt, parseLead } from './agents.js';
 import { projectType } from './builders.js';
+import { hasSignoff } from './versions.js';
 
 const EFFECTS = {
   async external_message(env, a) {
@@ -55,7 +56,11 @@ const EFFECTS = {
     if (p.type === 'website' && !url) fail(400, 'Enter the live https:// URL of the deployed site');
     const deposit = await one(env, "SELECT status FROM invoices WHERE project_id=? AND kind='deposit'", p.id);
     if (deposit && deposit.status !== 'paid' && input.allowUnpaidDeposit !== true) fail(409, 'The deposit invoice is not recorded as paid');
+    // A website needs the customer's sign-off of exactly these files, or the owner's record that it was given in writing.
+    const signedOff = p.type !== 'website' || await hasSignoff(env, p.id);
+    if (!signedOff && input.approvedOutsidePortal !== true) fail(409, 'The customer has not approved this version. Ask them to approve it on their status page, or confirm you hold their written approval.');
     const stmts = [q(env, "UPDATE projects SET status='delivered', updated_at=? WHERE id=?", now(), p.id)];
+    if (!signedOff) stmts.push(auditStmt(env, 'owner', 'project.approval_recorded_outside_portal', p.id));
     if (url) stmts.push(q(env, 'INSERT INTO website_deployments (id, project_id, url, host, created_at) VALUES (?,?,?,?,?)', uid(), p.id, url, new URL(url).hostname, now()));
     await env.DB.batch(stmts);
     await draftInvoice(env, p.id, 'final');

@@ -3,6 +3,7 @@
 import { service, gbp, depositFor } from '../../../packages/shared/pricing.js';
 import { q, all, one, run, uid, now, auditStmt, approvalStmt, getSettings, isStopped, fail } from './lib.js';
 import { build, qaCheck, projectType, websiteSections } from './builders.js';
+import { projectFiles, snapshotStmts } from './versions.js';
 import { websiteCopy, personalNote, adWording } from './ai.js';
 
 export const parseLead = (r) => r && { ...r, intake: JSON.parse(r.intake || '{}') };
@@ -105,7 +106,11 @@ export async function buildProject(env, projectId, { overwrite = false } = {}) {
   const lead = parseLead(row);
   const copy = row.type === 'website' ? await websiteCopy(env, lead, websiteSections(lead)) : null;
   const files = build(row.type, lead, copy);
+  const previous = existingFiles?.total ? await projectFiles(env, projectId) : [];
   await env.DB.batch([
+    ...(previous.length ? snapshotStmts(env, projectId, 'Before rebuild', previous) : []),
+    // A rebuild replaces the whole set, so pages that no longer exist are removed (they stay in the snapshot).
+    ...(previous.length ? [q(env, 'DELETE FROM deliverables WHERE project_id=?', projectId)] : []),
     ...files.map((f) => q(env, 'INSERT INTO deliverables (id, project_id, path, content, updated_at) VALUES (?,?,?,?,?) ON CONFLICT(project_id, path) DO UPDATE SET content=excluded.content, updated_at=excluded.updated_at', uid(), projectId, f.path, f.content, now())),
     q(env, "UPDATE projects SET status='built', qa_report=NULL, updated_at=? WHERE id=?", now(), projectId),
     q(env, "UPDATE approvals SET status='superseded', decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending'", now(), projectId),
