@@ -4,6 +4,7 @@ import worker from '../apps/api/src/index.js';
 import { createD1 } from '../scripts/d1-shim.mjs';
 import { HOSTING_PLANS } from '../packages/shared/pricing.js';
 import { expireHostingGrace } from '../apps/api/src/hosting.js';
+import { runStep } from '../apps/api/src/agents.js';
 
 const envForTest = () => ({
   DB: createD1().migrate(),
@@ -107,4 +108,25 @@ test('hosting plan prices and quotas are defined in GBP pence', () => {
   assert.deepEqual(HOSTING_PLANS.map((p) => [p.code,p.monthly,p.maxFiles,p.maxBytes]), [
     ['starter',999,20,1500000],['business',1999,40,4000000],['premium',2999,40,8000000],
   ]);
+});
+
+
+test('a paid project remains durably recoverable by the scheduled builder if the immediate build wake-up is lost', async () => {
+  const env = envForTest();
+  const ids = { order:'order_recovery_1', lead:'lead_recovery_1', customer:'customer_recovery_1', project:'project_recovery_1', quote:'quote_recovery_1' };
+  const items = [{ code:'landing', name:'Landing Page', amount:7500, monthly:false, requirements:{goals:'Promote our bakery',audience:'Local customers'} }];
+  await env.DB.prepare(`INSERT INTO checkout_orders (id,email,contact_name,business_name,items,total,contract_total,currency,status,created_at,lead_id,customer_id,project_id,quote_id,status_token_hash,fulfilment_status)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(ids.order,'buyer@example.com','Buyer','Recovery Bakery',JSON.stringify(items),7500,7500,'gbp','pending_payment',new Date().toISOString(),ids.lead,ids.customer,ids.project,ids.quote,'c'.repeat(64),'pending').run();
+  const event = { id:'evt_recovery_1', object:'event', type:'checkout.session.completed', livemode:true, data:{object:{
+    id:'cs_recovery_1',object:'checkout.session',mode:'payment',client_reference_id:ids.order,amount_total:7500,currency:'gbp',payment_status:'paid',customer:'cus_recovery_1',metadata:{order_id:ids.order}
+  }}};
+  // Simulate the Worker losing its in-memory waitUntil wake-up. The project
+  // row is already committed as draft and the scheduled builder can recover it.
+  const lostWakeup = { waitUntil() {} };
+  assert.equal((await sendEvent(env,event,lostWakeup)).status,200);
+  assert.equal((await env.DB.prepare('SELECT status FROM projects WHERE id=?').bind(ids.project).first()).status,'draft');
+  const result = await runStep(env,'build','test-cron');
+  assert.equal(result.status,'done');
+  assert.equal((await env.DB.prepare('SELECT status FROM projects WHERE id=?').bind(ids.project).first()).status,'built');
+  assert.ok((await env.DB.prepare('SELECT COUNT(*) AS n FROM deliverables WHERE project_id=?').bind(ids.project).first()).n > 0);
 });
