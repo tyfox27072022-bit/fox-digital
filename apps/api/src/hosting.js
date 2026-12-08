@@ -138,13 +138,24 @@ export async function applyHostingStripeEvent(env, event) {
   }
   const subscriptionId = typeof object.subscription === 'string' ? object.subscription : object.id;
   const eventCreated = Number.isSafeInteger(event?.created) ? event.created : Math.floor(Date.now() / 1000);
-  if (type === 'invoice.paid' && subscriptionId) {
-    const updated = await q(env, `UPDATE hosting_subscriptions SET status='active',last_invoice_id=?,past_due_since=NULL,grace_until=NULL,last_stripe_event_created=?,updated_at=? WHERE stripe_subscription_id=? AND status!='canceled' AND COALESCE(last_stripe_event_created,0)<=?`, object.id || null, eventCreated, now(), subscriptionId, eventCreated).run();
-    return updated.meta.changes > 0;
-  }
-  if (type === 'invoice.payment_failed' && subscriptionId) {
+  if ((type === 'invoice.paid' || type === 'invoice.payment_failed') && subscriptionId) {
+    // Invoice events must match both the subscription and its originally-bound
+    // Stripe customer. A signed but misrouted invoice must not change access.
+    const customerId = typeof object.customer === 'string' ? object.customer : null;
+    if (!customerId) return false;
+    const existing = await one(env, 'SELECT stripe_customer_id,status FROM hosting_subscriptions WHERE stripe_subscription_id=?', subscriptionId);
+    if (!existing || existing.stripe_customer_id !== customerId || existing.status === 'canceled'
+      || (existing.last_stripe_event_created != null && Number(existing.last_stripe_event_created) > eventCreated)) return false;
+    if (type === 'invoice.paid') {
+      const updated = await q(env, `UPDATE hosting_subscriptions SET status='active',last_invoice_id=?,past_due_since=NULL,grace_until=NULL,last_stripe_event_created=?,updated_at=?
+        WHERE stripe_subscription_id=? AND stripe_customer_id=? AND status!='canceled' AND COALESCE(last_stripe_event_created,0)<=?`,
+        object.id || null, eventCreated, now(), subscriptionId, customerId, eventCreated).run();
+      return updated.meta.changes > 0;
+    }
     const grace = new Date(Date.now() + 7 * 864e5).toISOString();
-    const updated = await q(env, `UPDATE hosting_subscriptions SET status='past_due',last_invoice_id=?,past_due_since=COALESCE(past_due_since,?),grace_until=COALESCE(grace_until,?),last_stripe_event_created=?,updated_at=? WHERE stripe_subscription_id=? AND status!='canceled' AND COALESCE(last_stripe_event_created,0)<=?`, object.id || null, now(), grace, eventCreated, now(), subscriptionId, eventCreated).run();
+    const updated = await q(env, `UPDATE hosting_subscriptions SET status='past_due',last_invoice_id=?,past_due_since=COALESCE(past_due_since,?),grace_until=COALESCE(grace_until,?),last_stripe_event_created=?,updated_at=?
+      WHERE stripe_subscription_id=? AND stripe_customer_id=? AND status!='canceled' AND COALESCE(last_stripe_event_created,0)<=?`,
+      object.id || null, now(), grace, eventCreated, now(), subscriptionId, customerId, eventCreated).run();
     return updated.meta.changes > 0;
   }
   if (type === 'customer.subscription.created' || type === 'customer.subscription.updated' || type === 'customer.subscription.deleted') {
