@@ -74,6 +74,13 @@ async function fulfilCheckoutOrder(env, orderId, session, ctx) {
   if (!order || order.status !== 'paid' || order.fulfilment_status === 'completed') return;
   const items = JSON.parse(order.items || '[]');
   if (!items.length || !order.lead_id || !order.customer_id || !order.project_id || !order.quote_id || !order.status_token_hash) return;
+  // Claim fulfilment atomically: event-ID deduplication alone cannot prevent
+  // overlapping deliveries (or separate event IDs for the same checkout).
+  const claim = await env.DB.prepare(
+    "UPDATE checkout_orders SET fulfilment_status='processing' WHERE id=? AND status='paid' AND fulfilment_status='pending'"
+  ).bind(order.id).run();
+  if (!claim.meta.changes) return;
+
   const codes = items.map((x) => x.code);
   const serviceType = codes.some((x) => ['landing','starter_site','business_site','refresh','online_store'].includes(x)) ? 'website'
     : codes.some((x) => ['discord','discord_flows'].includes(x)) ? 'discord'
@@ -97,7 +104,8 @@ async function fulfilCheckoutOrder(env, orderId, session, ctx) {
   const invoiceId = `stripe-order-${order.id}`;
   const invoiceKind = order.total < contractTotal ? 'deposit' : 'final';
   const invoiceNumber = `FD-${new Date().getUTCFullYear()}-${order.id.slice(0,8).toUpperCase()}`;
-  await env.DB.batch([
+  try {
+    await env.DB.batch([
     q(env, `INSERT OR IGNORE INTO leads (id,business_name,contact_name,email,service_type,source,intake,status_token_hash,score,stage,proposal,created_at,updated_at)
       VALUES (?,?,?,?,?,'checkout',?,?,100,'won',?,?,?)`,
       order.lead_id, order.business_name, order.contact_name, order.email, serviceType, JSON.stringify(intake), order.status_token_hash,
@@ -113,9 +121,13 @@ async function fulfilCheckoutOrder(env, orderId, session, ctx) {
       invoiceId, invoiceNumber, order.project_id, order.customer_id, invoiceKind, order.total, timestamp, timestamp),
     q(env, 'INSERT OR IGNORE INTO payments (id,invoice_id,amount,method,reference,created_at) VALUES (?,?,? ,\'stripe\',?,?)',
       `stripe-payment-${order.id}`, invoiceId, order.total, session.id, timestamp),
-    q(env, `UPDATE checkout_orders SET fulfilment_status='completed' WHERE id=? AND status='paid'`, order.id),
+    q(env, `UPDATE checkout_orders SET fulfilment_status='completed' WHERE id=? AND status='paid' AND fulfilment_status='processing'`, order.id),
     auditStmt(env, 'stripe', 'checkout.fulfilled', `${order.id} -> ${order.project_id}`),
-  ]);
+    ]);
+  } catch (error) {
+    await env.DB.prepare("UPDATE checkout_orders SET fulfilment_status='pending' WHERE id=? AND fulfilment_status='processing'").bind(order.id).run();
+    throw error;
+  }
   if (ctx?.waitUntil) {
     ctx.waitUntil((async () => {
       try { await buildProject(env, order.project_id); await qaProject(env, order.project_id); }
