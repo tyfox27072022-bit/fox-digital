@@ -8,6 +8,7 @@ import { SERVICES, depositFor } from '../packages/shared/pricing.js';
 import { createD1 } from '../scripts/d1-shim.mjs';
 import { DEFAULT_MODEL, safeText } from '../apps/api/src/ai.js';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { verifyStripeSignature } from '../apps/api/src/stripe.js';
 
 const makeEnv = () => ({ DB: createD1().migrate(), SETUP_TOKEN: 'test-setup-token-123', AUTH_PEPPER: 'pepper', ALLOWED_ORIGINS: 'https://dash.example' });
@@ -23,8 +24,11 @@ const enquiry = (over = {}) => ({ businessName: 'Test Bakery', contactName: 'Sam
 async function owner(env) {
   const r = await call(env, 'POST', '/api/auth/setup', { setupToken: env.SETUP_TOKEN, email: 'owner@example.com', password: 'correct horse battery' });
   assert.equal(r.status, 200, r.data.error);
-  const token = r.data.token;
-  const api = async (method, path, body, expected = 200) => { const x = await call(env, method, path, body, token); assert.equal(x.status, expected, `${path}: ${JSON.stringify(x.data)}`); return x.data; };
+  const cookie = r.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie?.startsWith('__Host-fox_session='), 'setup must set the session cookie');
+  assert.match(r.headers.get('set-cookie') || '', /HttpOnly; Secure; SameSite=Strict/);
+  const api = async (method, path, body, expected = 200) => { const x = await call(env, method, path, body, null, { cookie }); assert.equal(x.status, expected, `${path}: ${JSON.stringify(x.data)}`); return x.data; };
+  api.cookie = cookie;
   api.rows = async (n) => (await api('GET', `/api/list/${n}`)).rows;
   api.approve = async (type, input = {}, expected = 200) => { const a = (await api.rows('approvals')).find((x) => x.type === type && x.status === 'pending'); assert.ok(a, `no pending ${type}`); return api('POST', `/api/approvals/${a.id}`, { approve: true, ...input }, expected); };
   api.cycle = async () => { for (const s of Object.keys(STEPS)) { const r = await api('POST', `/api/cycle/${s}`, {}); assert.notEqual(r.status, 'failed', s); } };
@@ -110,27 +114,60 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   for (const l of ['leads', 'customers', 'projects', 'marketing', 'messages', 'tasks', 'logs', 'payments', 'expenses', 'deployments', 'hosted_sites']) await api.rows(l);
 });
 
-test('security: auth, validation, lockout, CORS, injection', async () => {
+test('security: auth, HttpOnly sessions, CSRF, rate limits, headers, validation, lockout, CORS, injection', async () => {
   const env = makeEnv();
   assert.equal((await call(env, 'GET', '/api/overview')).status, 401);
   assert.equal((await call(env, 'POST', '/api/auth/setup', { setupToken: 'nope', email: 'a@b.com', password: 'x'.repeat(14) })).status, 403);
-  await owner(env);
+  const api = await owner(env);
   assert.equal((await call(env, 'POST', '/api/auth/setup', { setupToken: env.SETUP_TOKEN, email: 'two@example.com', password: 'x'.repeat(14) })).status, 409);
   const stored = await env.DB.prepare('SELECT password_hash FROM users').first();
-  assert.match(stored.password_hash, /^pbkdf2\$100000\$/);
+  assert.match(stored.password_hash, /^pbkdf2\\$100000\\$/);
+
+  const login = await call(env, 'POST', '/api/auth/login', { email: 'owner@example.com', password: 'correct horse battery' });
+  assert.equal(login.status, 200);
+  assert.equal(login.data.token, undefined, 'session token must not be returned to JavaScript');
+  const loginCookie = login.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(loginCookie?.startsWith('__Host-fox_session='));
+  assert.match(login.headers.get('set-cookie') || '', /HttpOnly; Secure; SameSite=Strict/);
+  assert.equal((await call(env, 'GET', '/api/overview', null, null, { cookie: loginCookie })).status, 200);
+  assert.equal((await call(env, 'POST', '/api/emergency-stop', { on: true }, null, { cookie: api.cookie, origin: 'https://evil.example' })).status, 403);
+
   for (let i = 0; i < 5; i++) assert.equal((await call(env, 'POST', '/api/auth/login', { email: 'owner@example.com', password: 'wrong' })).status, 401);
   assert.equal((await call(env, 'POST', '/api/auth/login', { email: 'owner@example.com', password: 'correct horse battery' })).status, 401, 'locked');
   assert.equal((await call(env, 'POST', '/api/public/intake', enquiry({ privacyAccepted: false }))).status, 400);
   assert.equal((await call(env, 'POST', '/api/public/intake', enquiry({ email: 'bad' }))).status, 400);
   assert.equal((await call(env, 'GET', '/api/health', null, null, { origin: 'https://evil.example' })).headers.get('access-control-allow-origin'), null);
-  assert.equal((await call(env, 'GET', '/api/health', null, null, { origin: 'https://dash.example' })).headers.get('access-control-allow-origin'), 'https://dash.example');
+  const health = await call(env, 'GET', '/api/health', null, null, { origin: 'https://dash.example' });
+  assert.equal(health.headers.get('access-control-allow-origin'), 'https://dash.example');
+  assert.equal(health.headers.get('x-frame-options'), 'DENY');
+  assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(health.headers.get('strict-transport-security'), 'max-age=31536000; includeSubDomains');
   for (let i = 0; i < 5; i++) await call(env, 'POST', '/api/public/intake', enquiry());
   assert.equal((await call(env, 'POST', '/api/public/intake', enquiry())).status, 429);
+
+  const limitedEnv = makeEnv();
+  for (let i = 0; i < 10; i++) {
+    assert.equal((await call(limitedEnv, 'POST', '/api/auth/login', { email: `guess${i}@example.com`, password: 'wrong' }, null, { 'cf-connecting-ip': '198.51.100.25' })).status, 401);
+  }
+  assert.equal((await call(limitedEnv, 'POST', '/api/auth/login', { email: 'last@example.com', password: 'wrong' }, null, { 'cf-connecting-ip': '198.51.100.25' })).status, 429);
+
+  const legacyToken = 'c'.repeat(64);
+  const ownerRow = await env.DB.prepare('SELECT id FROM users LIMIT 1').first();
+  const legacyHash = createHash('sha256').update(legacyToken).digest('hex');
+  await env.DB.prepare('INSERT INTO sessions (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)')
+    .bind(legacyHash, ownerRow.id, new Date(Date.now() + 60 * 60 * 1000).toISOString(), new Date().toISOString()).run();
+  const migrated = await call(env, 'GET', '/api/overview', null, legacyToken);
+  assert.equal(migrated.status, 200);
+  assert.ok(migrated.headers.get('set-cookie')?.startsWith('__Host-fox_session='));
+
+  const loggedOut = await call(env, 'POST', '/api/auth/logout', {}, null, { cookie: loginCookie });
+  assert.match(loggedOut.headers.get('set-cookie') || '', /Max-Age=0/);
+  assert.equal((await call(env, 'GET', '/api/overview', null, null, { cookie: loginCookie })).status, 401);
+
   const files = buildWebsite({ business_name: '<script>alert(1)</script>', email: 'a@b.com', service_type: 'website', intake: { pages: '"><img src=x>', colours: 'red;}body{display:none' } });
   assert.ok(!files[0].content.includes('<script>') && !files[0].content.includes('<img'));
   assert.ok(!files[1].content.includes('display:none'));
 });
-
 test('emergency stop pauses autonomous actions and approvals', async () => {
   const env = makeEnv();
   const api = await owner(env);
