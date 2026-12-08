@@ -64,3 +64,9 @@ FoxDigitalAI is the AI management and workforce system that operates Fox Digital
 This document is the target operating contract, not a claim that all capabilities are already implemented or deployed.
 
 Existing branch code contains rule-based business workflow steps and approval-gated drafts. Before enabling autonomous operation, verify each tool's permissions, add comprehensive spend interception, secure provider secrets, implement durable orchestration/task state, add agent-level budgets, and test denial paths. Production deployments and production database migrations remain separately approval-gated.
+
+## Current implementation boundary
+
+The first CEO queue uses a deterministic nine-step plan mapped to the existing safe business workflows. It is a working orchestration foundation, not yet a fully reasoning autonomous AI CEO. It does not browse the public web, cold-contact prospects, publish posts, deploy production code, or transact. Those capabilities require separately permissioned integrations and tests.
+
+The provider vault stores keys encrypted but leaves them disabled. No saved provider key is used for inference. The existing Cloudflare AI writing integration remains separate and is subject to its configured daily limit and Cloudflare account plan.
