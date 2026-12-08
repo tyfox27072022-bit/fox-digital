@@ -377,7 +377,7 @@ route('POST', '/api/providers/keys', async ({ env, body }) => {
   await audit(env, 'owner', 'provider.key_saved_disabled', saved.id);
   return { key: saved, warning: 'Saved encrypted and disabled. No provider requests will be made until explicit budget and approval controls are implemented.' };
 });
-route('DELETE', '/api/providers/keys/:id', async ({ env, params }) => {
+route('POST', '/api/providers/keys/:id/delete', async ({ env, params }) => {
   if (!(await ProviderVault.remove(env, params.id))) fail(404, 'Provider key not found');
   await audit(env, 'owner', 'provider.key_deleted', params.id);
   return { ok: true };
