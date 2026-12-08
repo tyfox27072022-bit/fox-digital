@@ -276,7 +276,7 @@ test('CEO orchestrator queues bounded business work and provider keys stay encry
   assert.equal(listed.keys.length, 1);
   assert.equal(listed.keys[0].enabled, 0);
   assert.equal(JSON.stringify(listed).includes(secret), false);
-  await api('DELETE', `/api/providers/keys/${saved.key.id}`);
+  await api('POST', `/api/providers/keys/${saved.key.id}/delete`, {});
   assert.equal((await api('GET', '/api/providers/keys')).keys.length, 0);
 });
 
