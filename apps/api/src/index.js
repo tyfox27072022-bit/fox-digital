@@ -711,7 +711,7 @@ export default {
       }
       const output = await r.handler(ctx);
       let response = output instanceof Response ? output : json(output);
-      if (ctx.legacyBearer) response = appendAuthCookie(response, request.headers.get('authorization').slice(7));
+      if (ctx.legacyBearer && !url.pathname.startsWith('/api/auth/')) response = appendAuthCookie(response, request.headers.get('authorization').slice(7));
       return withSecurityHeaders(response, request);
     } catch (e) {
       if (e instanceof L.HttpError) return withSecurityHeaders(json({ error: e.message }, e.status), request);
