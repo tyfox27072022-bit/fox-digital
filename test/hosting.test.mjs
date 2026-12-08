@@ -85,6 +85,10 @@ test('hosting subscription events control access, renewals, grace periods and cu
   const customerInfo = await worker.fetch(new Request('https://fox.example/api/public/hosting/site',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token})}),env);
   assert.equal(customerInfo.status,200);
   assert.equal((await customerInfo.json()).site.business_name,'Example Bakery');
+  const accountResponse = await worker.fetch(new Request('https://fox.example/api/public/hosting/site',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token})}),env);
+  const accountData = await accountResponse.json();
+  assert.deepEqual(accountData.usage,{files:2,bytes:Buffer.byteLength('<!doctype html><html><body>Hosted bakery site</body></html>')+Buffer.byteLength('<svg xmlns="http://www.w3.org/2000/svg"><script>window.compromised=true</script></svg>')});
+  assert.ok(Object.hasOwn(accountData.site,'grace_until'));
   const liveUrl='https://fox.example/hosted/example-bakery/';
   const hostedResponse = await worker.fetch(new Request(liveUrl),env);
   assert.equal(hostedResponse.status,200);
