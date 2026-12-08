@@ -78,8 +78,8 @@ async function fulfilCheckoutOrder(env, orderId, session, ctx) {
   // Claim fulfilment atomically: event-ID deduplication alone cannot prevent
   // overlapping deliveries (or separate event IDs for the same checkout).
   const claim = await env.DB.prepare(
-    "UPDATE checkout_orders SET fulfilment_status='processing' WHERE id=? AND status='paid' AND fulfilment_status='pending'"
-  ).bind(order.id).run();
+    "UPDATE checkout_orders SET fulfilment_status='processing',fulfilment_started_at=? WHERE id=? AND status='paid' AND (fulfilment_status='pending' OR (fulfilment_status='processing' AND fulfilment_started_at IS NOT NULL AND fulfilment_started_at<?))"
+  ).bind(now(), order.id, new Date(Date.now() - 10 * 60 * 1000).toISOString()).run();
   if (!claim.meta.changes) return;
 
   const codes = items.map((x) => x.code);
@@ -122,11 +122,11 @@ async function fulfilCheckoutOrder(env, orderId, session, ctx) {
       invoiceId, invoiceNumber, order.project_id, order.customer_id, invoiceKind, order.total, timestamp, timestamp),
     q(env, 'INSERT OR IGNORE INTO payments (id,invoice_id,amount,method,reference,created_at) VALUES (?,?,? ,\'stripe\',?,?)',
       `stripe-payment-${order.id}`, invoiceId, order.total, session.id, timestamp),
-    q(env, `UPDATE checkout_orders SET fulfilment_status='completed' WHERE id=? AND status='paid' AND fulfilment_status='processing'`, order.id),
+    q(env, `UPDATE checkout_orders SET fulfilment_status='completed',fulfilment_started_at=NULL WHERE id=? AND status='paid' AND fulfilment_status='processing'`, order.id),
     auditStmt(env, 'stripe', 'checkout.fulfilled', `${order.id} -> ${order.project_id}`),
     ]);
   } catch (error) {
-    await env.DB.prepare("UPDATE checkout_orders SET fulfilment_status='pending' WHERE id=? AND fulfilment_status='processing'").bind(order.id).run();
+    await env.DB.prepare("UPDATE checkout_orders SET fulfilment_status='pending',fulfilment_started_at=NULL WHERE id=? AND fulfilment_status='processing'").bind(order.id).run();
     throw error;
   }
   if (ctx?.waitUntil) {
@@ -135,6 +135,26 @@ async function fulfilCheckoutOrder(env, orderId, session, ctx) {
       catch (error) { console.error('Automatic project build deferred to the scheduled agent:', error?.message || error); }
     })());
   }
+}
+
+
+export async function retryCheckoutFulfilment(env, ctx) {
+  const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const rows = await env.DB.prepare(`SELECT id,stripe_session_id FROM checkout_orders
+    WHERE status='paid' AND stripe_session_id IS NOT NULL
+      AND (fulfilment_status='pending' OR (fulfilment_status='processing' AND fulfilment_started_at<?))
+    ORDER BY paid_at LIMIT 3`).bind(staleBefore).all();
+  let recovered = 0;
+  for (const row of rows.results || []) {
+    try {
+      await fulfilCheckoutOrder(env, row.id, { id: row.stripe_session_id }, ctx);
+      const state = await one(env, 'SELECT fulfilment_status FROM checkout_orders WHERE id=?', row.id);
+      if (state?.fulfilment_status === 'completed') recovered++;
+    } catch (error) {
+      console.error('Scheduled checkout fulfilment retry failed:', row.id, error?.message || error);
+    }
+  }
+  return recovered;
 }
 
 export async function handleStripeWebhook(request, env, ctx) {
