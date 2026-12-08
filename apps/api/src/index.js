@@ -483,6 +483,7 @@ export default {
         if (!token) fail(401, 'Please sign in');
         ctx.tokenHash = await L.sha256(token);
         ctx.user = await one(env, 'SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?', ctx.tokenHash, now()) || fail(401, 'Please sign in');
+        if (ctx.user.role !== 'owner') fail(403, 'Owner permission required');
       }
       if (request.method === 'POST') {
         // Requiring JSON blocks cross-site form posts.
