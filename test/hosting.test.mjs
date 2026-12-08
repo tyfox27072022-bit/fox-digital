@@ -211,7 +211,9 @@ test('hosting subscription events control access, renewals, grace periods and cu
   }}};
   assert.equal((await sendEvent(env,restartPaid)).status,200);
   const restartedSubscription = await env.DB.prepare('SELECT stripe_subscription_id,status,plan_code FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_host_1').first();
-  assert.deepEqual(restartedSubscription,{stripe_subscription_id:'sub_host_2',status:'active',plan_code:'business'});
+  assert.equal(restartedSubscription.stripe_subscription_id,'sub_host_2');
+  assert.equal(restartedSubscription.status,'active');
+  assert.equal(restartedSubscription.plan_code,'business');
   assert.equal((await worker.fetch(new Request(liveUrl),env)).status,200,'a fresh paid subscription restores hosting after cancellation');
 
 });
