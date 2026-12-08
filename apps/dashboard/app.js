@@ -222,6 +222,43 @@ const logs = async () => table([['When', (l) => when(l.created_at)], ['Who', (l)
 const agents = async (o) => [h('div', { class: 'row' }, act('Run full business cycle', runCycle)), h('p', { class: 'muted' }, o.ai.connected && o.settings.ai_enabled === '1' ? 'Free AI writes wording; rules handle prices, money and approvals.' : 'Agents are using free rules and templates.'), agentTable(o.agents, true), h('h3', {}, 'Recent tasks'), table([['When', (t) => when(t.created_at)], ['Agent', (t) => t.agent_code], ['Result', (t) => t.summary], ['Status', (t) => pill(t.status)]], await list('tasks'))];
 
 const LABELS = { business_name: 'Trading name', legal_name: 'Your legal name (required on invoices and site)', business_address: 'Business address (required on invoices and site)', contact_email: 'Contact email', bank_account_name: 'Bank account name', bank_sort_code: 'Sort code', bank_account_number: 'Account number', stripe_link: 'Stripe Payment Link (https)', paypal_note: 'PayPal note', site_url: 'Public site URL (https)', hot_score: 'Hot lead score (0–100)', ai_enabled: 'AI writing (1 = on, 0 = off)' };
+async function workforce() {
+  const board = await api('/api/orchestrator');
+  const providers = await api('/api/providers/keys');
+  const goalForm = form([
+    field('Business goal', 'title', { required: true }),
+    field('What should Fox Digital achieve?', 'objective', { type: 'textarea', required: true }),
+  ], 'Give goal to CEO AI', async (v) => {
+    const out = await api('/api/orchestrator/goals', v);
+    toast(`Goal created with ${out.tasks} planned tasks`);
+    await render();
+  });
+  const keyForm = form([
+    field('Provider', 'provider', { options: providers.supported.map((p) => [p, p]) }),
+    field('Label', 'label', { required: true }),
+    field('Model', 'model', { required: true }),
+    field('API key', 'apiKey', { type: 'password', required: true }),
+  ], 'Save encrypted key (disabled)', async (v) => {
+    await api('/api/providers/keys', v);
+    toast('Key encrypted and saved disabled. It cannot make API calls.');
+    await render();
+  });
+  return [
+    h('div', { class: 'card' },
+      h('h3', {}, 'CEO / Business Orchestrator'),
+      h('p', {}, `${board.queued} queued tasks. The scheduler advances at most one CEO task per business-cycle invocation.`),
+      act('Run next CEO task', () => api('/api/orchestrator/run'), { done: 'Next task processed' }),
+      goalForm),
+    h('h3', {}, 'Business goals and agent tasks'),
+    table([['Goal', (g) => g.title], ['Status', (g) => pill(g.status)], ['Created', (g) => when(g.created_at)]], board.goals),
+    table([['Agent', (t) => t.agent_code], ['Task', (t) => t.title], ['Status', (t) => pill(t.status)], ['Result', (t) => t.result || 'Waiting']], board.tasks),
+    h('h3', {}, 'AI provider API keys'),
+    h('p', { class: 'muted' }, 'Keys are encrypted using the Worker secret AI_KEY_ENCRYPTION_KEY. New keys are always disabled. Provider calls, model tests and paid usage are not enabled until budget enforcement and explicit approval are complete.'),
+    keyForm,
+    table([['Provider', (k) => k.provider], ['Label', (k) => k.label], ['Model', (k) => k.model], ['Status', (k) => pill(k.enabled ? 'enabled' : 'disabled')], ['Action', (k) => act('Delete', () => api(`/api/providers/keys/${k.id}/delete`, {}), { cls: 'danger', done: 'Key deleted' })]], providers.keys, 'No provider keys saved.'),
+  ];
+}
+
 async function settings(o) {
   const ai = o.ai;
   return [h('div', { class: 'card' }, h('strong', {}, 'AI writing'), h('p', {}, !ai.connected ? 'Not connected: templates are used. AI works after deploying to Cloudflare.' : o.settings.ai_enabled === '1' ? `On. ${ai.usedToday} of ${ai.dailyLimit} calls used today (UTC).` : 'Switched off: templates are used.'), ai.connected && act('Test AI', () => api('/api/ai/test', {}), { done: 'AI answered' })),
@@ -234,7 +271,7 @@ async function security(o) {
     h('h3', {}, 'Session'), act('Sign out', async () => { await api('/api/auth/logout', {}); store.set(null); }, { cls: 'ghost' })];
 }
 
-const PAGES = { overview: ['Overview', overview], agents: ['AI agents', agents], leads: ['Leads', leads], customers: ['Customers', customers], pipeline: ['Sales pipeline', pipeline], projects: ['Projects', projects], website: ['Website builder', websitePage], discord: ['Discord', discordPage], marketing: ['Marketing', marketing], support: ['Support', support], finance: ['Finance', finance], invoices: ['Invoices', invoices], approvals: ['Approvals', approvals], logs: ['Activity logs', logs], settings: ['AI / settings', settings], security: ['Security', security], lead: ['Lead', leadPage, 'leads'], project: ['Project', projectPage, 'projects'] };
+const PAGES = { overview: ['Overview', overview], workforce: ['AI workforce', workforce], agents: ['AI agents', agents], leads: ['Leads', leads], customers: ['Customers', customers], pipeline: ['Sales pipeline', pipeline], projects: ['Projects', projects], website: ['Website builder', websitePage], discord: ['Discord', discordPage], marketing: ['Marketing', marketing], support: ['Support', support], finance: ['Finance', finance], invoices: ['Invoices', invoices], approvals: ['Approvals', approvals], logs: ['Activity logs', logs], settings: ['AI / settings', settings], security: ['Security', security], lead: ['Lead', leadPage, 'leads'], project: ['Project', projectPage, 'projects'] };
 
 async function loginPage() {
   const { needsSetup } = await api('/api/auth/state');
