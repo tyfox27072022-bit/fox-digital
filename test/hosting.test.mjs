@@ -195,6 +195,25 @@ test('hosting subscription events control access, renewals, grace periods and cu
   }),env);
   assert.equal(cancelledDomainRequest.status,409,
     'a cancelled hosting subscription cannot request or change a custom domain');
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({id:'cs_host_restart',client_secret:'secret_host_restart'});
+  try {
+    const restarted = await createHostingCheckout(env,{token,planCode:'business'},new Request('https://fox.example/api/public/hosting/checkout',{method:'POST'}));
+    assert.equal(restarted.clientSecret,'secret_host_restart');
+  } finally { globalThis.fetch = originalFetch; }
+  const restartIntent = await env.DB.prepare('SELECT id,status,stripe_session_id FROM hosting_checkout_intents WHERE hosted_site_id=?').bind('site_host_1').first();
+  assert.equal(restartIntent.status,'created');
+  assert.equal(restartIntent.stripe_session_id,'cs_host_restart');
+  const restartPaid = {id:'evt_host_restart_paid',object:'event',type:'checkout.session.completed',livemode:true,created:3000000002,data:{object:{
+    id:'cs_host_restart',object:'checkout.session',mode:'subscription',client_reference_id:'site_host_1',amount_total:1999,currency:'gbp',payment_status:'paid',
+    customer:'cus_host_1',subscription:'sub_host_2',metadata:{hosting_site_id:'site_host_1',plan_code:'business',hosting_checkout_intent_id:restartIntent.id}
+  }}};
+  assert.equal((await sendEvent(env,restartPaid)).status,200);
+  const restartedSubscription = await env.DB.prepare('SELECT stripe_subscription_id,status,plan_code FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_host_1').first();
+  assert.deepEqual(restartedSubscription,{stripe_subscription_id:'sub_host_2',status:'active',plan_code:'business'});
+  assert.equal((await worker.fetch(new Request(liveUrl),env)).status,200,'a fresh paid subscription restores hosting after cancellation');
+
 });
 
 test('hosting billing portal is created only for the customer bound to the private site token', async () => {
