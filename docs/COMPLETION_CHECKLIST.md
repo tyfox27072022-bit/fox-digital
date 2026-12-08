@@ -33,7 +33,7 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 ## 4. Orders, checkout and project creation
 - [~] Existing Fox Digital checkout, Stripe payment and invoicing flow is in place; preserve it unless a verified defect is found.
 - [x] Hosting checkout intent reservation prevents duplicate concurrent checkouts.
-- [x] Stripe webhook fulfilment uses an atomic claim to prevent duplicate fulfilment.
+- [x] Stripe webhook fulfilment uses an atomic claim to prevent duplicate fulfilment; stale or interrupted paid-order claims are reclaimed by bounded scheduled recovery.
 - [x] Subscription webhook identity is bound to the matching site, plan and checkout reservation.
 - [x] Project rebuilds with existing deliverables require explicit overwrite confirmation; the owner dashboard sends the explicit confirmation only after the warning is accepted.
 - [ ] Complete full checkout failure, refund, dispute and reconciliation testing.
@@ -54,7 +54,7 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 
 ## 7. Project management and fulfilment
 - [~] Owner project list, build, QA and deliverable management exist.
-- [x] Concurrent webhook fulfilment and durable build recovery have regression coverage.
+- [x] Concurrent webhook fulfilment and scheduled recovery of interrupted paid-order fulfilment have regression coverage.
 - [ ] Complete task assignment, milestones, revision history and fulfilment audit trail.
 - [ ] Complete end-to-end fulfilment workflow for every service type.
 
@@ -67,8 +67,8 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [ ] Verify customer approval is required before final delivery/deployment.
 
 ## 9. QA and testing
-- [x] CI runs tests and build on Ubuntu and Windows; latest run passed (run #48077074814; both Ubuntu and Windows).
-- [x] Regression tests cover private order status tokens, webhook concurrency, hosting checkout concurrency, subscription identity and rebuild protection.
+- [x] CI runs tests and build on Ubuntu and Windows; latest run passed (run #48079929661; both Ubuntu and Windows).
+- [x] Regression tests cover private order status tokens, webhook concurrency and interrupted-fulfilment recovery, hosting checkout concurrency, subscription identity and rebuild protection.
 - [~] Existing QA checks required deliverable files and service-specific outputs.
 - [ ] Add browser-based end-to-end tests, accessibility checks and security regression coverage.
 - [ ] Add migration/restore and failure-recovery tests.
@@ -154,6 +154,7 @@ Fox Digital is complete only when:
 
 ## Verified work branch changes
 - Atomic Stripe webhook fulfilment claim and recovery on batch failure.
+- Scheduled, bounded recovery for paid checkout orders left pending or processing after a Worker interruption; legacy claims without a lease timestamp are also recoverable.
 - Concurrent hosting checkout intent reservation and expiry-race handling.
 - Hosting subscription identity binding to checkout reservation.
 - Stripe event ordering and terminal cancellation protections for hosted subscriptions.
