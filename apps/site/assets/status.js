@@ -19,7 +19,37 @@
     if (d.quote) box.append(table(d.quote.items.map(function (i) { return [i.name, gbp(i.amount)]; }).concat([['Total', gbp(d.quote.total)], ['Deposit', gbp(d.quote.deposit)], ['Status', d.quote.status]])));
     else box.append(el('p', 'Your quote is being reviewed.'));
     box.append(el('h2', 'Project'), el('p', d.project ? d.project.progress : 'Not started yet.'));
+    if (d.project && d.project.preview) {
+      box.append(el('h3', 'Website preview'));
+      var frame = el('iframe'); frame.title = 'Your website preview'; frame.setAttribute('sandbox', ''); frame.referrerPolicy = 'no-referrer';
+      var html = d.project.preview.html;
+      var css = (d.project.preview.css || '').replace(/<\\/style/gi, '<\\\\/style');
+      html = html.replace('<link rel="stylesheet" href="styles.css">', '<style>' + css + '</style>');
+      frame.srcdoc = html; frame.style.width = '100%'; frame.style.minHeight = '420px'; frame.style.border = '1px solid #ccc'; frame.style.borderRadius = '8px';
+      box.append(frame);
+    }
     if (d.project && d.project.url && /^https:\/\//.test(d.project.url)) { var a = el('a', d.project.url); a.href = d.project.url; box.append(a); }
+    if (d.project && d.project.preview) {
+      box.append(el('h3', 'Request a revision'));
+      var revision = el('textarea'); revision.required = true; revision.minLength = 20; revision.maxLength = 2000;
+      revision.setAttribute('aria-label', 'Describe the changes you would like');
+      revision.placeholder = 'Describe what you would like changed (20–2,000 characters).';
+      revision.style.width = '100%'; revision.style.minHeight = '110px';
+      var send = el('button', 'Send revision request'); send.type = 'button'; send.className = 'button';
+      send.onclick = async function () {
+        send.disabled = true;
+        try {
+          await post('/api/public/revision-request', { token: token, request: revision.value });
+          revision.value = ''; box.append(el('p', 'Your revision request has been sent to the project team.'));
+        } catch (e) { box.append(el('p', e.message || 'Could not send your request.')); }
+        finally { send.disabled = false; }
+      };
+      box.append(revision, send);
+      if (d.revisionRequests && d.revisionRequests.length) {
+        box.append(el('h3', 'Previous revision requests'));
+        d.revisionRequests.forEach(function (r) { box.append(el('p', new Date(r.created_at).toLocaleString('en-GB') + ' — ' + r.detail)); });
+      }
+    }
     if (d.invoices.length) {
       box.append(el('h2', 'Invoices'), table(d.invoices.map(function (i) {
         var b = el('button', 'Download ' + i.number); b.className = 'button';
