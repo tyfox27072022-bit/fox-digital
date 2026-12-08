@@ -64,15 +64,29 @@ route('POST', '/api/public/hosting/portal', async ({ env, body, request }) => cr
 route('POST', '/api/public/hosting/domain', async ({ env, body }) => {
   const token = typeof body.token === 'string' ? body.token : '';
   if (!/^[a-f0-9]{48,128}$/i.test(token)) fail(404, 'This private hosting link is invalid');
-  const site = await one(env, 'SELECT id,plan_code FROM hosted_sites WHERE manage_token_hash=?', await L.sha256(token));
-  if (!site || !['business','premium'].includes(site.plan_code)) fail(409, 'Custom domains are included with Business and Premium hosting. Choose one of those plans first.');
+  const site = await one(env, `SELECT hs.id,hs.plan_code,hs.status,sub.status AS subscription_status,sub.grace_until
+    FROM hosted_sites hs LEFT JOIN hosting_subscriptions sub ON sub.hosted_site_id=hs.id
+    WHERE hs.manage_token_hash=?`, await L.sha256(token));
+  if (!site || site.status !== 'active' || !['business','premium'].includes(site.plan_code)
+    || !(['active','trialing'].includes(site.subscription_status)
+      || (site.subscription_status === 'past_due' && site.grace_until && site.grace_until > now()))) {
+    fail(409, 'Custom domains require an active Business or Premium hosting subscription.');
+  }
   const domain = normalizeCustomDomain(body.domain) || fail(400, 'Enter a valid hostname, for example www.example.com');
   const conflict = await one(env, 'SELECT id FROM hosted_sites WHERE custom_domain=? AND id!=?', domain, site.id);
   if (conflict) fail(409, 'That domain is already assigned to another hosted website');
-  await env.DB.batch([
-    q(env, "UPDATE hosted_sites SET custom_domain=?,custom_domain_status='pending',updated_at=? WHERE id=?", domain, now(), site.id),
-    auditStmt(env, 'customer', 'website.custom_domain_requested', site.id + ' ' + domain),
-  ]);
+  try {
+    const updated = await q(env, `UPDATE hosted_sites SET custom_domain=?,custom_domain_status='pending',updated_at=?
+      WHERE id=? AND status='active' AND plan_code IN ('business','premium')`, domain, now(), site.id).run();
+    if (!updated.meta.changes) fail(409, 'This hosting plan is no longer eligible for custom domains.');
+  } catch (error) {
+    if (/UNIQUE constraint failed: hosted_sites.custom_domain/i.test(String(error?.message || error))) {
+      fail(409, 'That domain is already assigned to another hosted website');
+    }
+    throw error;
+  }
+  await q(env, 'INSERT INTO audit_logs (id,actor,action,detail,created_at) VALUES (?,?,?,?,?)',
+    uid(), 'customer', 'website.custom_domain_requested', site.id + ' ' + domain).run();
   return { ok: true, domain, status: 'pending' };
 }, { open: true });
 
