@@ -25,6 +25,7 @@ async function agentContext(env, task) {
   const [memory, previous, handoffs] = await Promise.all([
     businessContext(env),
     all(env, "SELECT agent_code,title,result FROM orchestration_tasks WHERE goal_id=? AND status='done' AND id!=? ORDER BY completed_at DESC LIMIT 5", task.goal_id, task.id),
+    all(env, "SELECT id,from_agent,subject,body FROM agent_messages WHERE to_agent=? AND status='unread' ORDER BY created_at LIMIT 5", task.agent_code),
   ]);
   return {
     memory,
