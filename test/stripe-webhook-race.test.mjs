@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../apps/api/src/index.js';
 import { createD1 } from '../scripts/d1-shim.mjs';
+import { retryCheckoutFulfilment } from '../apps/api/src/stripe.js';
 
 test('verified checkout webhook attaches a session when it arrives before session persistence', async () => {
   const env = { DB: createD1().migrate(), STRIPE_WEBHOOK_SECRET: 'whsec_race_test' };
@@ -43,4 +44,27 @@ test('verified checkout webhook attaches a session when it arrives before sessio
   assert.equal(order.stripe_session_id, sessionId);
   assert.equal(order.stripe_customer_id, 'cus_webhook_race');
   assert.ok(order.paid_at);
+});
+
+
+test('scheduled recovery reclaims a paid checkout left processing by a stopped Worker', async () => {
+  const env = { DB: createD1().migrate() };
+  const old = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  const orderId = 'order_fulfilment_recovery';
+  await env.DB.prepare(`INSERT INTO checkout_orders
+    (id,email,contact_name,business_name,items,total,contract_total,currency,status,stripe_session_id,stripe_customer_id,
+     created_at,paid_at,lead_id,customer_id,project_id,quote_id,status_token_hash,fulfilment_status,fulfilment_started_at)
+    VALUES (?,?,?,?,?,?,?,'gbp','paid',?,?,?,?,?,?,?,?,?,'processing',?)`).bind(
+      orderId,'recovery@example.com','Buyer','Recovery Bakery',
+      JSON.stringify([{code:'landing',name:'Landing page',amount:2500,requirements:{}}]),
+      2500,2500,'cs_recovery_001','cus_recovery_001',old,old,
+      'lead_recovery_001','customer_recovery_001','project_recovery_001','quote_recovery_001','a'.repeat(64),old
+    ).run();
+
+  assert.equal(await retryCheckoutFulfilment(env),1);
+  const order = await env.DB.prepare('SELECT fulfilment_status,fulfilment_started_at FROM checkout_orders WHERE id=?').bind(orderId).first();
+  assert.equal(order.fulfilment_status,'completed');
+  assert.equal(order.fulfilment_started_at,null);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM projects WHERE id=?').bind('project_recovery_001').first()).n,1);
+  assert.equal((await env.DB.prepare('SELECT reference FROM payments WHERE id=?').bind('stripe-payment-'+orderId).first()).reference,'cs_recovery_001');
 });
