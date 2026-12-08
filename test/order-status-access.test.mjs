@@ -32,10 +32,14 @@ test('customer order status is available by private link only after payment, not
   assert.match(paidBody.order.statusUrl,/^\/status\.html#[a-f0-9]{64}$/);
 
   const token = paidBody.order.statusUrl.split('#')[1];
+  const tokenHash = [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)))].map((b)=>b.toString(16).padStart(2,'0')).join('');
+  await env.DB.prepare('INSERT INTO leads (id,business_name,contact_name,email,service_type,source,intake,status_token_hash,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .bind('lead_private_status_1','Example Bakery','Buyer','buyer@example.com','website','checkout','{}',tokenHash,stamp,stamp).run();
   const response = await worker.fetch(new Request('https://fox.example/api/public/status',{
     method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token})
   }),env);
-  assert.equal(response.status,404,'checkout order status is not exposed until its paid lead exists');
+  assert.equal(response.status,200,'the private status link opens the customer's status page');
+  assert.equal((await response.json()).business,'Example Bakery');
 
   const guessedReference = await worker.fetch(new Request('https://fox.example/api/public/status',{
     method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:orderId})
