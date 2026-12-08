@@ -67,7 +67,7 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [ ] Verify customer approval is required before final delivery/deployment.
 
 ## 9. QA and testing
-- [x] CI runs tests and build on Ubuntu and Windows; latest run passed.
+- [x] CI runs tests and build on Ubuntu and Windows; latest run passed (run #48001132131).
 - [x] Regression tests cover private order status tokens, webhook concurrency, hosting checkout concurrency, subscription identity and rebuild protection.
 - [~] Existing QA checks required deliverable files and service-specific outputs.
 - [ ] Add browser-based end-to-end tests, accessibility checks and security regression coverage.
@@ -86,9 +86,11 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 
 ## 12. Customer hosting and domains
 - [x] Hosting checkout and subscription identity protections have regression tests.
-- [~] Hosted-site serving checks site/subscription status and grace handling.
+- [x] Hosting subscription state rejects stale webhook updates and does not reactivate a cancelled subscription; regression tests cover delayed and same-second events.
+- [x] Customer HTML served on the shared Workers hostname is sandboxed without same-origin privileges.
+- [~] Hosted-site serving checks site/subscription status and grace handling; full lifecycle/portal verification remains open.
 - [~] Custom-domain request is captured; DNS/activation still requires manual operational steps.
-- [ ] Complete cancellation, portal, renewal, failed-payment, grace-expiry and out-of-order webhook audit.
+- [~] Cancellation, failed-payment, grace-expiry and out-of-order webhook paths have regression coverage; portal, renewal and full billing reconciliation audit remain open.
 - [ ] Document customer DNS, SSL, backups, restore and hosting support procedures.
 
 ## 13. Payments on customers' own websites
@@ -146,6 +148,8 @@ Fox Digital is complete only when:
 - Atomic Stripe webhook fulfilment claim and recovery on batch failure.
 - Concurrent hosting checkout intent reservation and expiry-race handling.
 - Hosting subscription identity binding to checkout reservation.
+- Stripe event ordering and terminal cancellation protections for hosted subscriptions.
+- Opaque-origin sandbox for customer HTML served from the shared Workers hostname.
 - Private customer order-status token regression tests.
 - Automation client brief and implementation-plan preservation.
 - Safe automation starter scaffold with outbound email disabled pending approval.
