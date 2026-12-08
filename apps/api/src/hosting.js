@@ -25,6 +25,16 @@ export async function createHostingCheckout(env, body, request) {
     WHERE hs.manage_token_hash=?`, await tokenHash(String(token || '')));
   if (!site || site.status !== 'active') fail(404, 'This website is not available for hosting changes.');
   if (['incomplete','active','trialing','past_due','unpaid'].includes(site.subscription_status || '')) fail(409, 'A hosting subscription already exists or is processing. Use Manage billing instead.');
+  const intentId = uid();
+  const timestamp = now();
+  const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+  const reservation = await q(env, `INSERT INTO hosting_checkout_intents (id,hosted_site_id,plan_code,status,expires_at,created_at,updated_at)
+    VALUES (?,?,?,'pending',?,?,?)
+    ON CONFLICT(hosted_site_id) DO UPDATE SET id=excluded.id,plan_code=excluded.plan_code,status='pending',
+      stripe_session_id=NULL,expires_at=excluded.expires_at,created_at=excluded.created_at,updated_at=excluded.updated_at
+    WHERE hosting_checkout_intents.status='failed' OR hosting_checkout_intents.expires_at<=?`,
+    intentId, site.id, plan.code, expiresAt, timestamp, timestamp, timestamp).run();
+  if (!reservation.meta.changes) fail(409, 'A hosting checkout is already being prepared for this website. Please wait a few minutes and try again.');
   const usage = await one(env, 'SELECT COUNT(*) AS files,COALESCE(SUM(length(CAST(content AS BLOB))),0) AS bytes FROM deliverables WHERE project_id=?', site.project_id);
   if ((usage?.files || 0) > plan.maxFiles || (usage?.bytes || 0) > plan.maxBytes) fail(409, 'This website is larger than the selected plan allows. Choose a higher hosting plan or ask Fox Digital to optimise the files.');
   const origin = publicOrigin(request);
@@ -41,8 +51,10 @@ export async function createHostingCheckout(env, body, request) {
   p.set('line_items[0][price_data][product_data][description]', plan.description);
   p.set('line_items[0][price_data][recurring][interval]', 'month');
   p.set('metadata[hosting_site_id]', site.id);
+  p.set('metadata[hosting_checkout_intent_id]', intentId);
   p.set('metadata[plan_code]', plan.code);
   p.set('subscription_data[metadata][hosting_site_id]', site.id);
+  p.set('subscription_data[metadata][hosting_checkout_intent_id]', intentId);
   p.set('subscription_data[metadata][plan_code]', plan.code);
   // Stripe Tax is intentionally not enabled; the account's tax settings are left untouched.
   let response;
@@ -50,9 +62,16 @@ export async function createHostingCheckout(env, body, request) {
     response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST', headers: { Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY, 'Content-Type': 'application/x-www-form-urlencoded' }, body: p,
     });
-  } catch { fail(502, 'Could not contact Stripe. Please try again.'); }
+  } catch {
+    await q(env, "UPDATE hosting_checkout_intents SET status='failed',updated_at=? WHERE id=? AND status='pending'", now(), intentId).run();
+    fail(502, 'Could not contact Stripe. Please try again.');
+  }
   const session = await response.json().catch(() => ({}));
-  if (!response.ok || !session.client_secret) fail(502, 'Stripe could not start hosting checkout. Please try again.');
+  if (!response.ok || !session.client_secret || typeof session.id !== 'string') {
+    await q(env, "UPDATE hosting_checkout_intents SET status='failed',updated_at=? WHERE id=? AND status='pending'", now(), intentId).run();
+    fail(502, 'Stripe could not start hosting checkout. Please try again.');
+  }
+  await q(env, "UPDATE hosting_checkout_intents SET stripe_session_id=?,status='created',updated_at=? WHERE id=? AND status='pending'", session.id, now(), intentId).run();
   return { clientSecret: session.client_secret, publishableKey: env.STRIPE_PUBLISHABLE_KEY, amount: plan.monthly, plan: plan.name };
 }
 
