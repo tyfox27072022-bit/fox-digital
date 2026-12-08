@@ -287,3 +287,22 @@ test('CEO orchestrator queues bounded business work and provider keys stay encry
   assert.equal((await api('GET', '/api/providers/keys')).keys.length, 0);
 });
 
+
+
+test('CEO receives blocked specialist reports and goals retain issue status', async () => {
+  const env = makeEnv();
+  const api = await owner(env);
+  const goal = await api('POST', '/api/orchestrator/goals', {
+    title: 'Check specialist availability',
+    objective: 'Verify the research specialist can run without external actions.',
+  });
+  await env.DB.prepare("UPDATE agents SET enabled=0 WHERE code='sales'").run();
+  const result = await api('POST', '/api/orchestrator/run', {});
+  assert.equal(result.status, 'blocked');
+  const board = await api('GET', '/api/orchestrator');
+  assert.equal(board.goals.find((g) => g.id === goal.id).status, 'completed_with_issues');
+  const inbox = await api('GET', '/api/orchestrator/messages');
+  assert.equal(inbox.messages[0].to_agent, 'ceo');
+  assert.match(inbox.messages[0].subject, /^Blocked:/);
+  assert.match(inbox.messages[0].body, /disabled/);
+});
