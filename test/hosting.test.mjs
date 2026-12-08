@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import worker from '../apps/api/src/index.js';
 import { createD1 } from '../scripts/d1-shim.mjs';
 import { HOSTING_PLANS } from '../packages/shared/pricing.js';
-import { expireHostingGrace } from '../apps/api/src/hosting.js';
+import { createHostingCheckout, expireHostingGrace } from '../apps/api/src/hosting.js';
 import { runStep } from '../apps/api/src/agents.js';
 
 const envForTest = () => ({
@@ -131,4 +131,51 @@ test('a paid project remains durably recoverable by the scheduled builder if the
   assert.equal(result.status,'done');
   assert.equal((await env.DB.prepare('SELECT status FROM projects WHERE id=?').bind(ids.project).first()).status,'built');
   assert.ok((await env.DB.prepare('SELECT COUNT(*) AS n FROM deliverables WHERE project_id=?').bind(ids.project).first()).n > 0);
+});
+
+
+test('hosting checkout reservation prevents concurrent duplicate Stripe sessions and binds the webhook', async () => {
+  const env = envForTest();
+  const token = 'd'.repeat(64);
+  const tokenHash = await hash(token);
+  const stamp = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO leads (id,business_name,contact_name,email,service_type,source,intake,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').bind('lead_intent_1','Intent Bakery','Buyer','buyer@example.com','website','checkout','{}',stamp,stamp),
+    env.DB.prepare('INSERT INTO projects (id,lead_id,type,title,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind('proj_intent_1','lead_intent_1','website','Intent Bakery',stamp,stamp),
+    env.DB.prepare("INSERT INTO hosted_sites (id,project_id,slug,status,plan_code,created_at,updated_at,manage_token_hash) VALUES (?,?,?,'active','free',?,?,?)").bind('site_intent_1','proj_intent_1','intent-bakery',stamp,stamp,tokenHash),
+    env.DB.prepare('INSERT INTO deliverables (id,project_id,path,content,updated_at) VALUES (?,?,?,?,?)').bind('file_intent_1','proj_intent_1','index.html','<html>Bakery</html>',stamp),
+  ]);
+  const originalFetch = globalThis.fetch;
+  let stripeCalls = 0;
+  globalThis.fetch = async () => {
+    stripeCalls += 1;
+    return Response.json({ id:'cs_intent_1', client_secret:'secret_intent_1' });
+  };
+  let outcomes;
+  try {
+    const request = new Request('https://fox.example/api/public/hosting/checkout',{method:'POST'});
+    outcomes = await Promise.allSettled([
+      createHostingCheckout(env,{token,planCode:'starter'},request),
+      createHostingCheckout(env,{token,planCode:'starter'},request),
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.equal(stripeCalls,1,'only the reservation winner may call Stripe');
+  assert.equal(outcomes.filter((x) => x.status === 'fulfilled').length,1);
+  assert.equal(outcomes.filter((x) => x.status === 'rejected' && x.reason?.status === 409).length,1);
+  const intent = await env.DB.prepare('SELECT id,status,stripe_session_id FROM hosting_checkout_intents WHERE hosted_site_id=?').bind('site_intent_1').first();
+  assert.deepEqual({status:intent.status,session:intent.stripe_session_id},{status:'created',session:'cs_intent_1'});
+
+  const paid = {id:'evt_intent_paid',object:'event',type:'checkout.session.completed',livemode:true,data:{object:{
+    id:'cs_intent_1',object:'checkout.session',mode:'subscription',client_reference_id:'site_intent_1',amount_total:999,currency:'gbp',payment_status:'paid',
+    customer:'cus_intent_1',subscription:'sub_intent_1',metadata:{hosting_site_id:'site_intent_1',plan_code:'starter',hosting_checkout_intent_id:intent.id}
+  }}};
+  assert.equal((await sendEvent(env,paid)).status,200);
+  assert.equal((await env.DB.prepare('SELECT status FROM hosting_checkout_intents WHERE id=?').bind(intent.id).first()).status,'completed');
+  assert.equal((await env.DB.prepare('SELECT stripe_subscription_id FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_intent_1').first()).stripe_subscription_id,'sub_intent_1');
+
+  const forgedSession = {...paid,id:'evt_intent_wrong',data:{object:{...paid.data.object,id:'cs_wrong'}}};
+  assert.equal((await sendEvent(env,forgedSession)).status,200);
+  assert.equal((await env.DB.prepare('SELECT stripe_subscription_id FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_intent_1').first()).stripe_subscription_id,'sub_intent_1');
 });
