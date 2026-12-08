@@ -159,6 +159,9 @@ test('security: auth, HttpOnly sessions, CSRF, rate limits, headers, validation,
   const migrated = await call(env, 'GET', '/api/overview', null, legacyToken);
   assert.equal(migrated.status, 200);
   assert.ok(migrated.headers.get('set-cookie')?.startsWith('__Host-fox_session='));
+  const legacyLogout = await call(env, 'POST', '/api/auth/logout', {}, legacyToken);
+  assert.match(legacyLogout.headers.get('set-cookie') || '', /Max-Age=0/);
+  assert.doesNotMatch(legacyLogout.headers.get('set-cookie') || '', /Max-Age=604800/);
 
   const loggedOut = await call(env, 'POST', '/api/auth/logout', {}, null, { cookie: loginCookie });
   assert.match(loggedOut.headers.get('set-cookie') || '', /Max-Age=0/);
