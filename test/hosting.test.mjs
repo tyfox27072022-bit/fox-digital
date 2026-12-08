@@ -302,10 +302,32 @@ test('subscription webhooks cannot attach an unreserved subscription or change i
     .bind('intent_identity_1','site_identity_1','starter',new Date(Date.now()+86400000).toISOString(),stamp,stamp).run();
   const valid = {id:'evt_identity_valid',object:'event',type:'customer.subscription.created',livemode:true,data:{object:{
     id:'sub_identity_1',object:'subscription',customer:'cus_real_1',status:'active',
+    current_period_end:2000000000,cancel_at_period_end:true,
     metadata:{hosting_site_id:'site_identity_1',plan_code:'starter',hosting_checkout_intent_id:'intent_identity_1'}
   }}};
   assert.equal((await sendEvent(env,valid)).status,200);
-  assert.equal((await env.DB.prepare('SELECT stripe_customer_id FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_identity_1').first()).stripe_customer_id,'cus_real_1');
+  const subscriptionState = await env.DB.prepare('SELECT stripe_customer_id,status,current_period_end,cancel_at_period_end FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_identity_1').first();
+  assert.equal(subscriptionState.stripe_customer_id,'cus_real_1');
+  assert.equal(subscriptionState.status,'active','a scheduled end-of-period cancellation must keep service active until Stripe confirms cancellation');
+  assert.equal(subscriptionState.current_period_end,new Date(2000000000*1000).toISOString());
+  assert.equal(subscriptionState.cancel_at_period_end,1);
+
+  const wrongCustomerInvoice = {id:'evt_identity_wrong_invoice',object:'event',type:'invoice.payment_failed',livemode:true,data:{object:{
+    id:'in_wrong_customer',object:'invoice',subscription:'sub_identity_1',customer:'cus_attacker_1'
+  }}};
+  assert.equal((await sendEvent(env,wrongCustomerInvoice)).status,200);
+  assert.equal((await env.DB.prepare('SELECT status,last_invoice_id FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_identity_1').first()).status,'active',
+    'an invoice for a different Stripe customer cannot place this site into payment failure');
+
+  const paidInvoice = {id:'evt_identity_paid_invoice',object:'event',type:'invoice.paid',livemode:true,data:{object:{
+    id:'in_identity_paid',object:'invoice',subscription:'sub_identity_1',customer:'cus_real_1'
+  }}};
+  assert.equal((await sendEvent(env,paidInvoice)).status,200);
+  const recovered = await env.DB.prepare('SELECT status,last_invoice_id,past_due_since,grace_until FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_identity_1').first();
+  assert.equal(recovered.status,'active');
+  assert.equal(recovered.last_invoice_id,'in_identity_paid');
+  assert.equal(recovered.past_due_since,null);
+  assert.equal(recovered.grace_until,null);
 
   const swapped = {...valid,id:'evt_identity_swapped',type:'customer.subscription.updated',data:{object:{
     ...valid.data.object,customer:'cus_other_1',metadata:{...valid.data.object.metadata,hosting_site_id:'site_identity_1'}
