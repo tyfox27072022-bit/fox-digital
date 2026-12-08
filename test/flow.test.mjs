@@ -142,8 +142,9 @@ test('security: auth, HttpOnly sessions, CSRF, rate limits, headers, validation,
   assert.equal(health.headers.get('x-frame-options'), 'DENY');
   assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(health.headers.get('strict-transport-security'), 'max-age=31536000; includeSubDomains');
-  const appHost = await call(env, 'GET', '/api/health', null, null, { host: 'foxdigital.pages.dev' });
+  const appHost = await worker.fetch(new Request('https://foxdigital.pages.dev/api/health'), env);
   assert.equal(appHost.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
+  await appHost.text();
   for (let i = 0; i < 5; i++) await call(env, 'POST', '/api/public/intake', enquiry());
   assert.equal((await call(env, 'POST', '/api/public/intake', enquiry())).status, 429);
 
