@@ -35,11 +35,34 @@ test('customer order status is available by private link only after payment, not
   const tokenHash = [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)))].map((b)=>b.toString(16).padStart(2,'0')).join('');
   await env.DB.prepare('INSERT INTO leads (id,business_name,contact_name,email,service_type,source,intake,status_token_hash,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
     .bind('lead_private_status_1','Example Bakery','Buyer','buyer@example.com','website','checkout','{}',tokenHash,stamp,stamp).run();
+  await env.DB.prepare("INSERT INTO projects (id,lead_id,type,title,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)")
+    .bind('project_private_preview_1','lead_private_status_1','website','Example Bakery website','built',stamp,stamp).run();
+  await env.DB.prepare("INSERT INTO deliverables (id,project_id,path,content,updated_at) VALUES (?,?,?,?,?)")
+    .bind('deliverable_private_preview_1','project_private_preview_1','index.html','<!doctype html><html><head><link rel="stylesheet" href="styles.css"></head><body><h1>Example Bakery</h1></body></html>',stamp).run();
+  await env.DB.prepare("INSERT INTO deliverables (id,project_id,path,content,updated_at) VALUES (?,?,?,?,?)")
+    .bind('deliverable_private_preview_css_1','project_private_preview_1','styles.css','body { color: #222; }',stamp).run();
+
   const response = await worker.fetch(new Request('https://fox.example/api/public/status',{
     method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token})
   }),env);
   assert.equal(response.status,200,"the private status link opens the customer status page");
-  assert.equal((await response.json()).business,'Example Bakery');
+  const status = await response.json();
+  assert.equal(status.business,'Example Bakery');
+  assert.match(status.project.preview.html,/Example Bakery/,'the private customer page receives the website preview');
+  assert.match(status.project.preview.css,/color: #222/);
+
+  const shortRevision = await worker.fetch(new Request('https://fox.example/api/public/revision-request',{
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token,request:'Make it blue'})
+  }),env);
+  assert.equal(shortRevision.status,400,'revision requests must contain a useful description');
+  const revision = await worker.fetch(new Request('https://fox.example/api/public/revision-request',{
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token,request:'Please make the main heading larger and change the background to a pale blue.'})
+  }),env);
+  assert.equal(revision.status,200);
+  assert.equal((await revision.json()).ok,true);
+  const history = await env.DB.prepare("SELECT kind,detail FROM lead_interactions WHERE lead_id=?").bind('lead_private_status_1').all();
+  assert.equal(history.results.length,1);
+  assert.equal(history.results[0].kind,'customer_revision');
 
   const guessedReference = await worker.fetch(new Request('https://fox.example/api/public/status',{
     method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:orderId})
