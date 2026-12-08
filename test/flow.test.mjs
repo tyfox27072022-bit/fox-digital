@@ -259,7 +259,7 @@ test('CEO orchestrator queues bounded business work and provider keys stay encry
   let board = await api('GET', '/api/orchestrator');
   assert.equal(board.goals.length, 1);
   assert.equal(board.queued, 9);
-  const first = await api('POST', '/api/orchestrator/run');
+  const first = await api('POST', '/api/orchestrator/run', {});
   assert.equal(first.step, 'research');
   board = await api('GET', '/api/orchestrator');
   assert.equal(board.queued, 8);
