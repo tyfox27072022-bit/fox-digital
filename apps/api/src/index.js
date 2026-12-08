@@ -688,7 +688,7 @@ async function serveHostedSite(request, env) {
   // Path-based customer sites share the Workers hostname with the dashboard
   // and API. Give each document an opaque origin so customer JavaScript cannot
   // act with Fox Digital's same-origin privileges or read owner-facing data.
-  if (isPathHost && ext === 'html') headers['Content-Security-Policy'] += '; sandbox allow-scripts allow-forms allow-popups';
+  if (isPathHost && ['html', 'svg', 'xml'].includes(ext)) headers['Content-Security-Policy'] += '; sandbox allow-scripts allow-forms allow-popups';
   return new Response(request.method === 'HEAD' ? null : file.content, { headers });
 }
 
