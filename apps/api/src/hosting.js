@@ -103,8 +103,8 @@ export async function applyHostingStripeEvent(env, event) {
   if (type === 'checkout.session.expired') {
     const meta = object.metadata || {};
     if (!meta.hosting_checkout_intent_id || !meta.hosting_site_id || typeof object.id !== 'string') return false;
-    const expired = await q(env, "UPDATE hosting_checkout_intents SET status='failed',updated_at=? WHERE id=? AND hosted_site_id=? AND stripe_session_id=? AND status IN ('pending','created')",
-      now(), meta.hosting_checkout_intent_id, meta.hosting_site_id, object.id).run();
+    const expired = await q(env, "UPDATE hosting_checkout_intents SET stripe_session_id=?,status='failed',updated_at=? WHERE id=? AND hosted_site_id=? AND (stripe_session_id IS NULL OR stripe_session_id=?) AND status IN ('pending','created')",
+      object.id, now(), meta.hosting_checkout_intent_id, meta.hosting_site_id, object.id).run();
     return expired.meta.changes > 0;
   }
   if (type === 'checkout.session.completed' || type === 'checkout.session.async_payment_succeeded') {
