@@ -67,8 +67,12 @@ Existing branch code contains rule-based business workflow steps and approval-ga
 
 ## Current implementation boundary
 
-The first CEO queue uses a deterministic nine-step plan mapped to the existing safe business workflows. It is a working orchestration foundation, not yet a fully reasoning autonomous AI CEO. It does not browse the public web, cold-contact prospects, publish posts, deploy production code, or transact. Those capabilities require separately permissioned integrations and tests.
+The CEO now attempts a constrained AI-generated plan using only existing safe workflow step codes when the explicitly enabled free-only AI binding is available. If AI is unavailable, over its limit or returns an unsafe/invalid plan, it falls back to a deterministic nine-step plan. This is a guarded planning foundation, not yet a fully autonomous AI CEO. It does not browse the public web, cold-contact prospects, publish posts, deploy production code, or transact. Those capabilities require separately permissioned integrations and tests.
 
 The provider vault stores keys encrypted but leaves them disabled. No saved provider key is used for inference. The existing Cloudflare AI writing integration remains separate and is subject to its configured daily limit and Cloudflare account plan.
 
 - Cloudflare AI inference also fails closed unless `AI_BILLING_MODE=free` is explicitly configured after verifying no-charge free-tier use. Dashboard AI toggles alone cannot authorize a potentially billable call.
+
+- Goal plans are generated through the guarded AI writing interface when explicitly configured for free-only usage; all proposed steps are allow-listed and titles are filtered. Unsafe or unavailable plans fall back to the deterministic safe plan.
+- Orchestrator task claiming uses a conditional update so concurrent invocations cannot both claim the same queued task.
+- Owners can pause and resume active goals from the workforce dashboard.
