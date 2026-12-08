@@ -1,0 +1,154 @@
+# Fox Digital — Completion Checklist
+
+**Tracking branch:** `work/fox-digital-completion-phase-1`  
+**Base:** `main`  
+**Last updated:** 2026-12-08
+
+This is the working delivery checklist for Fox Digital. Items are only marked complete when implementation and relevant verification are present on this branch. Production deployment, live customer actions, paid services, production data changes and live payment configuration remain gated on explicit owner approval.
+
+## Status key
+- [x] Implemented and verified on the work branch
+- [~] Partially implemented, needs further work or verification
+- [ ] Not yet complete
+- [!] Requires owner approval, external account/service, legal/accounting advice, or a production decision
+
+## 1. Foundations and scope
+- [x] Maintain a separate completion branch; keep production untouched.
+- [x] Run CI on Ubuntu and Windows for the current implementation batch.
+- [~] Maintain a single source-of-truth service catalogue, pricing and scope descriptions.
+- [ ] Complete a full requirements-to-feature traceability review.
+
+## 2. Public website and customer experience
+- [~] Public website and enquiry intake exist.
+- [~] Privacy acceptance and basic abuse/rate limiting exist on public intake.
+- [ ] Complete accessibility, mobile, browser and content review.
+- [ ] Complete public FAQ, service boundaries, delivery timelines and support expectations.
+
+## 3. Customer accounts, sign-in and access
+- [~] Owner authentication and session protections exist; do not replace without a verified reason.
+- [x] Customer order/status access uses a private token; order ID guessing is not accepted as authentication.
+- [ ] Implement and verify secure customer email delivery and lost-link recovery.
+- [ ] Review account recovery, session expiry, rate limits and security logging end-to-end.
+
+## 4. Orders, checkout and project creation
+- [~] Existing Fox Digital checkout, Stripe payment and invoicing flow is in place; preserve it unless a verified defect is found.
+- [x] Hosting checkout intent reservation prevents duplicate concurrent checkouts.
+- [x] Stripe webhook fulfilment uses an atomic claim to prevent duplicate fulfilment.
+- [x] Subscription webhook identity is bound to the matching site, plan and checkout reservation.
+- [x] Project rebuilds with existing deliverables require explicit overwrite confirmation.
+- [ ] Complete full checkout failure, refund, dispute and reconciliation testing.
+
+## 5. AI builders and service delivery
+- [~] Website, landing, Discord, automation and maintenance project types have builders/scaffolds.
+- [x] Automation intake requirements are preserved in a client brief and implementation plan.
+- [x] Automation starter scaffold does not send unapproved outbound email.
+- [ ] Expand builders into complete, service-specific deliverables and multi-page websites.
+- [ ] Add robust runtime/browser QA beyond heuristic file checks.
+- [ ] Define clear completion criteria and acceptance tests for each service.
+
+## 6. AI agents and automation
+- [~] Rule-based departments, scheduled cycles and approval-gated actions exist.
+- [~] AI assistance is optional and free/template fallback exists.
+- [ ] Audit every agent for bounded execution, idempotency, retries and safe failure.
+- [ ] Complete monitoring and operator controls for agent failures and usage limits.
+
+## 7. Project management and fulfilment
+- [~] Owner project list, build, QA and deliverable management exist.
+- [x] Concurrent webhook fulfilment and durable build recovery have regression coverage.
+- [ ] Complete task assignment, milestones, revision history and fulfilment audit trail.
+- [ ] Complete end-to-end fulfilment workflow for every service type.
+
+## 8. Preview, revisions and customer approval
+- [~] Owner website preview and file editing capabilities exist.
+- [x] Rebuild overwrite protection prevents silent loss of edited deliverables.
+- [ ] Implement customer-safe preview links with access control and expiry.
+- [ ] Implement revision requests, version history, approval/rejection and sign-off.
+- [ ] Verify customer approval is required before final delivery/deployment.
+
+## 9. QA and testing
+- [x] CI runs tests and build on Ubuntu and Windows; latest run passed.
+- [x] Regression tests cover private order status tokens, webhook concurrency, hosting checkout concurrency, subscription identity and rebuild protection.
+- [~] Existing QA checks required deliverable files and service-specific outputs.
+- [ ] Add browser-based end-to-end tests, accessibility checks and security regression coverage.
+- [ ] Add migration/restore and failure-recovery tests.
+
+## 10. Owner dashboard and administration
+- [~] Owner dashboard includes leads, projects, approvals, finance and operational views.
+- [ ] Complete dashboard UX, filtering, pagination, empty/error states and mobile review.
+- [ ] Add safe configuration validation, audit views and operational health indicators.
+
+## 11. CRM, communications and support
+- [~] Lead intake, lead scoring, quotes, conversations and message records exist.
+- [ ] Integrate a transactional email provider only after owner approval and configuration.
+- [ ] Implement delivery receipts, bounce handling, customer notifications and lost-link recovery.
+- [ ] Complete support ticket lifecycle and customer communication history.
+
+## 12. Customer hosting and domains
+- [x] Hosting checkout and subscription identity protections have regression tests.
+- [~] Hosted-site serving checks site/subscription status and grace handling.
+- [~] Custom-domain request is captured; DNS/activation still requires manual operational steps.
+- [ ] Complete cancellation, portal, renewal, failed-payment, grace-expiry and out-of-order webhook audit.
+- [ ] Document customer DNS, SSL, backups, restore and hosting support procedures.
+
+## 13. Payments on customers' own websites
+- [ ] Design customer-owned payment processing so funds do not route through Fox Digital's own Stripe account.
+- [ ] Evaluate Stripe Connect or alternatives, current fees, onboarding/KYC and legal obligations.
+- [ ] Implement connected-account routing, webhook verification, refunds/disputes and reconciliation only after approval.
+- [!] Any live payment-provider setup, fees or account changes require explicit approval.
+
+## 14. Security and data protection
+- [x] Private customer status links use hashed tokens; order IDs alone do not grant access.
+- [x] Hosting subscription events are checked against checkout intent and identity.
+- [x] Project rebuilds protect existing edited deliverables unless overwrite is confirmed.
+- [~] Existing authentication, input validation, rate limiting, origin controls and audit logging require full security review.
+- [ ] Complete threat model, dependency audit, secret/config review and authorization matrix.
+- [ ] Verify retention, deletion, export, backup and incident-response procedures.
+
+## 15. Marketing and growth
+- [~] Marketing/lead capture and draft marketing content features exist.
+- [~] Free-first, anonymous/no-camera marketing approach is the operating preference.
+- [ ] Complete SEO, analytics/privacy configuration, landing pages and conversion tracking.
+- [ ] Complete directory/social channel plan without fake reviews, spam or unsafe account automation.
+- [!] Do not activate paid ads or paid marketing tools without approval.
+
+## 16. UK business administration and compliance
+- [~] Starter legal/policy drafts exist; they are not legal advice.
+- [ ] Verify privacy notice, terms, cookies, cancellation/refund wording and service contracts.
+- [ ] Complete HMRC, ICO/data-protection and business-record obligations assessment.
+- [ ] Obtain appropriate professional advice where required.
+- [!] Do not represent draft policies as legally approved.
+
+## 17. Technical operations and reliability
+- [~] Cloudflare Workers/D1/R2 architecture and CI workflows exist.
+- [ ] Complete production observability, alerting, backup and restore runbooks.
+- [ ] Review Cloudflare limits, storage, CPU, scheduled jobs, custom domains and cost ceilings.
+- [ ] Complete deployment rollback and migration safety procedures.
+- [!] No paid resource activation or production migration without approval.
+
+## 18. Final release and launch
+- [ ] Complete staging acceptance tests across all critical user journeys.
+- [ ] Review security, privacy, accessibility, legal copy and operational runbooks.
+- [ ] Obtain owner approval for production release.
+- [ ] Deploy through a controlled release and verify health/rollback readiness.
+- [ ] Complete post-launch monitoring and incident response checks.
+
+## 19. Definition of complete
+Fox Digital is complete only when:
+- [ ] Customers can discover services, enquire, receive approved quotes, pay, track progress, review previews, request revisions and approve delivery.
+- [ ] Each service type has a reliable builder, QA process and documented handover.
+- [ ] Customer-owned payment processing is correctly separated from Fox Digital's own payments.
+- [ ] Hosting, domains, renewals, cancellation, backups and support have documented operational paths.
+- [ ] Owner controls, audit logs, security, privacy, communications and recovery are verified.
+- [ ] CI and staging acceptance pass, and the owner explicitly approves production release.
+
+## Verified work branch changes
+- Atomic Stripe webhook fulfilment claim and recovery on batch failure.
+- Concurrent hosting checkout intent reservation and expiry-race handling.
+- Hosting subscription identity binding to checkout reservation.
+- Private customer order-status token regression tests.
+- Automation client brief and implementation-plan preservation.
+- Safe automation starter scaffold with outbound email disabled pending approval.
+- Explicit confirmation before rebuilding projects with existing deliverables.
+
+## Release boundary
+This checklist tracks branch work only. A passing CI run does not mean production has been deployed. No production deployment, production database migration, live Stripe configuration change, customer communication, paid service activation or destructive production action is authorised by this checklist.
