@@ -35,6 +35,19 @@ function readLead(body) {
     },
   };
 }
+async function enforcePublicRateLimit(env, request, scope, identity, limit) {
+  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+  const pepper = env.AUTH_PEPPER || 'fox';
+  const windowStart = Math.floor(Date.now() / 3_600_000) * 3600;
+  const key = await L.sha256(`${pepper}:public:${scope}:${ip}:${identity}`);
+  await env.DB.batch([
+    q(env, 'INSERT INTO public_rate_limits (key_hash,window_start,hits) VALUES (?,?,1) ON CONFLICT(key_hash,window_start) DO UPDATE SET hits=hits+1', key, windowStart),
+    q(env, 'DELETE FROM public_rate_limits WHERE window_start < ?', windowStart - 48 * 3600),
+  ]);
+  const row = await one(env, 'SELECT hits FROM public_rate_limits WHERE key_hash=? AND window_start=?', key, windowStart);
+  if (Number(row?.hits || 0) > limit) fail(429, 'Too many requests. Please try again later.');
+}
+
 const leadStmt = (env, lead) =>
   q(env, 'INSERT INTO leads (id, business_name, contact_name, email, service_type, source, intake, status_token_hash, ip_hash, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
     lead.id, lead.business_name, lead.contact_name, lead.email, lead.service_type, lead.source, JSON.stringify(lead.intake), lead.tokenHash || null, lead.ipHash || null, now(), now());
@@ -110,11 +123,12 @@ route('POST', '/api/public/status', async ({ env, body }) => {
   };
 }, { open: true });
 
-route('POST', '/api/public/revision-request', async ({ env, body }) => {
+route('POST', '/api/public/revision-request', async ({ env, body, request }) => {
   const token = text(body.token, 'Token', { max: 100, required: true });
   const hash = await L.sha256(token);
   const lead = await one(env, 'SELECT id FROM leads WHERE status_token_hash=?', hash);
   if (!lead) fail(404, 'This private customer link is invalid');
+  await enforcePublicRateLimit(env, request, 'revision', lead.id, 5);
   const project = await one(env, 'SELECT id,status FROM projects WHERE lead_id=?', lead.id);
   if (!project) fail(409, 'There is no project ready for revision yet');
   if (project.status === 'delivered') fail(409, 'This project has been delivered. Contact support to discuss a change.');
