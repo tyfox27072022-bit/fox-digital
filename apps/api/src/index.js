@@ -344,6 +344,19 @@ route('GET', '/api/orchestrator/policy', async ({ env }) => ({
   policy: Object.fromEntries((await all(env, 'SELECT policy_key,policy_value FROM operating_policy')).map((r) => [r.policy_key, r.policy_value])),
   permissions: await all(env, 'SELECT agent_code,permission_code,enabled FROM agent_permissions ORDER BY agent_code,permission_code'),
 }));
+route('POST', '/api/orchestrator/policy/permissions/:agent/:permission', async ({ env, params, body }) => {
+  const allowed = ['read_business_data', 'write_internal_drafts'];
+  if (!allowed.includes(params.permission)) fail(403, 'This permission is reserved until external-action safeguards are implemented');
+  if (typeof body.enabled !== 'boolean') fail(400, 'enabled must be true or false');
+  const agent = await one(env, 'SELECT code FROM agents WHERE code=?', params.agent);
+  if (!agent) fail(404, 'Agent not found');
+  await env.DB.batch([
+    q(env, 'UPDATE agent_permissions SET enabled=?,updated_at=? WHERE agent_code=? AND permission_code=?', body.enabled ? 1 : 0, now(), params.agent, params.permission),
+    auditStmt(env, 'owner', 'agent.permission_changed', `${params.agent}:${params.permission}=${body.enabled}`),
+  ]);
+  return { ok: true, agent: params.agent, permission: params.permission, enabled: body.enabled };
+});
+
 route('POST', '/api/orchestrator/goals', async ({ env, body }) => {
   const title = text(body.title, 'Goal title', { max: 120, required: true });
   const objective = text(body.objective, 'Goal objective', { max: 2000, required: true, multiline: true });
