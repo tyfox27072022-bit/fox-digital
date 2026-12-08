@@ -7,6 +7,7 @@ import { projectType, discordPlan } from './builders.js';
 import { provision } from './discord.js';
 import { invoiceHtml } from './invoice.js';
 import { ask, callsToday, dailyLimit } from './ai.js';
+import * as Orchestrator from './orchestrator.js';
 
 const routes = [];
 const route = (method, path, handler, { open = false } = {}) =>
@@ -334,6 +335,29 @@ route('POST', '/api/expenses', async ({ env, body }) => {
   await env.DB.batch([q(env, 'INSERT INTO expenses (id, description, amount, created_at) VALUES (?,?,?,?)', id, description, amount, now()),
     approvalStmt(env, 'spend', id, `Spend £${(amount / 100).toFixed(2)}: ${description}`)]);
   return { id };
+});
+
+// ---------------- CEO / business orchestration ----------------
+route('GET', '/api/orchestrator', async ({ env }) => Orchestrator.overview(env));
+route('POST', '/api/orchestrator/goals', async ({ env, body }) => {
+  const title = text(body.title, 'Goal title', { max: 120, required: true });
+  const objective = text(body.objective, 'Goal objective', { max: 2000, required: true, multiline: true });
+  const result = await Orchestrator.createGoal(env, title, objective);
+  await audit(env, 'owner', 'orchestrator.goal_created', result.id);
+  return result;
+});
+route('POST', '/api/orchestrator/run', async ({ env }) => Orchestrator.runNext(env, 'owner'));
+route('POST', '/api/orchestrator/goals/:id/pause', async ({ env, params }) => {
+  const r = await run(env, "UPDATE business_goals SET status='paused',updated_at=? WHERE id=? AND status='active'", now(), params.id);
+  if (!r.meta.changes) fail(404, 'Active goal not found');
+  await audit(env, 'owner', 'orchestrator.goal_paused', params.id);
+  return { ok: true };
+});
+route('POST', '/api/orchestrator/goals/:id/resume', async ({ env, params }) => {
+  const r = await run(env, "UPDATE business_goals SET status='active',updated_at=? WHERE id=? AND status='paused'", now(), params.id);
+  if (!r.meta.changes) fail(404, 'Paused goal not found');
+  await audit(env, 'owner', 'orchestrator.goal_resumed', params.id);
+  return { ok: true };
 });
 
 // ---------------- marketing, approvals, agents, settings ----------------
