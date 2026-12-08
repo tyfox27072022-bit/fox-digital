@@ -16,6 +16,22 @@ const PLAN = [
   ['finance', 'invoices', 'Prepare invoice drafts where workflow rules allow'],
 ];
 
+async function businessContext(env) {
+  const rows = await all(env, 'SELECT memory_key,memory_value FROM agent_memory WHERE scope IN (?,?) ORDER BY updated_at DESC LIMIT 8', 'business', 'ceo');
+  return rows.map((r) => ({ key: String(r.memory_key).slice(0, 80), value: String(r.memory_value).slice(0, 400) }));
+}
+
+async function agentContext(env, task) {
+  const [memory, previous] = await Promise.all([
+    businessContext(env),
+    all(env, "SELECT agent_code,title,result FROM orchestration_tasks WHERE goal_id=? AND status='done' AND id!=? ORDER BY completed_at DESC LIMIT 5", task.goal_id, task.id),
+  ]);
+  return {
+    memory,
+    previous: previous.map((r) => ({ agent: r.agent_code, task: String(r.title).slice(0, 100), result: String(r.result || '').slice(0, 300) })),
+  };
+}
+
 async function planGoal(env, title, objective) {
   const properties = { tasks: { type: 'array', items: { type: 'object', properties: {
     step: { type: 'string', enum: Object.keys(STEPS) },
@@ -23,7 +39,7 @@ async function planGoal(env, title, objective) {
   }, required: ['step', 'title'], additionalProperties: false } } };
   const generated = await ask(env,
     'Act as Fox Digital CEO. Break this objective into an ordered plan using ONLY the allowed workflow step codes. Choose only directly useful steps. Titles must be short and internal. Do not propose spending, contacting customers, publishing, deploying, or any external action.',
-    { business: 'Fox Digital', goal: title, objective, allowedSteps: Object.keys(STEPS) }, properties);
+    { business: 'Fox Digital', goal: title, objective, businessContext: await businessContext(env), allowedSteps: Object.keys(STEPS) }, properties);
   if (!Array.isArray(generated?.tasks) || !generated.tasks.length) return PLAN;
   const safe = [];
   for (const item of generated.tasks.slice(0, 9)) {
@@ -59,7 +75,8 @@ export async function runNext(env, actor = 'orchestrator') {
   const claim = await q(env, "UPDATE orchestration_tasks SET status='running',started_at=? WHERE id=? AND status='queued'", started, task.id).run();
   if (!claim.meta.changes) return { status: 'busy', taskId: task.id, summary: 'Another worker already claimed this task.' };
   try {
-    const result = await runStep(env, task.step_code, actor);
+    const context = await agentContext(env, task);
+    const result = await runStep(env, task.step_code, actor, context);
     const status = result.status === 'done' ? 'done' : result.status === 'skipped' ? 'blocked' : 'failed';
     const summary = result.summary || 'Workflow completed without a summary';
     await q(env, 'INSERT INTO agent_messages (id,goal_id,task_id,from_agent,to_agent,subject,body,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
