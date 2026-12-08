@@ -69,6 +69,16 @@ export async function runNext(env, actor = 'orchestrator') {
   if (await isStopped(env)) return { status: 'stopped', summary: 'Emergency stop is on; no task was run.' };
   const task = await one(env, "SELECT t.*, g.status AS goal_status FROM orchestration_tasks t JOIN business_goals g ON g.id=t.goal_id WHERE t.status='queued' AND g.status='active' ORDER BY t.created_at LIMIT 1");
   if (!task) return { status: 'idle', summary: 'No queued business tasks.' };
+  const permission = await one(env, 'SELECT enabled FROM agent_permissions WHERE agent_code=? AND permission_code=?', task.agent_code, 'write_internal_drafts');
+  if (permission?.enabled !== 1) {
+    const summary = 'Blocked: this specialist does not have owner-enabled write_internal_drafts permission.';
+    await env.DB.batch([
+      q(env, "UPDATE orchestration_tasks SET status='blocked',result=?,completed_at=? WHERE id=? AND status='queued'", summary, now(), task.id),
+      q(env, 'INSERT INTO agent_messages (id,goal_id,task_id,from_agent,to_agent,subject,body,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+        uid(), task.goal_id, task.id, task.agent_code, 'ceo', `Permission blocked: ${task.title}`, summary, 'unread', now()),
+    ]);
+    return { status: 'blocked', taskId: task.id, agent: task.agent_code, summary };
+  }
   if (!Object.hasOwn(STEPS, task.step_code)) {
     await q(env, "UPDATE orchestration_tasks SET status='blocked',result=?,completed_at=? WHERE id=?", 'Unknown workflow step', now(), task.id).run();
     return { status: 'blocked', taskId: task.id, summary: 'Task references an unavailable workflow step.' };
