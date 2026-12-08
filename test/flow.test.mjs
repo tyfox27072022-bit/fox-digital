@@ -278,6 +278,8 @@ test('CEO orchestrator queues bounded business work and provider keys stay encry
   });
   assert.ok(goal.id);
   assert.equal(goal.tasks, 9);
+  await api('POST', '/api/orchestrator/policy/permissions/sales/read_business_data', { enabled: true });
+  await api('POST', '/api/orchestrator/policy/permissions/sales/write_internal_drafts', { enabled: true });
   let board = await api('GET', '/api/orchestrator');
   assert.equal(board.goals.length, 1);
   assert.equal(board.queued, 9);
