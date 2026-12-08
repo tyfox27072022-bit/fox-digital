@@ -332,7 +332,7 @@ test('CEO receives blocked specialist reports and goals retain issue status', as
   const board = await api('GET', '/api/orchestrator');
   assert.equal(board.goals.find((g) => g.id === goal.id).status, 'completed_with_issues');
   const inbox = await api('GET', '/api/orchestrator/messages');
-  const blocked = inbox.messages.find((message) => message.subject.startsWith('Blocked:'));
+  const blocked = inbox.messages.find((message) => message.subject.startsWith('Permission blocked:'));
   assert.ok(blocked, 'CEO inbox should contain a blocked-task report');
   assert.equal(blocked.to_agent, 'ceo');
   assert.match(blocked.body, /disabled/);
