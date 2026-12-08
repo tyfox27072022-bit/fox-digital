@@ -208,7 +208,7 @@ test('Discord provisioning: official bot API, gated, idempotent', async () => {
   await api('POST', `/api/leads/${id}/quote`, {});
   await api('POST', `/api/leads/${id}/project`, {});
   const [p] = await api.rows('projects');
-  await api('POST', `/api/projects/${p.id}/build`, {});
+  await api('POST', `/api/projects/${p.id}/build`, { confirmOverwrite: true });
   const body = { guildId: '123456789012345678', confirm: true };
   await api('POST', `/api/projects/${p.id}/provision`, body, 409);
   await api('POST', `/api/quotes/${(await api.rows('quotes'))[0].id}/accept`, {});
