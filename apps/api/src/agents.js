@@ -54,7 +54,7 @@ export function proposalText(lead, quote, intro) {
 export const quoteStmt = (env, leadId, quote, id = uid()) =>
   q(env, 'INSERT INTO quotes (id, lead_id, items, total, deposit, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', id, leadId, JSON.stringify(quote.items), quote.total, quote.deposit, now(), now());
 
-async function research(env) {
+async function research(env, context = {}) {
   // "Research" = score real leads and draft proposals. Leads are never invented or scraped.
   const rows = (await all(env, "SELECT l.*, (SELECT id FROM quotes WHERE lead_id = l.id LIMIT 1) AS quote_id FROM leads l WHERE l.score IS NULL OR l.proposal IS NULL ORDER BY l.created_at LIMIT 5")).map(parseLead);
   const stmts = [];
@@ -64,17 +64,17 @@ async function research(env) {
     stmts.push(q(env, "UPDATE leads SET score=?, proposal=?, stage=CASE WHEN stage='new' THEN 'qualified' ELSE stage END, updated_at=? WHERE id=?", scoreLead(lead), proposalText(lead, quote), now(), lead.id));
   }
   if (stmts.length) await env.DB.batch(stmts);
-  const polished = await polishProposals(env);
+  const polished = await polishProposals(env, context);
   return `Scored ${rows.length} lead(s); AI personalised ${polished} proposal(s)`;
 }
 
-async function polishProposals(env) {
+async function polishProposals(env, context = {}) {
   if (!env.AI) return 0;
   const rows = await all(env, "SELECT l.*, qt.items, qt.total, qt.deposit FROM leads l JOIN quotes qt ON qt.lead_id=l.id AND qt.status='draft' WHERE l.ai_polished=0 AND l.proposal IS NOT NULL ORDER BY l.created_at DESC LIMIT 2");
   let done = 0;
   for (const row of rows) {
     const lead = parseLead(row);
-    const intro = await personalNote(env, lead, 'proposal');
+    const intro = await personalNote(env, lead, 'proposal', context);
     if (!intro) continue; // try again next cycle
     const quote = { items: JSON.parse(row.items), total: row.total, deposit: row.deposit };
     await run(env, 'UPDATE leads SET proposal=?, ai_polished=1, updated_at=? WHERE id=?', proposalText(lead, quote, intro), now(), lead.id);
@@ -259,7 +259,7 @@ export const CRON_GROUPS = {
   28: ['ads', 'finance'],
 };
 
-export async function runStep(env, name, actor = 'cron') {
+export async function runStep(env, name, actor = 'cron', context = {}) {
   const step = STEPS[name];
   if (!step) fail(404, 'Unknown step');
   if (await isStopped(env)) return { step: name, status: 'skipped', summary: 'Emergency stop is on' };
@@ -267,7 +267,7 @@ export async function runStep(env, name, actor = 'cron') {
   const enabled = await one(env, 'SELECT enabled FROM agents WHERE code=?', agent);
   if (!enabled?.enabled) return { step: name, status: 'skipped', summary: 'Agent is disabled' };
   let status = 'done', summary;
-  try { summary = await fn(env); }
+  try { summary = await fn(env, context); }
   catch (e) { console.error(name, e); status = 'failed'; summary = 'Step failed. See Worker logs.'; }
   await env.DB.batch([
     q(env, 'INSERT INTO agent_tasks (id, agent_code, summary, status, created_at) VALUES (?,?,?,?,?)', uid(), agent, summary, status, now()),
