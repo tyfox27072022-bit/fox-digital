@@ -143,7 +143,7 @@ test('hosting subscription events control access, renewals, grace periods and cu
 
   // A plan downgrade cannot continue serving a site whose stored files exceed
   // the lower plan's quotas. Existing files are retained for a future upgrade.
-  await env.DB.batch(Array.from({length:18},(_,i)=>env.DB.prepare(
+  await env.DB.batch(Array.from({length:19},(_,i)=>env.DB.prepare(
     'INSERT INTO deliverables (id,project_id,path,content,updated_at) VALUES (?,?,?,?,?)'
   ).bind('quota_file_'+i,'proj_host_1','extra-'+i+'.txt','x',stamp)));
   const quotaDowngrade = {...reupgrade,id:'evt_host_quota_downgrade',created:2500000002,data:{object:{
