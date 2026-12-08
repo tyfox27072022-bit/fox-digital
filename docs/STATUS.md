@@ -40,3 +40,8 @@
 
 - Added durable agent-to-agent handoff messages: completed specialist tasks send a bounded result to the CEO inbox; owners can review and mark messages read in the workforce dashboard.
 - Added migration 0005 for the handoff inbox and automated coverage for message creation and acknowledgement.
+
+- CEO handoffs now route each completed specialist's bounded result to the next queued specialist as well as the CEO inbox. A specialist reads only its own unread messages for the active goal; messages are acknowledged only after the specialist step returns.
+- Shared memory, prior completed work and incoming handoffs are passed as bounded reference context to the proposal and customer-support drafting workflows.
+- Added regression coverage for context injection and specialist handoff delivery. Latest verified run before the goal-scoping hardening passed on both Ubuntu and Windows; the newest goal-scoping change is awaiting CI.
+- No provider keys are enabled for inference. No paid API calls, remote migrations, production deployments or production data changes have been performed.
