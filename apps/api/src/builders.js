@@ -138,7 +138,7 @@ export const build = (type, lead, copy) => ({ website: buildWebsite, discord: bu
 export function qaCheck(type, files) {
   const errors = [], warnings = [];
   const get = (p) => files.find((f) => f.path === p)?.content;
-  const required = { website: ['index.html', 'styles.css', 'README.md', 'SEO-CHECKLIST.md', 'ACCESS.txt'], discord: ['discord-plan.md', 'HANDOVER.txt'], automation: ['automation-plan.md', 'Code.gs'], maintenance: ['maintenance-checklist.md'] }[type] || [];
+  const required = { website: ['index.html', 'styles.css', 'README.md', 'SEO-CHECKLIST.md', 'ACCESS.txt'], discord: ['discord-plan.md', 'HANDOVER.txt'], automation: ['client-brief.md', 'automation-plan.md', 'Code.gs'], maintenance: ['maintenance-checklist.md'] }[type] || [];
   for (const p of required) if (!get(p)?.trim()) errors.push(`Missing file: ${p}`);
   if (type === 'website' && get('index.html')) {
     const h = get('index.html');
