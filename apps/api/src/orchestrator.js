@@ -62,6 +62,8 @@ export async function runNext(env, actor = 'orchestrator') {
     const result = await runStep(env, task.step_code, actor);
     const status = result.status === 'done' ? 'done' : result.status === 'skipped' ? 'blocked' : 'failed';
     const summary = result.summary || 'Workflow completed without a summary';
+    await q(env, 'INSERT INTO agent_messages (id,goal_id,task_id,from_agent,to_agent,subject,body,status,created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+      uid(), task.goal_id, task.id, task.agent_code, 'ceo', `Completed: ${task.title}`, summary.slice(0, 2000), 'unread', now()).run();
     await q(env, 'UPDATE orchestration_tasks SET status=?,result=?,completed_at=? WHERE id=?', status, summary.slice(0, 1000), now(), task.id).run();
     const remaining = await one(env, "SELECT COUNT(*) AS n FROM orchestration_tasks WHERE goal_id=? AND status IN ('queued','running')", task.goal_id);
     if (!remaining.n) await q(env, "UPDATE business_goals SET status='completed',updated_at=? WHERE id=?", now(), task.goal_id).run();
