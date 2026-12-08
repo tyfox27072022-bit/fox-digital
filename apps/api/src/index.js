@@ -348,6 +348,14 @@ route('POST', '/api/orchestrator/goals', async ({ env, body }) => {
   return result;
 });
 route('POST', '/api/orchestrator/run', async ({ env }) => Orchestrator.runNext(env, 'owner'));
+route('POST', '/api/orchestrator/memory', async ({ env, body }) => {
+  const scope = text(body.scope || 'business', 'Memory scope', { max: 80, required: true });
+  const key = text(body.key, 'Memory key', { max: 120, required: true });
+  const value = text(body.value, 'Memory value', { max: 2000, required: true, multiline: true });
+  await Orchestrator.remember(env, scope, key, value);
+  await audit(env, 'owner', 'orchestrator.memory_saved', `${scope}:${key}`);
+  return { ok: true };
+});
 route('POST', '/api/orchestrator/goals/:id/pause', async ({ env, params }) => {
   const r = await run(env, "UPDATE business_goals SET status='paused',updated_at=? WHERE id=? AND status='active'", now(), params.id);
   if (!r.meta.changes) fail(404, 'Active goal not found');
