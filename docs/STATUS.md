@@ -43,5 +43,14 @@
 
 - CEO handoffs now route each completed specialist's bounded result to the next queued specialist as well as the CEO inbox. A specialist reads only its own unread messages for the active goal; messages are acknowledged only after the specialist step returns.
 - Shared memory, prior completed work and incoming handoffs are passed as bounded reference context to the proposal and customer-support drafting workflows.
-- Added regression coverage for context injection and specialist handoff delivery. Latest verified run before the goal-scoping hardening passed on both Ubuntu and Windows; the newest goal-scoping change is awaiting CI.
+- Added regression coverage for context injection and specialist handoff delivery. The goal-scoped handoff change passed GitHub Actions on both Ubuntu and Windows.
 - No provider keys are enabled for inference. No paid API calls, remote migrations, production deployments or production data changes have been performed.
+
+
+## Additional security hardening
+- All API responses now include defensive headers: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, restrictive `Permissions-Policy`, and same-origin `Cross-Origin-Resource-Policy`.
+- HTTPS responses also receive HSTS (`max-age=31536000`); HTTP development responses do not.
+- Automated regression assertions cover these headers.
+- Owner API routes, including orchestration and provider-key routes, pass through the existing bearer-session authentication middleware. Public routes remain explicitly marked open.
+- This is defence-in-depth, not a substitute for production security review, rate limiting, secret configuration, or Cloudflare Access.
+- Latest header changes are committed on the development branch; CI verification is pending.
