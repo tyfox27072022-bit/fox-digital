@@ -69,8 +69,9 @@ export async function runNext(env, actor = 'orchestrator') {
   if (await isStopped(env)) return { status: 'stopped', summary: 'Emergency stop is on; no task was run.' };
   const task = await one(env, "SELECT t.*, g.status AS goal_status FROM orchestration_tasks t JOIN business_goals g ON g.id=t.goal_id WHERE t.status='queued' AND g.status='active' ORDER BY t.created_at LIMIT 1");
   if (!task) return { status: 'idle', summary: 'No queued business tasks.' };
-  const permission = await one(env, 'SELECT enabled FROM agent_permissions WHERE agent_code=? AND permission_code=?', task.agent_code, 'write_internal_drafts');
-  if (permission?.enabled !== 1) {
+  const permissions = await all(env, 'SELECT permission_code,enabled FROM agent_permissions WHERE agent_code=? AND permission_code IN (?,?)', task.agent_code, 'read_business_data', 'write_internal_drafts');
+  const allowed = new Set(permissions.filter((p) => p.enabled === 1).map((p) => p.permission_code));
+  if (!allowed.has('read_business_data') || !allowed.has('write_internal_drafts')) {
     const summary = 'Blocked: this specialist does not have owner-enabled write_internal_drafts permission.';
     await env.DB.batch([
       q(env, "UPDATE orchestration_tasks SET status='blocked',result=?,completed_at=? WHERE id=? AND status='queued'", summary, now(), task.id),
