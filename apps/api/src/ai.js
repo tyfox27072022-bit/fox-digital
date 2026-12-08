@@ -14,7 +14,8 @@ No markdown, no HTML, no emoji. Reply with JSON only.`;
 
 // Returns the parsed object, or null if AI is off, over the limit, failing or malformed.
 export async function ask(env, task, brief, properties) {
-  if (!env.AI) return null;
+  // Fail closed: never invoke a metered binding unless the owner has explicitly confirmed free-tier-only use.
+  if (!env.AI || env.AI_BILLING_MODE !== 'free') return null;
   const on = await one(env, "SELECT value FROM settings WHERE key='ai_enabled'");
   if (on?.value !== '1' || (await callsToday(env)) >= dailyLimit(env)) return null;
   try {
