@@ -28,3 +28,11 @@ Open `/app/`, enter the setup token, create the owner account, then AI / setting
 - Cloudflare Access in front of `/app/` limits who can load the dashboard.
 - Web Analytics: put the token in `cloudflareAnalyticsToken` and redeploy.
 - Backup: `npx wrangler d1 export fox-digital --remote --output backup.sql` (keep it private).
+
+## CEO workforce and encrypted provider keys (development branch)
+
+The AI workforce page adds goal submission, a task queue and provider-key management. Before saving any provider key, configure a Worker secret named `AI_KEY_ENCRYPTION_KEY` with a random value of at least 32 characters. Keep the secret in Cloudflare Worker Secrets; never put it in GitHub or the browser.
+
+New provider keys are AES-GCM encrypted in D1 and remain disabled. The current implementation deliberately does not make requests to those providers. Do not enable provider calls until model pricing, per-request budget enforcement and a specific owner approval workflow are implemented and tested. Saving a key is not permission to spend money.
+
+The new D1 migrations `0003_orchestration.sql` and `0004_provider_vault.sql` must be reviewed and applied to the correct development database before deploying this branch. They have not been applied remotely by this work.
