@@ -120,7 +120,8 @@ route('POST', '/api/public/revision-request', async ({ env, body }) => {
   if (project.status === 'delivered') fail(409, 'This project has been delivered. Contact support to discuss a change.');
   const count = await one(env, "SELECT COUNT(*) AS total FROM lead_interactions WHERE lead_id=? AND kind='customer_revision' AND created_at>?", lead.id, new Date(Date.now() - 60 * 60 * 1000).toISOString());
   if (Number(count?.total || 0) >= 5) fail(429, 'Too many revision requests. Please try again later.');
-  const detail = text(body.request, 'Revision request', { min: 20, max: 2000, required: true, multiline: true });
+  const detail = text(body.request, 'Revision request', { max: 2000, required: true, multiline: true });
+  if (detail.trim().length < 20) fail(400, 'Please describe the requested changes in at least 20 characters');
   await env.DB.batch([
     q(env, "INSERT INTO lead_interactions (id,lead_id,kind,detail,created_at) VALUES (?,?, 'customer_revision', ?,?)", uid(), lead.id, detail, now()),
     auditStmt(env, 'customer', 'project.revision_requested', project.id),
