@@ -71,6 +71,13 @@ test('hosting subscription events control access, renewals, grace periods and cu
     id:'cs_host_1',object:'checkout.session',mode:'subscription',client_reference_id:'site_host_1',amount_total:1999,currency:'gbp',payment_status:'paid',
     customer:'cus_host_1',subscription:'sub_host_1',metadata:{hosting_site_id:'site_host_1',plan_code:'business',hosting_checkout_intent_id:'intent_host_1'}
   }}};
+  const unreservedSession = {...sessionEvent,id:'evt_host_unreserved',data:{object:{
+    ...sessionEvent.data.object,metadata:{hosting_site_id:'site_host_1',plan_code:'business'}
+  }}};
+  assert.equal((await sendEvent(env,unreservedSession)).status,200);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_host_1').first()).n,0,
+    'a paid-looking session without a matching reservation cannot activate hosting');
+
   assert.equal((await sendEvent(env,sessionEvent)).status,200);
   assert.equal((await env.DB.prepare('SELECT status FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_host_1').first()).status,'active');
   assert.equal((await env.DB.prepare('SELECT plan_code FROM hosted_sites WHERE id=?').bind('site_host_1').first()).plan_code,'business');
