@@ -259,7 +259,7 @@ async function workforce() {
       act('Run next CEO task', () => api('/api/orchestrator/run'), { done: 'Next task processed' }),
       goalForm),
     h('h3', {}, 'Business goals and agent tasks'),
-    table([['Goal', (g) => g.title], ['Status', (g) => pill(g.status)], ['Created', (g) => when(g.created_at)]], board.goals),
+    table([['Goal', (g) => g.title], ['Status', (g) => pill(g.status)], ['Created', (g) => when(g.created_at)], ['Control', (g) => g.status === 'active' ? act('Pause', () => api(`/api/orchestrator/goals/${g.id}/pause`, {}), { cls: 'ghost', done: 'Goal paused' }) : g.status === 'paused' ? act('Resume', () => api(`/api/orchestrator/goals/${g.id}/resume`, {}), { cls: 'ghost', done: 'Goal resumed' }) : '–']], board.goals),
     table([['Agent', (t) => t.agent_code], ['Task', (t) => t.title], ['Status', (t) => pill(t.status)], ['Result', (t) => t.result || 'Waiting']], board.tasks),
     h('h3', {}, 'Shared business memory'),
     memoryForm,
