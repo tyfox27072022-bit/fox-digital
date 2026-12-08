@@ -456,6 +456,6 @@ test('automation deliverables retain the full customer brief and avoid unapprove
   assert.match(brief, /Create a follow-up task when a new enquiry arrives/);
   assert.match(plan, /not a deployed integration/);
   assert.match(code, /Intentionally no outbound email/);
-  assert.doesNotMatch(code, /MailApp\\.sendEmail/);
+  assert.doesNotMatch(code, /MailApp\.sendEmail/);
   assert.equal(qaCheck('automation', files).passed, true);
 });
