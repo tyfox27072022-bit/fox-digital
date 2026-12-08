@@ -209,12 +209,12 @@ async function contentStep(env, agent, channels, kind) {
   return `Drafted 1 ${kind} for ${CHANNELS[channel]}`;
 }
 
-async function support(env) {
+async function support(env, context = {}) {
   const rows = await all(env, "SELECT c.id, l.business_name, l.contact_name, l.service_type, l.intake FROM conversations c JOIN leads l ON l.id=c.lead_id WHERE c.status='open' AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.direction='out') LIMIT 2");
   const stmts = [];
   for (const r of rows) {
     const id = uid();
-    const note = (await personalNote(env, parseLead(r), 'reply')) || 'I have your details and will follow up with your quote.';
+    const note = (await personalNote(env, parseLead(r), 'reply', context)) || 'I have your details and will follow up with your quote.';
     stmts.push(q(env, "INSERT INTO messages (id, conversation_id, direction, body, status, created_at) VALUES (?,?,'out',?,'draft',?)", id, r.id, `Hi ${r.contact_name || 'there'},\n\nThanks for getting in touch about ${r.business_name}. ${note}\n\nFox Digital`, now()),
       approvalStmt(env, 'external_message', id, `Send acknowledgement to ${r.business_name}`));
   }
