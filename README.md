@@ -31,7 +31,7 @@ Open http://localhost:8787/ (public site) and http://localhost:8787/app/ (dashbo
 | apps/android | Capacitor wrapper config |
 | scripts, test, docs | Setup, deploy, tests, guides |
 
-## Guides
+## AI workforce foundation\n\nThe development branch includes a CEO goal queue, specialist workflow delegation, shared agent memory and an encrypted provider-key vault. Provider keys remain disabled and no paid model calls are made. See [autonomy and approval policy](docs/FOX_DIGITAL_AI_AUTONOMY.md) and [verification status](docs/STATUS.md).\n\n## Guides
 
 - [Deploy to Cloudflare](docs/DEPLOY.md)
 - [Daily use](docs/OPERATIONS.md)
