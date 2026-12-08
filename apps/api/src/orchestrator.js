@@ -1,0 +1,66 @@
+// CEO / Orchestrator: turns a business objective into a bounded queue of existing,
+// approval-safe business workflow steps. It never calls external services or spends money.
+import { q, all, one, uid, now, isStopped, fail, text } from './lib.js';
+import { STEPS, runStep } from './agents.js';
+
+const PLAN = [
+  ['sales', 'research', 'Research and qualify existing enquiries'],
+  ['runner', 'hot_leads', 'Identify priority opportunities and prepare project drafts'],
+  ['support', 'support', 'Prepare customer enquiry replies for review'],
+  ['builder', 'build', 'Build internal project deliverable drafts'],
+  ['qa', 'qa', 'Check project deliverables'],
+  ['finance', 'finance', 'Review business financial position'],
+  ['marketing', 'marketing', 'Prepare organic marketing content for approval'],
+  ['ads', 'ads', 'Prepare promotional drafts for approval'],
+  ['finance', 'invoices', 'Prepare invoice drafts where workflow rules allow'],
+];
+
+export async function createGoal(env, title, objective) {
+  if (await isStopped(env)) fail(423, 'Emergency stop is on');
+  const id = uid(), stamp = now();
+  await env.DB.batch([
+    q(env, 'INSERT INTO business_goals (id,title,objective,status,created_at,updated_at) VALUES (?,?,?,\'active\',?,?)', id, title, objective, stamp, stamp),
+    ...PLAN.map(([agent, step, label]) => q(env,
+      'INSERT INTO orchestration_tasks (id,goal_id,agent_code,step_code,title,status,created_at) VALUES (?,?,?,?,?,\'queued\',?)',
+      uid(), id, agent, step, label, stamp)),
+  ]);
+  return { id, tasks: PLAN.length };
+}
+
+export async function runNext(env, actor = 'orchestrator') {
+  if (await isStopped(env)) return { status: 'stopped', summary: 'Emergency stop is on; no task was run.' };
+  const task = await one(env, "SELECT t.*, g.status AS goal_status FROM orchestration_tasks t JOIN business_goals g ON g.id=t.goal_id WHERE t.status='queued' AND g.status='active' ORDER BY t.created_at LIMIT 1");
+  if (!task) return { status: 'idle', summary: 'No queued business tasks.' };
+  if (!Object.hasOwn(STEPS, task.step_code)) {
+    await q(env, "UPDATE orchestration_tasks SET status='blocked',result=?,completed_at=? WHERE id=?", 'Unknown workflow step', now(), task.id).run();
+    return { status: 'blocked', taskId: task.id, summary: 'Task references an unavailable workflow step.' };
+  }
+  const started = now();
+  await q(env, "UPDATE orchestration_tasks SET status='running',started_at=? WHERE id=? AND status='queued'", started, task.id).run();
+  try {
+    const result = await runStep(env, task.step_code, actor);
+    const status = result.status === 'done' ? 'done' : result.status === 'skipped' ? 'blocked' : 'failed';
+    const summary = result.summary || 'Workflow completed without a summary';
+    await q(env, 'UPDATE orchestration_tasks SET status=?,result=?,completed_at=? WHERE id=?', status, summary.slice(0, 1000), now(), task.id).run();
+    const remaining = await one(env, "SELECT COUNT(*) AS n FROM orchestration_tasks WHERE goal_id=? AND status IN ('queued','running')", task.goal_id);
+    if (!remaining.n) await q(env, "UPDATE business_goals SET status='completed',updated_at=? WHERE id=?", now(), task.goal_id).run();
+    return { status, taskId: task.id, agent: task.agent_code, step: task.step_code, summary };
+  } catch (error) {
+    await q(env, "UPDATE orchestration_tasks SET status='failed',result=?,completed_at=? WHERE id=?", String(error?.message || 'Task failed').slice(0, 1000), now(), task.id).run();
+    throw error;
+  }
+}
+
+export async function overview(env) {
+  const [goals, tasks, memory] = await Promise.all([
+    all(env, 'SELECT * FROM business_goals ORDER BY created_at DESC LIMIT 20'),
+    all(env, 'SELECT * FROM orchestration_tasks ORDER BY created_at DESC LIMIT 100'),
+    all(env, 'SELECT scope,memory_key,memory_value,updated_at FROM agent_memory ORDER BY updated_at DESC LIMIT 100'),
+  ]);
+  return { goals, tasks, memory, queued: tasks.filter((t) => t.status === 'queued').length };
+}
+
+export async function remember(env, scope, key, value) {
+  await q(env, 'INSERT INTO agent_memory (id,scope,memory_key,memory_value,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(scope,memory_key) DO UPDATE SET memory_value=excluded.memory_value,updated_at=excluded.updated_at',
+    uid(), scope, key, value, now()).run();
+}
