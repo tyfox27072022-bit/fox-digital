@@ -56,7 +56,8 @@ export async function runNext(env, actor = 'orchestrator') {
     return { status: 'blocked', taskId: task.id, summary: 'Task references an unavailable workflow step.' };
   }
   const started = now();
-  await q(env, "UPDATE orchestration_tasks SET status='running',started_at=? WHERE id=? AND status='queued'", started, task.id).run();
+  const claim = await q(env, "UPDATE orchestration_tasks SET status='running',started_at=? WHERE id=? AND status='queued'", started, task.id).run();
+  if (!claim.meta.changes) return { status: 'busy', taskId: task.id, summary: 'Another worker already claimed this task.' };
   try {
     const result = await runStep(env, task.step_code, actor);
     const status = result.status === 'done' ? 'done' : result.status === 'skipped' ? 'blocked' : 'failed';
