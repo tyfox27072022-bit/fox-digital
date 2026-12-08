@@ -143,7 +143,7 @@ export async function applyHostingStripeEvent(env, event) {
     // Stripe customer. A signed but misrouted invoice must not change access.
     const customerId = typeof object.customer === 'string' ? object.customer : null;
     if (!customerId) return false;
-    const existing = await one(env, 'SELECT stripe_customer_id,status FROM hosting_subscriptions WHERE stripe_subscription_id=?', subscriptionId);
+    const existing = await one(env, 'SELECT stripe_customer_id,status,last_stripe_event_created FROM hosting_subscriptions WHERE stripe_subscription_id=?', subscriptionId);
     if (!existing || existing.stripe_customer_id !== customerId || existing.status === 'canceled'
       || (existing.last_stripe_event_created != null && Number(existing.last_stripe_event_created) > eventCreated)) return false;
     if (type === 'invoice.paid') {
