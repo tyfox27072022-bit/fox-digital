@@ -8,6 +8,7 @@ import { provision } from './discord.js';
 import { invoiceHtml } from './invoice.js';
 import { ask, callsToday, dailyLimit } from './ai.js';
 import * as Orchestrator from './orchestrator.js';
+import * as ProviderVault from './provider-vault.js';
 
 const routes = [];
 const route = (method, path, handler, { open = false } = {}) =>
@@ -357,6 +358,28 @@ route('POST', '/api/orchestrator/goals/:id/resume', async ({ env, params }) => {
   const r = await run(env, "UPDATE business_goals SET status='active',updated_at=? WHERE id=? AND status='paused'", now(), params.id);
   if (!r.meta.changes) fail(404, 'Paused goal not found');
   await audit(env, 'owner', 'orchestrator.goal_resumed', params.id);
+  return { ok: true };
+});
+
+// ---------------- encrypted AI provider key vault ----------------
+route('GET', '/api/providers/keys', async ({ env }) => ({
+  keys: await ProviderVault.list(env),
+  supported: ['openai', 'anthropic', 'google', 'groq', 'openrouter'],
+  activation: 'disabled_until_budget_and_approval_controls_are_complete',
+}));
+route('POST', '/api/providers/keys', async ({ env, body }) => {
+  const provider = pick(body.provider, ['openai', 'anthropic', 'google', 'groq', 'openrouter'], null);
+  if (!provider) fail(400, 'Choose a supported provider');
+  const label = text(body.label || provider, 'Key label', { max: 80, required: true });
+  const model = text(body.model, 'Model', { max: 120, required: true });
+  const apiKey = text(body.apiKey, 'API key', { max: 4096, required: true });
+  const saved = await ProviderVault.save(env, { provider, label, model, apiKey });
+  await audit(env, 'owner', 'provider.key_saved_disabled', saved.id);
+  return { key: saved, warning: 'Saved encrypted and disabled. No provider requests will be made until explicit budget and approval controls are implemented.' };
+});
+route('DELETE', '/api/providers/keys/:id', async ({ env, params }) => {
+  if (!(await ProviderVault.remove(env, params.id))) fail(404, 'Provider key not found');
+  await audit(env, 'owner', 'provider.key_deleted', params.id);
   return { ok: true };
 });
 
