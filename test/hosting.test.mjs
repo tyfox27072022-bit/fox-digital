@@ -120,6 +120,13 @@ test('hosting subscription events control access, renewals, grace periods and cu
   assert.equal((await env.DB.prepare('SELECT status FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_host_1').first()).status,'canceled',
     'an older subscription update cannot undo a later cancellation');
 
+  const sameSecondUpdate = {...deleted,id:'evt_host_same_second',type:'customer.subscription.updated',created:3000000000,data:{object:{
+    ...deleted.data.object,status:'active'
+  }}};
+  assert.equal((await sendEvent(env,sameSecondUpdate)).status,200);
+  assert.equal((await env.DB.prepare('SELECT status FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_host_1').first()).status,'canceled',
+    'a same-second update cannot reverse terminal cancellation');
+
   const lateInvoice = {id:'evt_host_late_invoice',object:'event',type:'invoice.paid',created:3000000001,livemode:true,data:{object:{
     id:'in_host_late',object:'invoice',subscription:'sub_host_1',customer:'cus_host_1',currency:'gbp',amount_paid:1999
   }}};
