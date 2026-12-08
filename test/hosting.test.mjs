@@ -13,14 +13,14 @@ const envForTest = () => ({
   STRIPE_PUBLISHABLE_KEY: 'pk_test_not_called',
 });
 const hash = async (value) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-async function sendEvent(env, event) {
+async function sendEvent(env, event, ctx) {
   const timestamp = Math.floor(Date.now() / 1000);
   const raw = JSON.stringify(event);
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.STRIPE_WEBHOOK_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(timestamp + '.' + raw)))].map((b) => b.toString(16).padStart(2, '0')).join('');
   return worker.fetch(new Request('https://fox.example/api/stripe/webhook', {
     method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': 't=' + timestamp + ',v1=' + sig }, body: raw,
-  }), env);
+  }), env, ctx);
 }
 
 test('a confirmed one-off Stripe checkout creates a customer, accepted quote and project exactly once', async () => {
@@ -32,10 +32,17 @@ test('a confirmed one-off Stripe checkout creates a customer, accepted quote and
   const event = { id:'evt_auto_1', object:'event', type:'checkout.session.completed', livemode:true, data:{object:{
     id:'cs_auto_1',object:'checkout.session',mode:'payment',client_reference_id:ids.order,amount_total:7500,currency:'gbp',payment_status:'paid',customer:'cus_auto_1',metadata:{order_id:ids.order}
   }}};
-  const first = await sendEvent(env,event);
-  assert.equal(first.status,200);
-  const second = await sendEvent(env,event);
-  assert.equal(second.status,200);
+  // Different Stripe event IDs can describe the same checkout. Deliver them
+  // concurrently and assert only one request schedules the project build.
+  const duplicateDelivery = { ...event, id:'evt_auto_1_duplicate' };
+  let scheduledBuilds = 0;
+  const ctx = { waitUntil() { scheduledBuilds += 1; } };
+  const responses = await Promise.all([
+    sendEvent(env,event,ctx),
+    sendEvent(env,duplicateDelivery,ctx),
+  ]);
+  assert.deepEqual(responses.map((response) => response.status),[200,200]);
+  assert.equal(scheduledBuilds,1,'only the atomic fulfilment claimant may schedule a build');
   const order = await env.DB.prepare('SELECT status,fulfilment_status,stripe_customer_id FROM checkout_orders WHERE id=?').bind(ids.order).first();
   assert.deepEqual({status:order.status,fulfilment:order.fulfilment_status,customer:order.stripe_customer_id},{status:'paid',fulfilment:'completed',customer:'cus_auto_1'});
   assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM leads WHERE id=?').bind(ids.lead).first()).n,1);
