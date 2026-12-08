@@ -112,6 +112,68 @@ route('POST', '/api/public/invoice', async ({ env, body }) => {
 }, { open: true });
 
 // ---------------- auth ----------------
+const AUTH_SESSION_COOKIE = "__Host-fox_session";
+const AUTH_SESSION_MAX_AGE = 7 * 24 * 60 * 60;
+
+function readAuthCookie(request) {
+  const cookieHeader = request.headers.get("cookie") || "";
+  for (const part of cookieHeader.split(";")) {
+    const separator = part.indexOf("=");
+    if (separator < 0) continue;
+    if (part.slice(0, separator).trim() === AUTH_SESSION_COOKIE) {
+      const value = part.slice(separator + 1).trim();
+      return /^[a-f0-9]{64}$/i.test(value) ? value : null;
+    }
+  }
+  return null;
+}
+
+function authCookieHeader(token) {
+  return token
+    ? `${AUTH_SESSION_COOKIE}=${token}; Path=/; Max-Age=${AUTH_SESSION_MAX_AGE}; HttpOnly; Secure; SameSite=Strict`
+    : `${AUTH_SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`;
+}
+
+function authSessionResponse(env, request, token) {
+  return new Response(JSON.stringify({ ok: true }), {
+    status: 200,
+    headers: {
+      ...corsHeaders(request, env),
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      "Set-Cookie": authCookieHeader(token),
+    },
+  });
+}
+
+function assertSameOrigin(request) {
+  const origin = request.headers.get("origin");
+  if (origin && origin !== new URL(request.url).origin) fail(403, "Request origin is not allowed");
+  if (request.headers.get("sec-fetch-site") === "cross-site") fail(403, "Cross-site requests are not allowed");
+}
+
+async function enforceAuthRateLimit(env, request, identity, limit = 10) {
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const pepper = env.AUTH_PEPPER || "fox";
+  const windowStart = Math.floor(Date.now() / 900_000) * 900;
+  const keys = [
+    await L.sha256(`${pepper}:auth-ip:${ip}`),
+    await L.sha256(`${pepper}:auth-identity:${ip}:${identity}`),
+  ];
+  await env.DB.batch([
+    ...keys.map((key) =>
+      q(env, "INSERT INTO auth_rate_limits (key_hash, window_start, hits) VALUES (?,?,1) ON CONFLICT(key_hash, window_start) DO UPDATE SET hits=hits+1", key, windowStart)
+    ),
+    q(env, "DELETE FROM auth_rate_limits WHERE window_start < ?", windowStart - 86_400),
+  ]);
+  const counts = await Promise.all(
+    keys.map((key) => one(env, "SELECT hits FROM auth_rate_limits WHERE key_hash=? AND window_start=?", key, windowStart))
+  );
+  if (counts.some((row) => Number(row?.hits || 0) > limit)) {
+    fail(429, "Too many sign-in attempts. Wait 15 minutes before trying again.");
+  }
+}
+
 async function newSession(env, userId) {
   const token = L.randomToken();
   await env.DB.batch([
@@ -124,7 +186,9 @@ const strongPassword = (p) => { if (typeof p !== 'string' || p.length < 12 || p.
 
 route('GET', '/api/auth/state', async ({ env }) => ({ needsSetup: !(await one(env, 'SELECT 1 AS x FROM users LIMIT 1')) }), { open: true });
 
-route('POST', '/api/auth/setup', async ({ env, body }) => {
+route('POST', '/api/auth/setup', async ({ env, body, request }) => {
+  assertSameOrigin(request);
+  await enforceAuthRateLimit(env, request, 'setup', 5);
   if (!env.SETUP_TOKEN || env.SETUP_TOKEN.length < 12) fail(503, 'Set the SETUP_TOKEN secret (12+ characters) first');
   if (!L.safeEqual(await L.sha256(String(body.setupToken || '')), await L.sha256(env.SETUP_TOKEN))) fail(403, 'Setup token is incorrect');
   const addr = email(body.email), password = strongPassword(body.password), id = uid();
@@ -134,11 +198,15 @@ route('POST', '/api/auth/setup', async ({ env, body }) => {
     ...SERVICES.map((s) => q(env, 'INSERT OR REPLACE INTO services (code, name, min_pence, max_pence, monthly) VALUES (?,?,?,?,?)', s.code, s.name, s.min, s.max, s.monthly ? 1 : 0)),
     auditStmt(env, 'owner', 'auth.setup'),
   ]);
-  return newSession(env, id);
+  const session = await newSession(env, id);
+  return authSessionResponse(env, request, session.token);
 }, { open: true });
 
-route('POST', '/api/auth/login', async ({ env, body }) => {
-  const user = await one(env, 'SELECT * FROM users WHERE email=?', email(body.email));
+route('POST', '/api/auth/login', async ({ env, body, request }) => {
+  assertSameOrigin(request);
+  const addr = email(body.email);
+  await enforceAuthRateLimit(env, request, addr, 10);
+  const user = await one(env, 'SELECT * FROM users WHERE email=?', addr);
   const bad = () => fail(401, 'Email or password is incorrect, or the account is briefly locked');
   if (!user || (user.locked_until && user.locked_until > now())) bad();
   if (!(await L.verifyPassword(env, String(body.password || '').slice(0, 200), user.password_hash))) {
@@ -149,17 +217,21 @@ route('POST', '/api/auth/login', async ({ env, body }) => {
     bad();
   }
   await env.DB.batch([q(env, 'UPDATE users SET failed_logins=0, locked_until=NULL WHERE id=?', user.id), auditStmt(env, 'owner', 'auth.login')]);
-  return newSession(env, user.id);
+  const session = await newSession(env, user.id);
+  return authSessionResponse(env, request, session.token);
 }, { open: true });
 
-route('POST', '/api/auth/logout', async ({ env, tokenHash }) => { await run(env, 'DELETE FROM sessions WHERE token_hash=?', tokenHash); return { ok: true }; });
-route('POST', '/api/auth/password', async ({ env, body, user }) => {
+route('POST', '/api/auth/logout', async ({ env, tokenHash, request }) => {
+  await run(env, 'DELETE FROM sessions WHERE token_hash=?', tokenHash);
+  return authSessionResponse(env, request, null);
+});
+route('POST', '/api/auth/password', async ({ env, body, user, request }) => {
   if (!(await L.verifyPassword(env, String(body.current || ''), user.password_hash))) fail(403, 'Current password is incorrect');
   await env.DB.batch([
     q(env, 'UPDATE users SET password_hash=? WHERE id=?', await L.hashPassword(env, strongPassword(body.next)), user.id),
     q(env, 'DELETE FROM sessions WHERE user_id=?', user.id), auditStmt(env, 'owner', 'auth.password_changed'),
   ]);
-  return { ok: true };
+  return authSessionResponse(env, request, null);
 });
 
 // ---------------- dashboard reads ----------------
@@ -582,29 +654,51 @@ function corsHeaders(request, env) {
   return h;
 }
 
+function withSecurityHeaders(response, request) {
+  const headers = new Headers(response.headers);
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Frame-Options', 'DENY');
+  headers.set('X-Permitted-Cross-Domain-Policies', 'none');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (new URL(request.url).protocol === 'https:') headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  if (new URL(request.url).pathname.startsWith('/api/')) headers.set('Cache-Control', 'no-store');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+function appendAuthCookie(response, token) {
+  const headers = new Headers(response.headers);
+  headers.append('Set-Cookie', authCookieHeader(token));
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const requestUrl = new URL(request.url);
-    if (requestUrl.pathname.startsWith('/hosted/')) return serveHostedSite(request, env);
-    if (!requestUrl.hostname.endsWith('.workers.dev') && !requestUrl.pathname.startsWith('/api/')) { const hosted = await serveHostedSite(request, env); if (hosted) return hosted; }
-    if (requestUrl.pathname === '/api/stripe/webhook') return handleStripeWebhook(request, env, ctx);
+    if (requestUrl.pathname.startsWith('/hosted/')) return withSecurityHeaders(await serveHostedSite(request, env), request);
+    if (!requestUrl.hostname.endsWith('.workers.dev') && !requestUrl.pathname.startsWith('/api/')) { const hosted = await serveHostedSite(request, env); if (hosted) return withSecurityHeaders(hosted, request); }
+    if (requestUrl.pathname === '/api/stripe/webhook') return withSecurityHeaders(await handleStripeWebhook(request, env, ctx), request);
     if (requestUrl.pathname === '/api/discord/interactions') {
-      if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
-      return handleDiscordInteraction(request, env, ctx);
+      if (request.method !== 'POST') return withSecurityHeaders(new Response('Method not allowed', { status: 405 }), request);
+      return withSecurityHeaders(await handleDiscordInteraction(request, env, ctx), request);
     }
     const headers = corsHeaders(request, env);
     const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...headers, 'Content-Type': 'application/json' } });
     try {
-      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+      if (request.method === 'OPTIONS') return withSecurityHeaders(new Response(null, { status: 204, headers }), request);
       const url = new URL(request.url);
       let match;
       const r = routes.find((x) => x.method === request.method && (match = url.pathname.match(x.re)));
-      if (!r) { if (url.pathname.startsWith('/api/')) return json({ error: 'Not found' }, 404); if (env.ASSETS) return env.ASSETS.fetch(request); return json({ error: 'Not found' }, 404); }
+      if (!r) { if (url.pathname.startsWith('/api/')) return withSecurityHeaders(json({ error: 'Not found' }, 404), request); if (env.ASSETS) return withSecurityHeaders(await env.ASSETS.fetch(request), request); return withSecurityHeaders(json({ error: 'Not found' }, 404), request); }
       const ctx = { env, request, url, params: match.groups || {}, body: {} };
       if (!r.open) {
-        const token = request.headers.get('authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+        const cookieToken = readAuthCookie(request);
+        const bearerToken = request.headers.get('authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1] || null;
+        const token = cookieToken || bearerToken;
         if (!token) fail(401, 'Please sign in');
         ctx.tokenHash = await L.sha256(token);
+        ctx.legacyBearer = !cookieToken && !!bearerToken;
+        if (cookieToken && request.method === 'POST') assertSameOrigin(request);
         ctx.user = await one(env, 'SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?', ctx.tokenHash, now()) || fail(401, 'Please sign in');
       }
       if (request.method === 'POST') {
@@ -616,11 +710,13 @@ export default {
         if (!ctx.body || typeof ctx.body !== 'object' || Array.isArray(ctx.body)) fail(400, 'Invalid request');
       }
       const output = await r.handler(ctx);
-      return output instanceof Response ? output : json(output);
+      let response = output instanceof Response ? output : json(output);
+      if (ctx.legacyBearer) response = appendAuthCookie(response, request.headers.get('authorization').slice(7));
+      return withSecurityHeaders(response, request);
     } catch (e) {
-      if (e instanceof L.HttpError) return json({ error: e.message }, e.status);
+      if (e instanceof L.HttpError) return withSecurityHeaders(json({ error: e.message }, e.status), request);
       console.error(e);
-      return json({ error: 'Something went wrong' }, 500); // never leak internals
+      return withSecurityHeaders(json({ error: 'Something went wrong' }, 500), request); // never leak internals
     }
   },
   async scheduled(event, env, ctx) {
