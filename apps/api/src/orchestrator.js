@@ -78,7 +78,7 @@ export async function runNext(env, actor = 'orchestrator') {
   if (!claim.meta.changes) return { status: 'busy', taskId: task.id, summary: 'Another worker already claimed this task.' };
   try {
     const context = await agentContext(env, task);
-    if (context.handoffs.length) await env.DB.batch(context.handoffs.map((message) => q(env, \"UPDATE agent_messages SET status='read',read_at=? WHERE id=? AND status='unread'\", now(), message.id)));
+    if (context.handoffs.length) await env.DB.batch(context.handoffs.map((message) => q(env, "UPDATE agent_messages SET status='read',read_at=? WHERE id=? AND status='unread'", now(), message.id)));
     const result = await runStep(env, task.step_code, actor, context);
     const status = result.status === 'done' ? 'done' : result.status === 'skipped' ? 'blocked' : 'failed';
     const summary = result.summary || 'Workflow completed without a summary';
