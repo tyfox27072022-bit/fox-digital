@@ -1,7 +1,7 @@
 // Owner dashboard. All data is inserted as text nodes (never innerHTML), so lead input cannot inject markup.
 const API = (window.FOX_API || '').replace(/\/$/, '');
 const root = document.getElementById('app');
-// Token is kept in localStorage, with an in-memory fallback if storage is unavailable.
+// Existing bearer tokens are accepted only for a seamless migration; new sessions use an HttpOnly cookie.
 let memoryToken = null;
 const store = {
   get: () => { try { return localStorage.getItem('fox_token') || memoryToken; } catch { return memoryToken; } },
@@ -9,10 +9,11 @@ const store = {
 };
 
 async function api(path, body) {
-  const res = await fetch(API + path, { method: body === undefined ? 'GET' : 'POST', headers: { ...(body !== undefined && { 'Content-Type': 'application/json' }), ...(store.get() && { Authorization: `Bearer ${store.get()}` }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(API + path, { credentials: 'same-origin', method: body === undefined ? 'GET' : 'POST', headers: { ...(body !== undefined && { 'Content-Type': 'application/json' }), ...(store.get() && { Authorization: `Bearer ${store.get()}` }) }, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && store.get() && !path.startsWith('/api/auth/')) { store.set(null); render(); }
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) { const error = new Error(data.error || `Request failed (${res.status})`); error.status = res.status; throw error; }
+  if (store.get() && !path.startsWith('/api/auth/')) store.set(null); // the Worker has migrated this legacy bearer session to an HttpOnly cookie
   return data;
 }
 
@@ -278,14 +279,13 @@ async function loginPage() {
   const { needsSetup } = await api('/api/auth/state');
   root.replaceChildren(h('div', { class: 'login' }, h('h2', {}, 'Fox Digital AI'), h('p', { class: 'muted' }, needsSetup ? 'Create the owner account.' : 'Owner sign in.'),
     form([needsSetup && field('Setup token', 'setupToken', { type: 'password', required: true }), field('Email', 'email', { type: 'email', required: true }), field(needsSetup ? 'Password (12+ characters)' : 'Password', 'password', { type: 'password', required: true })], needsSetup ? 'Create account' : 'Sign in',
-      async (v) => { store.set((await api(needsSetup ? '/api/auth/setup' : '/api/auth/login', v)).token); await render(); })));
+      async (v) => { await api(needsSetup ? '/api/auth/setup' : '/api/auth/login', v); store.set(null); await render(); })));
 }
 
 let renderId = 0, lastRoute = '';
 async function render() {
   const mine = ++renderId;
   try {
-    if (!store.get()) return await loginPage();
     const [key = 'overview', id] = location.hash.slice(1).split('/');
     const [title, page, parent] = PAGES[key] || PAGES.overview;
     const [o, s] = await Promise.all([api('/api/overview'), api('/api/settings')]);
@@ -297,6 +297,7 @@ async function render() {
     root.querySelector('[aria-current=page]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
     scrollTo(0, lastRoute === location.hash ? y : 0); lastRoute = location.hash;
   } catch (e) {
+    if (e.status === 401 || e.message === 'Please sign in') return await loginPage();
     if (!store.get()) return;
     root.replaceChildren(h('div', { class: 'login' }, h('p', {}, e.message), h('div', { class: 'row' }, act('Try again', () => true), act('Sign out', () => store.set(null), { cls: 'ghost' }))));
   }
