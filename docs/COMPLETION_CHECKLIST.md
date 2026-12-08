@@ -67,7 +67,7 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [ ] Verify customer approval is required before final delivery/deployment.
 
 ## 9. QA and testing
-- [x] CI runs tests and build on Ubuntu and Windows; latest run passed (run #48001265680).
+- [x] CI runs tests and build on Ubuntu and Windows; latest run passed (run #48001439385).
 - [x] Regression tests cover private order status tokens, webhook concurrency, hosting checkout concurrency, subscription identity and rebuild protection.
 - [~] Existing QA checks required deliverable files and service-specific outputs.
 - [ ] Add browser-based end-to-end tests, accessibility checks and security regression coverage.
@@ -87,7 +87,7 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 ## 12. Customer hosting and domains
 - [x] Hosting checkout and subscription identity protections have regression tests.
 - [x] Hosting subscription state rejects stale webhook updates and does not reactivate a cancelled subscription; regression tests cover delayed and same-second events.
-- [x] Customer HTML served on the shared Workers hostname is sandboxed without same-origin privileges.
+- [x] Customer HTML, SVG and XML served on the shared Workers hostname are sandboxed without same-origin privileges.
 - [~] Hosted-site serving checks site/subscription status and grace handling; full lifecycle/portal verification remains open.
 - [~] Custom-domain request is captured; DNS/activation still requires manual operational steps.
 - [x] Billing portal session creation is bound to the customer identified by the private site token; cancelled subscriptions are rejected.
@@ -151,7 +151,7 @@ Fox Digital is complete only when:
 - Hosting subscription identity binding to checkout reservation.
 - Stripe event ordering and terminal cancellation protections for hosted subscriptions.
 - Billing portal customer-identity and cancelled-subscription regression coverage.
-- Opaque-origin sandbox for customer HTML served from the shared Workers hostname.
+- Opaque-origin sandbox for customer HTML, SVG and XML served from the shared Workers hostname.
 - Private customer order-status token regression tests.
 - Automation client brief and implementation-plan preservation.
 - Safe automation starter scaffold with outbound email disabled pending approval.
