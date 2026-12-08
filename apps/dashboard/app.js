@@ -185,7 +185,7 @@ async function projectPage(o, id) {
   const locked = p.status === 'delivered';
   return [h('p', {}, h('a', { class: 'muted', href: '#projects' }, '← All projects'), ' · ', h('a', { class: 'muted', href: `#lead/${p.lead_id}` }, 'Lead')),
     h('div', { class: 'row' }, h('strong', {}, p.title), pill(p.status), !p.customer_id && pill('customer not accepted')),
-    h('p', { class: 'row' }, !locked && act(files.length ? 'Rebuild (overwrites edits)' : 'Build deliverables', async () => { if (files.length && !confirm('Rebuild and overwrite your edits?')) return false; await api(`/api/projects/${id}/build`, {}); }),
+    h('p', { class: 'row' }, !locked && act(files.length ? 'Rebuild (overwrites edits)' : 'Build deliverables', async () => { const confirmOverwrite = files.length > 0; if (confirmOverwrite && !confirm('Rebuild and overwrite your edits? This replaces the current generated files.')) return false; await api(`/api/projects/${id}/build`, { confirmOverwrite }); }),
       !locked && files.length > 0 && act('Run QA', () => api(`/api/projects/${id}/qa`, {})),
       files.length > 0 && act('Download ZIP', () => download(zip(files), `${p.title.replace(/[^a-z0-9]+/gi, '-')}.zip`), { refresh: false, cls: 'ghost' }),
       locked && act('Draft final invoice again', () => api(`/api/projects/${id}/invoice`, { kind: 'final' }), { cls: 'ghost' }),
