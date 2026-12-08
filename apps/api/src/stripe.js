@@ -142,7 +142,7 @@ export async function retryCheckoutFulfilment(env, ctx) {
   const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
   const rows = await env.DB.prepare(`SELECT id,stripe_session_id FROM checkout_orders
     WHERE status='paid' AND stripe_session_id IS NOT NULL
-      AND (fulfilment_status='pending' OR (fulfilment_status='processing' AND fulfilment_started_at<?))
+      AND (fulfilment_status='pending' OR (fulfilment_status='processing' AND (fulfilment_started_at IS NULL OR fulfilment_started_at<?)))
     ORDER BY paid_at LIMIT 3`).bind(staleBefore).all();
   let recovered = 0;
   for (const row of rows.results || []) {
