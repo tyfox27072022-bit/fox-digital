@@ -62,3 +62,6 @@
 - Every existing agent receives a permission matrix for business-data reads, internal drafts, customer contact, publishing, spending, and production deployment. All permissions are seeded disabled.
 - The workforce dashboard displays the current policy and per-agent permission matrix. The endpoint is read-only; this change does not provide a way to enable permissions or spend.
 - Regression tests assert owner-only access and the default-deny policy. CI verification for this change is pending.
+
+- Specialist execution now checks both `read_business_data` and `write_internal_drafts` permissions before claiming/running a CEO task. Missing permissions block the task and report the reason to the CEO inbox.
+- The owner dashboard can enable or disable only those two internal permissions. Customer contact, publishing, spending and production deployment permissions remain locked in the API until their dedicated approval/execution safeguards exist.
