@@ -110,6 +110,13 @@ test('security: auth, validation, lockout, CORS, injection', async () => {
   assert.equal((await call(env, 'POST', '/api/public/intake', enquiry({ email: 'bad' }))).status, 400);
   assert.equal((await call(env, 'GET', '/api/health', null, null, { origin: 'https://evil.example' })).headers.get('access-control-allow-origin'), null);
   assert.equal((await call(env, 'GET', '/api/health', null, null, { origin: 'https://dash.example' })).headers.get('access-control-allow-origin'), 'https://dash.example');
+  const secure = await call(env, 'GET', '/api/health');
+  assert.equal(secure.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(secure.headers.get('x-frame-options'), 'DENY');
+  assert.equal(secure.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(secure.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=());
+  assert.equal(secure.headers.get('cross-origin-resource-policy'), 'same-origin');
+  assert.equal(secure.headers.get('strict-transport-security'), null, 'test request is HTTP');
   for (let i = 0; i < 5; i++) await call(env, 'POST', '/api/public/intake', enquiry());
   assert.equal((await call(env, 'POST', '/api/public/intake', enquiry())).status, 429);
   const files = buildWebsite({ business_name: '<script>alert(1)</script>', email: 'a@b.com', service_type: 'website', intake: { pages: '"><img src=x>', colours: 'red;}body{display:none' } });
