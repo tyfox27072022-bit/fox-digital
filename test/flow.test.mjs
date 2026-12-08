@@ -459,3 +459,24 @@ test('automation deliverables retain the full customer brief and avoid unapprove
   assert.doesNotMatch(code, /MailApp\.sendEmail/);
   assert.equal(qaCheck('automation', files).passed, true);
 });
+
+test('project rebuilds cannot silently overwrite owner edits', async () => {
+  const env = makeEnv();
+  const api = await owner(env);
+  const { id: leadId } = await api('POST', '/api/leads', {
+    businessName: 'Edited Bakery', serviceType: 'website',
+    goals: 'Create a simple bakery website', pages: 'Home, Menu, Contact',
+  });
+  const { id: projectId } = await api('POST', `/api/leads/${leadId}/project`, {});
+  await api('POST', `/api/projects/${projectId}/build`, {});
+  const original = await api('GET', `/api/projects/${projectId}`);
+  const index = original.files.find((file) => file.path === 'index.html');
+  assert.ok(index);
+  await api('POST', `/api/projects/${projectId}/file`, { path: 'index.html', content: '<!doctype html><title>Owner edit</title>' });
+  await api('POST', `/api/projects/${projectId}/build`, {}, 409);
+  const afterBlocked = await api('GET', `/api/projects/${projectId}`);
+  assert.equal(afterBlocked.files.find((file) => file.path === 'index.html').content, '<!doctype html><title>Owner edit</title>');
+  await api('POST', `/api/projects/${projectId}/build`, { confirmOverwrite: true });
+  const afterConfirmed = await api('GET', `/api/projects/${projectId}`);
+  assert.notEqual(afterConfirmed.files.find((file) => file.path === 'index.html').content, '<!doctype html><title>Owner edit</title>');
+});
