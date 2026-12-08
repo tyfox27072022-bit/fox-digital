@@ -348,6 +348,14 @@ route('POST', '/api/orchestrator/goals', async ({ env, body }) => {
   return result;
 });
 route('POST', '/api/orchestrator/run', async ({ env }) => Orchestrator.runNext(env, 'owner'));
+route('GET', '/api/orchestrator/messages', async ({ env }) => ({
+  messages: await all(env, 'SELECT id,goal_id,task_id,from_agent,to_agent,subject,body,status,created_at,read_at FROM agent_messages ORDER BY created_at DESC LIMIT 100'),
+}));
+route('POST', '/api/orchestrator/messages/:id/read', async ({ env, params }) => {
+  const result = await run(env, "UPDATE agent_messages SET status='read',read_at=? WHERE id=? AND status='unread'", now(), params.id);
+  if (!result.meta.changes) fail(404, 'Unread agent message not found');
+  return { ok: true };
+});
 route('POST', '/api/orchestrator/memory', async ({ env, body }) => {
   const scope = text(body.scope || 'business', 'Memory scope', { max: 80, required: true });
   const key = text(body.key, 'Memory key', { max: 120, required: true });
