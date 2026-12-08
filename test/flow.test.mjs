@@ -262,6 +262,15 @@ test('busy runs with AI on stay within the query limit', async () => {
 
 test('CEO orchestrator queues bounded business work and provider keys stay encrypted and disabled', async () => {
   const env = makeEnv();
+  const api = await owner(env);
+  const policy = await api('GET', '/api/orchestrator/policy');
+  assert.equal(policy.policy.monthly_budget_pence, '0');
+  assert.equal(policy.policy.provider_calls_enabled, '0');
+  assert.equal(policy.policy.external_actions_enabled, '0');
+  assert.equal(policy.policy.production_deployments_enabled, '0');
+  assert.ok(policy.permissions.length > 0);
+  assert.ok(policy.permissions.every((p) => p.enabled === 0), 'all agent permissions default to deny');
+  const env = makeEnv();
   env.AI_KEY_ENCRYPTION_KEY = 'test-encryption-master-key-32-characters-minimum';
   const api = await owner(env);
   const goal = await api('POST', '/api/orchestrator/goals', {
