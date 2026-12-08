@@ -39,13 +39,16 @@ async function enforcePublicRateLimit(env, request, scope, identity, limit) {
   const ip = request.headers.get('cf-connecting-ip') || 'unknown';
   const pepper = env.AUTH_PEPPER || 'fox';
   const windowStart = Math.floor(Date.now() / 3_600_000) * 3600;
-  const key = await L.sha256(`${pepper}:public:${scope}:${ip}:${identity}`);
+  const keys = [
+    { hash: await L.sha256(`${pepper}:public:${scope}:ip:${ip}`), limit: 30 },
+    { hash: await L.sha256(`${pepper}:public:${scope}:identity:${identity}`), limit },
+  ];
   await env.DB.batch([
-    q(env, 'INSERT INTO public_rate_limits (key_hash,window_start,hits) VALUES (?,?,1) ON CONFLICT(key_hash,window_start) DO UPDATE SET hits=hits+1', key, windowStart),
+    ...keys.map(({ hash }) => q(env, 'INSERT INTO public_rate_limits (key_hash,window_start,hits) VALUES (?,?,1) ON CONFLICT(key_hash,window_start) DO UPDATE SET hits=hits+1', hash, windowStart)),
     q(env, 'DELETE FROM public_rate_limits WHERE window_start < ?', windowStart - 48 * 3600),
   ]);
-  const row = await one(env, 'SELECT hits FROM public_rate_limits WHERE key_hash=? AND window_start=?', key, windowStart);
-  if (Number(row?.hits || 0) > limit) fail(429, 'Too many requests. Please try again later.');
+  const counts = await Promise.all(keys.map(({ hash }) => one(env, 'SELECT hits FROM public_rate_limits WHERE key_hash=? AND window_start=?', hash, windowStart)));
+  if (counts.some((row, index) => Number(row?.hits || 0) > keys[index].limit)) fail(429, 'Too many requests. Please try again later.');
 }
 
 const leadStmt = (env, lead) =>
