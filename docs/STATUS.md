@@ -29,3 +29,6 @@
 - Provider inference is deliberately not enabled yet. Exact model pricing, per-request budget enforcement and explicit approval gates must be implemented before any saved key can be used.
 - The new migration (0003 and 0004) has not been applied to any remote database. The branch has not been deployed.
 - These changes have not been executed in this environment; run the full test suite and verify Cloudflare D1/Worker behaviour before deployment.
+
+- Added an owner-dashboard AI workforce page for goal submission, orchestration task visibility and provider-key management.
+- Added the scheduled worker hook to advance one queued CEO task per existing business-cycle invocation.
