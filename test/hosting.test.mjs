@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import worker from '../apps/api/src/index.js';
 import { createD1 } from '../scripts/d1-shim.mjs';
 import { HOSTING_PLANS } from '../packages/shared/pricing.js';
-import { createHostingCheckout, expireHostingGrace } from '../apps/api/src/hosting.js';
+import { createHostingCheckout, createHostingPortal, expireHostingGrace } from '../apps/api/src/hosting.js';
 import { runStep } from '../apps/api/src/agents.js';
 
 const envForTest = () => ({
@@ -140,6 +140,38 @@ test('hosting subscription events control access, renewals, grace periods and cu
   assert.equal((await env.DB.prepare('SELECT status FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_host_1').first()).status,'canceled',
     'a late invoice event cannot reactivate a canceled subscription');
   assert.equal((await worker.fetch(new Request(liveUrl),env)).status,404);
+});
+
+test('hosting billing portal is created only for the customer bound to the private site token', async () => {
+  const env = envForTest();
+  const token = 'g'.repeat(64);
+  const stamp = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO leads (id,business_name,contact_name,email,service_type,source,intake,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)').bind('lead_portal_1','Portal Bakery','Buyer','portal@example.com','website','checkout','{}',stamp,stamp),
+    env.DB.prepare('INSERT INTO projects (id,lead_id,type,title,created_at,updated_at) VALUES (?,?,?,?,?,?)').bind('proj_portal_1','lead_portal_1','website','Portal Bakery',stamp,stamp),
+    env.DB.prepare("INSERT INTO hosted_sites (id,project_id,slug,status,plan_code,created_at,updated_at,manage_token_hash) VALUES (?,?,?,'active','business',?,?,?)").bind('site_portal_1','proj_portal_1','portal-bakery',stamp,stamp,await hash(token)),
+    env.DB.prepare("INSERT INTO hosting_subscriptions (id,hosted_site_id,stripe_customer_id,stripe_subscription_id,plan_code,status,created_at,updated_at) VALUES (?,?,?,?,?,'active',?,?)").bind('subrow_portal_1','site_portal_1','cus_portal_1','sub_portal_1','business',stamp,stamp),
+  ]);
+  const originalFetch = globalThis.fetch;
+  let requestBody;
+  globalThis.fetch = async (_url, options) => {
+    requestBody = new URLSearchParams(options.body);
+    return Response.json({url:'https://billing.stripe.com/session/test_portal'});
+  };
+  try {
+    const result = await createHostingPortal(env,{token},new Request('https://fox.example/api/public/hosting/portal'));
+    assert.equal(result.url,'https://billing.stripe.com/session/test_portal');
+    assert.equal(requestBody.get('customer'),'cus_portal_1');
+    assert.equal(requestBody.get('return_url'),'https://fox.example/hosting.html#'+token);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  await env.DB.prepare("UPDATE hosting_subscriptions SET status='canceled' WHERE hosted_site_id=?").bind('site_portal_1').run();
+  let blocked = false;
+  try { await createHostingPortal(env,{token},new Request('https://fox.example/api/public/hosting/portal')); }
+  catch (error) { blocked = error?.status === 409; }
+  assert.equal(blocked,true,'cancelled subscriptions cannot create a billing portal session');
 });
 
 test('hosting plan prices and quotas are defined in GBP pence', () => {
