@@ -467,7 +467,8 @@ test('project rebuilds cannot silently overwrite owner edits', async () => {
     businessName: 'Edited Bakery', serviceType: 'website',
     goals: 'Create a simple bakery website', pages: 'Home, Menu, Contact',
   });
-  const { id: projectId } = await api('POST', `/api/leads/${leadId}/project`, {});
+  await api('POST', `/api/leads/${leadId}/project`, {});
+  const projectId = (await api.rows('projects')).find((project) => project.lead_id === leadId).id;
   await api('POST', `/api/projects/${projectId}/build`, {});
   const original = await api('GET', `/api/projects/${projectId}`);
   const index = original.files.find((file) => file.path === 'index.html');
