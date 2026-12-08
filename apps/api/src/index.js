@@ -678,13 +678,18 @@ async function serveHostedSite(request, env) {
   if (!file) return new Response('Not found', { status: 404 });
   const ext = path.split('.').pop().toLowerCase();
   const types = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json; charset=utf-8', txt: 'text/plain; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', ico: 'image/x-icon', xml: 'application/xml; charset=utf-8' };
-  return new Response(request.method === 'HEAD' ? null : file.content, { headers: {
+  const headers = {
     'Content-Type': types[ext] || 'application/octet-stream',
     'Cache-Control': 'public, max-age=60',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Content-Security-Policy': "default-src 'self' https: data:; script-src 'self' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
-  } });
+  };
+  // Path-based customer sites share the Workers hostname with the dashboard
+  // and API. Give each document an opaque origin so customer JavaScript cannot
+  // act with Fox Digital's same-origin privileges or read owner-facing data.
+  if (isPathHost && ext === 'html') headers['Content-Security-Policy'] += '; sandbox allow-scripts allow-forms allow-popups';
+  return new Response(request.method === 'HEAD' ? null : file.content, { headers });
 }
 
 // ---------------- entry ----------------
