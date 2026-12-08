@@ -224,6 +224,7 @@ const agents = async (o) => [h('div', { class: 'row' }, act('Run full business c
 const LABELS = { business_name: 'Trading name', legal_name: 'Your legal name (required on invoices and site)', business_address: 'Business address (required on invoices and site)', contact_email: 'Contact email', bank_account_name: 'Bank account name', bank_sort_code: 'Sort code', bank_account_number: 'Account number', stripe_link: 'Stripe Payment Link (https)', paypal_note: 'PayPal note', site_url: 'Public site URL (https)', hot_score: 'Hot lead score (0–100)', ai_enabled: 'AI writing (1 = on, 0 = off)' };
 async function workforce() {
   const board = await api('/api/orchestrator');
+  const policy = await api('/api/orchestrator/policy');
   const providers = await api('/api/providers/keys');
   const inbox = await api('/api/orchestrator/messages');
   const goalForm = form([
@@ -256,6 +257,9 @@ async function workforce() {
   return [
     h('div', { class: 'card' },
       h('h3', {}, 'CEO / Business Orchestrator'),
+      h('p', { class: 'muted' }, `Safety policy: monthly budget £${(Number(policy.policy.monthly_budget_pence || 0) / 100).toFixed(2)}; provider calls ${policy.policy.provider_calls_enabled === '1' ? 'enabled' : 'disabled'}; external actions ${policy.policy.external_actions_enabled === '1' ? 'enabled' : 'disabled'}; production deployments ${policy.policy.production_deployments_enabled === '1' ? 'enabled' : 'disabled'}.`),
+      h('h4', {}, 'Agent permission matrix — default deny'),
+      table([['Agent', (p) => p.agent_code], ['Permission', (p) => p.permission_code.replace(/_/g, ' ')], ['Enabled', (p) => pill(p.enabled ? 'enabled' : 'denied')]], policy.permissions),
       h('p', {}, `${board.queued} queued tasks. The scheduler advances at most one CEO task per business-cycle invocation.`),
       act('Run next CEO task', () => api('/api/orchestrator/run'), { done: 'Next task processed' }),
       goalForm),
