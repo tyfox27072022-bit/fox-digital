@@ -54,3 +54,11 @@
 - Owner API routes, including orchestration and provider-key routes, pass through the existing bearer-session authentication middleware. Public routes remain explicitly marked open.
 - This is defence-in-depth, not a substitute for production security review, rate limiting, secret configuration, or Cloudflare Access.
 - Latest header changes are committed on the development branch; CI verification is pending.
+
+
+## Owner authorization and default-deny policy
+- Private API routes now require an authenticated session whose user role is `owner`; a non-owner session is rejected with HTTP 403.
+- Migration `0006_default_deny_policy.sql` adds a £0 monthly budget, disabled provider calls, disabled external actions, and disabled production deployments.
+- Every existing agent receives a permission matrix for business-data reads, internal drafts, customer contact, publishing, spending, and production deployment. All permissions are seeded disabled.
+- The workforce dashboard displays the current policy and per-agent permission matrix. The endpoint is read-only; this change does not provide a way to enable permissions or spend.
+- Regression tests assert owner-only access and the default-deny policy. CI verification for this change is pending.
