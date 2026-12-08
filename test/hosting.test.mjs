@@ -85,7 +85,13 @@ test('hosting subscription events control access, renewals, grace periods and cu
   assert.equal(customerInfo.status,200);
   assert.equal((await customerInfo.json()).site.business_name,'Example Bakery');
   const liveUrl='https://fox.example/hosted/example-bakery/';
-  assert.equal((await worker.fetch(new Request(liveUrl),env)).status,200);
+  const hostedResponse = await worker.fetch(new Request(liveUrl),env);
+  assert.equal(hostedResponse.status,200);
+  const hostedCsp = hostedResponse.headers.get('content-security-policy') || '';
+  assert.match(hostedCsp,/sandbox allow-scripts allow-forms allow-popups/,
+    'customer HTML on the shared Workers origin must run in an opaque sandboxed origin');
+  assert.doesNotMatch(hostedCsp,/sandbox[^;]*allow-same-origin/,
+    'customer content must never receive same-origin privileges');
 
   const failed = {id:'evt_host_failed',object:'event',type:'invoice.payment_failed',livemode:true,data:{object:{id:'in_host_1',object:'invoice',subscription:'sub_host_1',customer:'cus_host_1',currency:'gbp',amount_paid:0}}};
   assert.equal((await sendEvent(env,failed)).status,200);
