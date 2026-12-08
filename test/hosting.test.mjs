@@ -119,6 +119,28 @@ test('hosting subscription events control access, renewals, grace periods and cu
   assert.equal(custom.status,200);
   assert.match(await custom.text(),/Hosted bakery site/);
 
+  // A downgrade must suspend the custom hostname without deleting its mapping.
+  const downgrade = {id:'evt_host_downgrade',object:'event',type:'customer.subscription.updated',created:2500000000,livemode:true,data:{object:{
+    id:'sub_host_1',object:'subscription',customer:'cus_host_1',status:'active',
+    metadata:{hosting_site_id:'site_host_1',plan_code:'starter'}
+  }}};
+  assert.equal((await sendEvent(env,downgrade)).status,200);
+  assert.equal((await env.DB.prepare('SELECT plan_code,custom_domain,custom_domain_status FROM hosted_sites WHERE id=?').bind('site_host_1').first()).custom_domain,'www.example-bakery.co.uk');
+  assert.equal((await env.DB.prepare('SELECT custom_domain_status FROM hosted_sites WHERE id=?').bind('site_host_1').first()).custom_domain_status,'active',
+    'downgrade preserves the configured domain mapping for a future eligible upgrade');
+  assert.equal((await worker.fetch(new Request('https://www.example-bakery.co.uk/'),env)).status,404,
+    'a starter-plan downgrade must suspend custom-domain serving');
+  assert.equal((await worker.fetch(new Request(liveUrl),env)).status,200,
+    'the standard hosted URL remains available while the subscription is active');
+
+  const reupgrade = {id:'evt_host_reupgrade',object:'event',type:'customer.subscription.updated',created:2500000001,livemode:true,data:{object:{
+    id:'sub_host_1',object:'subscription',customer:'cus_host_1',status:'active',
+    metadata:{hosting_site_id:'site_host_1',plan_code:'business'}
+  }}};
+  assert.equal((await sendEvent(env,reupgrade)).status,200);
+  assert.equal((await worker.fetch(new Request('https://www.example-bakery.co.uk/'),env)).status,200,
+    'restoring an eligible plan re-enables the preserved custom-domain mapping');
+
   const deleted = {id:'evt_host_deleted',object:'event',type:'customer.subscription.deleted',livemode:true,data:{object:{id:'sub_host_1',object:'subscription',customer:'cus_host_1',status:'canceled',metadata:{hosting_site_id:'site_host_1',plan_code:'business'}}}};
   const orderedDelete = {...deleted,created:3000000000};
   assert.equal((await sendEvent(env,orderedDelete)).status,200);
