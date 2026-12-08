@@ -214,7 +214,7 @@ test('subscription webhooks cannot attach an unreserved subscription or change i
     metadata:{hosting_site_id:'site_identity_1',plan_code:'starter'}
   }}};
   assert.equal((await sendEvent(env,unreserved)).status,200);
-  assert.equal(await env.DB.prepare('SELECT COUNT(*) AS n FROM hosting_subscriptions').then(r=>r.first()).then(r=>r.n),0,
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM hosting_subscriptions').first()).n,0,
     'subscription without a matching checkout intent must not be attached');
 
   await env.DB.prepare("INSERT INTO hosting_checkout_intents (id,hosted_site_id,plan_code,status,expires_at,created_at,updated_at) VALUES (?,?,?,'created',?,?,?)")
