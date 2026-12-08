@@ -151,7 +151,7 @@ export async function applyHostingStripeEvent(env, event) {
     const meta = object.metadata || {};
     const siteId = meta.hosting_site_id;
     const plan = planFor(meta.plan_code);
-    const existing = await one(env, 'SELECT hosted_site_id,stripe_customer_id FROM hosting_subscriptions WHERE stripe_subscription_id=?', object.id);
+    const existing = await one(env, 'SELECT hosted_site_id,stripe_customer_id,status FROM hosting_subscriptions WHERE stripe_subscription_id=?', object.id);
     const target = siteId || existing?.hosted_site_id;
     if (!target || !object.id) return false;
     const customerId = typeof object.customer === 'string' ? object.customer : null;
@@ -170,6 +170,9 @@ export async function applyHostingStripeEvent(env, event) {
       if (!intent || !['pending','created','completed'].includes(intent.status)) return false;
     }
     const status = type === 'customer.subscription.deleted' ? 'canceled' : String(object.status || 'incomplete');
+    // Cancellation is terminal for this Stripe subscription ID. A genuine
+    // restart must arrive as a new reserved checkout/subscription.
+    if (existing?.status === 'canceled' && status !== 'canceled') return false;
     const eventCreated = Number.isSafeInteger(event?.created) ? event.created : Math.floor(Date.now() / 1000);
     const latest = await one(env, 'SELECT last_stripe_event_created FROM hosting_subscriptions WHERE stripe_subscription_id=?', object.id);
     if (latest?.last_stripe_event_created != null && Number(latest.last_stripe_event_created) > eventCreated) return false;
