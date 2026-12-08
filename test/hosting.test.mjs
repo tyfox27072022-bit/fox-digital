@@ -145,6 +145,12 @@ test('hosting subscription events control access, renewals, grace periods and cu
   assert.equal((await env.DB.prepare('SELECT status FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_host_1').first()).status,'canceled',
     'a late invoice event cannot reactivate a canceled subscription');
   assert.equal((await worker.fetch(new Request(liveUrl),env)).status,404);
+  const cancelledDomainRequest = await worker.fetch(new Request('https://fox.example/api/public/hosting/domain',{
+    method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({token,domain:'new.example-bakery.co.uk'})
+  }),env);
+  assert.equal(cancelledDomainRequest.status,409,
+    'a cancelled hosting subscription cannot request or change a custom domain');
 });
 
 test('hosting billing portal is created only for the customer bound to the private site token', async () => {
