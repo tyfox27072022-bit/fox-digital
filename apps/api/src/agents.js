@@ -94,10 +94,14 @@ export function projectStmt(env, lead, type = projectType(lead.service_type), id
   return q(env, 'INSERT OR IGNORE INTO projects (id, lead_id, customer_id, type, title, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', id, lead.id, lead.customer_id || null, type, `${lead.business_name}: ${type}`, now(), now());
 }
 
-export async function buildProject(env, projectId) {
+export async function buildProject(env, projectId, { overwrite = false } = {}) {
   const row = await one(env, 'SELECT p.type, p.status, l.* FROM projects p JOIN leads l ON l.id = p.lead_id WHERE p.id = ?', projectId);
   if (!row) fail(404, 'Project not found');
   if (row.status === 'delivered') fail(409, 'Delivered projects cannot be rebuilt');
+  const existingFiles = await one(env, 'SELECT COUNT(*) AS total FROM deliverables WHERE project_id=?', projectId);
+  if ((existingFiles?.total || 0) > 0 && row.status !== 'draft' && !overwrite) {
+    fail(409, 'This project already has generated or edited files. Confirm overwrite explicitly to replace them.');
+  }
   const lead = parseLead(row);
   const copy = row.type === 'website' ? await websiteCopy(env, lead, websiteSections(lead)) : null;
   const files = build(row.type, lead, copy);
