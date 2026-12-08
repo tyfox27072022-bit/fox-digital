@@ -65,9 +65,11 @@ test('hosting subscription events control access, renewals, grace periods and cu
     env.DB.prepare('INSERT INTO deliverables (id,project_id,path,content,updated_at) VALUES (?,?,?,?,?)').bind('file_host_1','proj_host_1','index.html','<!doctype html><html><body>Hosted bakery site</body></html>',stamp),
     env.DB.prepare("INSERT INTO hosted_sites (id,project_id,slug,status,plan_code,created_at,updated_at,manage_token_hash) VALUES (?,?,?,'active','pending',?,?,?)").bind('site_host_1','proj_host_1','example-bakery',stamp,stamp,tokenHash),
   ]);
+  await env.DB.prepare(`INSERT INTO hosting_checkout_intents (id,hosted_site_id,plan_code,status,expires_at,created_at,updated_at)
+    VALUES (?,?,?,'created',?,?,?)`).bind('intent_host_1','site_host_1','business',new Date(Date.now()+86400000).toISOString(),stamp,stamp).run();
   const sessionEvent = {id:'evt_host_checkout',object:'event',type:'checkout.session.completed',livemode:true,data:{object:{
     id:'cs_host_1',object:'checkout.session',mode:'subscription',client_reference_id:'site_host_1',amount_total:1999,currency:'gbp',payment_status:'paid',
-    customer:'cus_host_1',subscription:'sub_host_1',metadata:{hosting_site_id:'site_host_1',plan_code:'business'}
+    customer:'cus_host_1',subscription:'sub_host_1',metadata:{hosting_site_id:'site_host_1',plan_code:'business',hosting_checkout_intent_id:'intent_host_1'}
   }}};
   assert.equal((await sendEvent(env,sessionEvent)).status,200);
   assert.equal((await env.DB.prepare('SELECT status FROM hosting_subscriptions WHERE hosted_site_id=?').bind('site_host_1').first()).status,'active');
