@@ -38,7 +38,7 @@ test('customer order status is available by private link only after payment, not
   const response = await worker.fetch(new Request('https://fox.example/api/public/status',{
     method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token})
   }),env);
-  assert.equal(response.status,200,'the private status link opens the customer's status page');
+  assert.equal(response.status,200,"the private status link opens the customer status page");
   assert.equal((await response.json()).business,'Example Bakery');
 
   const guessedReference = await worker.fetch(new Request('https://fox.example/api/public/status',{
