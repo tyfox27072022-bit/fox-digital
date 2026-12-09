@@ -91,21 +91,20 @@ export async function askDetailed(env, task, brief, properties) {
   if ((await one(env, "SELECT value FROM settings WHERE key='emergency_stop'"))?.value === '1') {
     return { output: null, provider: null, reason: 'Emergency stop is on.' };
   }
-  // No provider contact until this returns ok.
-  const claim = await claimAiSlot(env);
-  if (!claim.ok) {
-    return { output: null, provider: null, reason: 'The daily AI call limit has been reached.' };
-  }
+  // Check provider availability before reserving quota. A disabled/unconfigured
+  // provider set must not consume the daily allowance without making a request.
   const available = providers(env);
   if (!available.length) {
-    await abandonReservation(env, claim.reservationId, 'no providers');
     return {
       output: null,
       provider: null,
-      reason: paidAiAllowed(env)
-        ? 'No AI provider is configured. Add a Cloudflare AI binding or enable external providers with API secrets.'
-        : 'No free AI provider is configured. Cloudflare Workers AI binding is required unless ALLOW_PAID_AI=1 is set.',
+      reason: 'No AI provider is enabled. Provider calls remain disabled until the owner explicitly authorizes a provider.',
     };
+  }
+  // No provider contact until this atomic reservation succeeds.
+  const claim = await claimAiSlot(env);
+  if (!claim.ok) {
+    return { output: null, provider: null, reason: 'The daily AI call limit has been reached.' };
   }
   const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: `${task}\n\nBRIEF:\n${JSON.stringify(brief)}` }];
   const failures = [];
