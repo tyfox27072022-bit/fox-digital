@@ -74,19 +74,6 @@ const EFFECTS = {
     if (!r.meta.changes) fail(409, 'Invoice is not a draft');
   },
 
-  async refund(env, a) {
-    const { amount, reference } = JSON.parse(a.payload);
-    const paid = await one(env, 'SELECT COALESCE(SUM(amount),0) AS total FROM payments WHERE invoice_id=?', a.ref_id);
-    if (amount > paid.total) fail(409, 'Refund is larger than the amount received');
-    await env.DB.batch([
-      q(env, "INSERT INTO payments (id, invoice_id, amount, method, reference, created_at) VALUES (?,?,?,'refund',?,?)", uid(), a.ref_id, -amount, reference, now()),
-      q(env, "UPDATE invoices SET status='refunded' WHERE id=?", a.ref_id),
-    ]);
-  },
-
-  async spend(env, a) {
-    await run(env, "UPDATE expenses SET status='approved' WHERE id=?", a.ref_id);
-  },
 
   async setting_change(env, a) {
     const { changes } = JSON.parse(a.payload);
@@ -104,6 +91,9 @@ const REJECT = {
 export async function decide(env, id, approve, input = {}, actor = 'owner') {
   const a = await one(env, 'SELECT * FROM approvals WHERE id=?', id);
   if (!a) fail(404, 'Approval not found');
+  // Absolute operating policy: never issue refunds or approve spending.
+  if (approve && a.type === 'refund') fail(403, 'Refunds are permanently disabled by the Fox Digital operating policy');
+  if (approve && a.type === 'spend') fail(403, 'Spending is permanently disabled by the Fox Digital operating policy');
   if (approve && (await isStopped(env)) && a.type !== 'setting_change') fail(423, 'Emergency stop is on. Turn it off before approving actions.');
   // Claim first so a double tap cannot run the effect twice.
   const claim = await run(env, "UPDATE approvals SET status=?, decided_at=? WHERE id=? AND status='pending'", approve ? 'approved' : 'rejected', now(), id);

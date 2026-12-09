@@ -31,18 +31,18 @@ If an email bounces: check the address, try one other route the customer gave yo
 ## Complaints, cancellation, refunds
 1. Add a note to the lead the day it arrives and acknowledge within 2 working days (suggested target).
 2. Compare with the quote and the terms page.
-3. Refunds: make the refund in Stripe or your bank first, then record it in the dashboard (needs approval).
+3. Fox Digital never initiates or records refunds. Escalate refund requests and complaints to the owner for handling outside the platform; no refund action is available to the agent.
 4. Hosting cancellation is done by the customer in the Stripe billing portal.
 5. When hosting ends the site stops being served; files stay in the database. Offer the ZIP download.
 
 ## AI agents
-Agents run fixed steps on a schedule. They draft quotes, replies, adverts, builds and invoices. They cannot send messages, move money, publish adverts or hand over work without an approval. Emergency stop pauses them. AI wording is filtered and customer text is treated as data. Check Activity logs for failures.
+Agents run fixed steps on a schedule. They can research leads, prepare quotes and customer replies, create builds, run QA, draft marketing content and issue invoices once legal identity and payment details are configured. Issuing an invoice records an amount owed; it does not collect or transfer money and does not send an email. External messages and social posts are not sent or published by the current integrations. Customer acceptance and handover still require the relevant customer/owner sign-off. Refunds and spending are permanently blocked. Emergency stop pauses agent operations. AI wording is filtered and customer text is treated as data. Check Activity logs for failures.
 
 ## Release (order matters)
 Cloudflare Workers Builds deploys `main` automatically and **does not run database migrations**.
 1. Approve the release.
 2. Note the current Worker version ID (the rollback point) and a D1 Time Travel bookmark: `npx wrangler d1 time-travel info fox-digital`.
-3. Apply migrations first: `npx wrangler d1 migrations apply fox-digital --remote`. Pending: 0013 to 0018. All only add things (check before running).
+3. Review the branch's migration list before applying anything. This draft adds only `0019_ai_daily_quota.sql`; production D1 was last confirmed through `0018_tracking_and_support.sql`. Do not apply the migration until the owner explicitly approves release and a fresh Time Travel bookmark is recorded.
 4. Merge to `main`.
 5. Check `/api/health`, sign in, send a test enquiry, check the logs.
 
@@ -50,7 +50,7 @@ Cloudflare Workers Builds deploys `main` automatically and **does not run databa
 - Code: `npx wrangler rollback <version-id>`.
 - Data: `npx wrangler d1 time-travel restore fox-digital --bookmark=<id>`. This overwrites everything after that point, including real orders. Check Stripe for payments made since.
 - Rehearse on `fox-digital-preview` before relying on it, and check how long Time Travel keeps history on your plan.
-- Migrations 0003 to 0007 were missing from `main`; copies from the Stripe branch are now in this branch.
+- Migrations 0003 to 0007 are present in this branch; verify the production migration history before any release.
 
 ## Incident or data breach
 1. Turn on emergency stop. 2. Rotate the affected secret (never `AUTH_PEPPER` without a plan: it breaks sign-in). 3. Write down what happened, when, and whose data. 4. A reportable personal data breach must go to the ICO within 72 hours. 5. Tell affected people if the risk to them is high.

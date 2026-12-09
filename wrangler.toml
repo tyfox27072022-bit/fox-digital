@@ -2,19 +2,22 @@ name = "fox-digital"
 main = "apps/api/src/index.js"
 compatibility_date = "2026-06-01"
 workers_dev = true
-preview_urls = false
+preview_urls = true
 
 [vars]
 # Only needed if another website calls this API. The built-in site and dashboard do not.
 ALLOWED_ORIGINS = ""
 # Lower only if sign-in fails with Cloudflare error 1102 (see docs/DEPLOY.md).
 PBKDF2_ITERATIONS = "100000"
-# Stops one day's free AI allowance being used up.
+# Hard request-count ceiling only; this is NOT a Workers AI neuron budget.
+# Keep AI provider flags disabled until zero-overage use is verified for this account.
 AI_DAILY_LIMIT = "40"
 DISCORD_APPLICATION_ID = "1577410415586189462"
 DISCORD_PUBLIC_KEY = "05fda6e3509002d00632e76a736581436c2760f6db893e36ff7257b43688536c"
 
-# Free AI writing. Remove these two lines to run on templates only.
+# AI binding is present for development, but provider calls remain disabled unless
+# explicitly enabled with ALLOW_CLOUDFLARE_AI. Do not enable until no-spend
+# operation is verified against this account's actual Workers plan and quota.
 [ai]
 binding = "AI"
 
@@ -23,6 +26,24 @@ binding = "DB"
 database_name = "fox-digital"
 database_id = "b2188c94-3497-49e8-bd93-d741f457f26a"
 migrations_dir = "apps/api/migrations"
+
+# Preview-only resources. Never point these at production.
+[previews.vars]
+ALLOWED_ORIGINS = "https://security-spend-controls-ai-2.foxdigital.pages.dev"
+PBKDF2_ITERATIONS = "100000"
+AI_DAILY_LIMIT = "40"
+DISCORD_APPLICATION_ID = ""
+DISCORD_PUBLIC_KEY = ""
+ALLOW_PAID_AI = "0"
+ALLOW_CLOUDFLARE_AI = "0"
+
+[[previews.d1_databases]]
+binding = "DB"
+database_name = "fox-digital-preview"
+database_id = "3f649b5b-5967-4184-9268-424b03d4116e"
+migrations_dir = "apps/api/migrations"
+
+# Deliberately no previews.ai binding: preview AI provider calls stay disabled.
 
 # Public site at /, owner dashboard at /app/, API at /api/ (all one Worker).
 [assets]

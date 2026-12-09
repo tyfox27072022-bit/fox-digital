@@ -1,7 +1,7 @@
 // Rule-based "departments". Every step is bounded so one invocation stays within the
 // Workers Free limit of 50 D1 queries. Agents only draft; approvals gate anything external or financial.
 import { service, gbp, depositFor } from '../../../packages/shared/pricing.js';
-import { q, all, one, run, uid, now, auditStmt, approvalStmt, getSettings, isStopped, fail } from './lib.js';
+import { q, all, one, run, uid, now, addDays, auditStmt, approvalStmt, getSettings, isStopped, fail } from './lib.js';
 import { build, qaCheck, projectType, websiteSections } from './builders.js';
 import { projectFiles, snapshotStmts } from './versions.js';
 import { websiteCopy, personalNote, adWording } from './ai.js';
@@ -96,11 +96,11 @@ export function projectStmt(env, lead, type = projectType(lead.service_type), id
 }
 
 export async function buildProject(env, projectId, { overwrite = false } = {}) {
-  const row = await one(env, 'SELECT p.type, p.status, l.* FROM projects p JOIN leads l ON l.id = p.lead_id WHERE p.id = ?', projectId);
+  const row = await one(env, 'SELECT p.type, p.status AS project_status, l.* FROM projects p JOIN leads l ON l.id = p.lead_id WHERE p.id = ?', projectId);
   if (!row) fail(404, 'Project not found');
-  if (row.status === 'delivered') fail(409, 'Delivered projects cannot be rebuilt');
+  if (row.project_status === 'delivered') fail(409, 'Delivered projects cannot be rebuilt');
   const existingFiles = await one(env, 'SELECT COUNT(*) AS total FROM deliverables WHERE project_id=?', projectId);
-  if ((existingFiles?.total || 0) > 0 && row.status !== 'draft' && !overwrite) {
+  if ((existingFiles?.total || 0) > 0 && row.project_status !== 'draft' && !overwrite) {
     fail(409, 'This project already has generated or edited files. Confirm overwrite explicitly to replace them.');
   }
   const lead = parseLead(row);
@@ -122,7 +122,8 @@ async function buildStep(env) {
   // Disabling the Website or Discord agent also stops automatic builds of that type.
   const rows = await all(env, "SELECT p.id, p.type FROM projects p WHERE p.status='draft' AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.code=p.type AND a.enabled=0) ORDER BY p.created_at LIMIT 2");
   for (const r of rows) {
-    await buildProject(env, r.id);
+    // The scheduler only selects draft projects. Rebuilds snapshot any existing files first.
+    await buildProject(env, r.id, { overwrite: true });
     await run(env, 'UPDATE agents SET last_run_at=?, last_result=? WHERE code=?', now(), 'Built a deliverable pack', r.type);
   }
   return `Built deliverables for ${rows.length} project(s)`;
@@ -167,6 +168,32 @@ async function invoiceStep(env) {
   let made = 0;
   for (const r of rows) if (await draftInvoice(env, r.id, 'final')) made++;
   return `Drafted ${made} invoice(s)`;
+}
+
+/**
+ * Issue invoices autonomously once the owner has configured the required
+ * legal identity and a payment route. This only requests money owed to Fox
+ * Digital; it never moves money out, creates a refund, or buys a service.
+ * The invoice remains a draft when required business details are missing.
+ */
+async function issueReadyInvoices(env) {
+  const settings = Object.fromEntries((await all(env, "SELECT key,value FROM settings WHERE key IN ('legal_name','business_address','bank_account_number','bank_sort_code','stripe_link')")).map((r) => [r.key, r.value]));
+  if (!settings.legal_name || !settings.business_address ||
+      (!(settings.bank_account_number && settings.bank_sort_code) && !settings.stripe_link)) {
+    return 'Invoice issuance paused: complete legal identity and payment details in Settings';
+  }
+  const rows = await all(env, `SELECT a.id AS approval_id,a.ref_id AS invoice_id
+    FROM approvals a JOIN invoices i ON i.id=a.ref_id
+    WHERE a.type='issue_invoice' AND a.status='pending' AND i.status='draft'
+    ORDER BY a.created_at LIMIT 6`);
+  if (!rows.length) return 'No ready invoices to issue';
+  const timestamp = now();
+  await env.DB.batch(rows.flatMap((r) => [
+    q(env, "UPDATE invoices SET status='issued',issued_at=?,due_at=? WHERE id=? AND status='draft'", timestamp, addDays(7), r.invoice_id),
+    q(env, "UPDATE approvals SET status='approved',decided_at=? WHERE id=? AND status='pending'", timestamp, r.approval_id),
+    auditStmt(env, 'agent', 'invoice.issued_autonomously', r.invoice_id),
+  ]));
+  return `Issued ${rows.length} invoice(s) after verifying business details`;
 }
 
 export const CHANNELS = {
@@ -254,6 +281,7 @@ export const STEPS = {
   build: ['builder', buildStep],
   qa: ['qa', qaStep],
   invoices: ['finance', invoiceStep],
+  issue_invoices: ['finance', issueReadyInvoices],
   marketing: ['marketing', (env) => contentStep(env, 'marketing', ['own_site', 'linkedin', 'x'], 'post')],
   ads: ['ads', (env) => contentStep(env, 'ads', ['facebook', 'reddit', 'classifieds', 'discord', 'x', 'linkedin'], 'ad')],
   finance: ['finance', finance],
@@ -263,7 +291,7 @@ export const CRON = '0,7,14,21,28 */6 * * *';
 export const CRON_GROUPS = {
   0: ['research', 'hot_leads'],
   7: ['build'],
-  14: ['qa', 'invoices'],
+  14: ['qa', 'invoices', 'issue_invoices'],
   21: ['support', 'marketing'],
   28: ['ads', 'finance'],
 };

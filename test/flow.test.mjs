@@ -67,7 +67,8 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   await api.approve('issue_invoice', {}, 409); // no trader details yet; approval stays pending
   await api('POST', '/api/settings', { changes: { legal_name: 'A Owner', business_address: '1 Test Street', bank_account_name: 'A Owner', bank_sort_code: '00-00-00', bank_account_number: '00000000' } });
   await api.approve('setting_change');
-  await api.approve('issue_invoice');
+  await api.cycle(); // configured invoices are issued automatically; no owner approval is needed
+  assert.equal((await api.rows('invoices')).find((i) => i.kind === 'deposit').status, 'issued');
 
   await api.cycle(); // creates the handover request for the accepted customer
   await api.approve('deploy_handover', { liveUrl: 'https://bakery.pages.dev' }, 409); // warnings
@@ -86,8 +87,9 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   invoices = await api.rows('invoices');
   assert.equal(invoices.length, 2);
   assert.equal(invoices.reduce((a, i) => a + i.amount, 0), quote.total);
-  await api.approve('issue_invoice');
+  await api.cycle(); // final invoice is issued by the autonomous finance agent
   const final = (await api.rows('invoices')).find((i) => i.kind === 'final');
+  assert.equal(final.status, 'issued');
   await api('POST', `/api/invoices/${final.id}/payment`, { amount: final.amount + 1 }, 400);
   await api('POST', `/api/invoices/${final.id}/payment`, { amount: final.amount, method: 'stripe' });
   assert.equal((await api('GET', '/api/overview')).finance.revenue, quote.total);
@@ -115,10 +117,28 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   assert.equal((await call(env, 'POST', '/api/public/invoice', { token: clientToken, invoiceId: final.id })).status, 200);
   assert.equal((await call(env, 'POST', '/api/public/invoice', { token: 'wrong', invoiceId: final.id })).status, 404);
 
-  await api('POST', `/api/invoices/${final.id}/refund`, { amount: 1000 });
-  assert.equal((await api('GET', '/api/overview')).finance.revenue, quote.total, 'refund needs approval');
-  await api.approve('refund');
-  assert.equal((await api('GET', '/api/overview')).finance.revenue, quote.total - 1000);
+  await api('POST', `/api/invoices/${final.id}/refund`, { amount: 1000 }, 403);
+  assert.equal((await api('GET', '/api/overview')).finance.revenue, quote.total, 'refunds are disabled and never change the ledger');
+  assert.equal((await api.rows('approvals')).some((a) => a.type === 'refund' && a.status === 'pending'), false);
+
+  // Defense in depth: even a stale or manually inserted refund approval cannot be approved.
+  const blockedRefundApproval = 'blocked-refund-policy-test';
+  await env.DB.prepare("INSERT INTO approvals (id,type,ref_id,title,payload,created_at) VALUES (?,?,?,?,?,?)")
+    .bind(blockedRefundApproval, 'refund', final.id, 'Forbidden refund', JSON.stringify({ amount: 1000 }), new Date().toISOString()).run();
+  await api('POST', `/api/approvals/${blockedRefundApproval}`, { approve: true }, 403);
+  assert.equal((await api.rows('approvals')).find((a) => a.id === blockedRefundApproval).status, 'pending');
+
+  const expense = await api('POST', '/api/expenses', { description: 'Autonomy policy test', amount: 1000 });
+  assert.ok(expense.id);
+  await api.approve('spend', {}, 403);
+  assert.equal((await api.rows('expenses')).find((e) => e.id === expense.id).status, 'pending', 'spending approvals must remain blocked');
+
+  // Defense in depth: a stale/manual spend approval must also remain blocked.
+  const blockedSpendApproval = 'blocked-spend-policy-test';
+  await env.DB.prepare("INSERT INTO approvals (id,type,ref_id,title,payload,created_at) VALUES (?,?,?,?,?,?)")
+    .bind(blockedSpendApproval, 'spend', 'manual-spend-policy-reference', 'Forbidden spend', JSON.stringify({ amount: 500 }), new Date().toISOString()).run();
+  await api('POST', `/api/approvals/${blockedSpendApproval}`, { approve: true }, 403);
+  assert.equal((await api.rows('approvals')).find((a) => a.id === blockedSpendApproval).status, 'pending');
 
   for (const l of ['leads', 'customers', 'projects', 'marketing', 'messages', 'tasks', 'logs', 'payments', 'expenses', 'deployments', 'hosted_sites']) await api.rows(l);
 });
@@ -261,6 +281,8 @@ test('pricing, quotes, ads, QA and cron config agree', () => {
 
 test('free AI writing: used when safe, rejected when it invents, falls back when failing', async () => {
   const env = makeEnv();
+  // Explicitly opt this isolated mock-provider test into the guarded AI path.
+  env.ALLOW_CLOUDFLARE_AI = '1';
   let mode = 'good', calls = 0;
   env.AI = { run: async (model, input) => {
     calls++;
@@ -361,6 +383,22 @@ test('Stripe webhook: signature verification, timestamp tolerance and idempotent
   assert.equal(unauthorized.status, 401);
   const api = await owner(env);
   assert.equal((await api.rows('stripe_events')).length, 1);
+
+  // Refund webhooks are deliberately ignored: Fox Digital must not create
+  // refund ledger entries or store refund events as accounting activity.
+  const refundEvent = {
+    id: 'evt_fox_refund_ignored', object: 'event', type: 'charge.refunded', livemode: true,
+    data: { object: { id: 'ch_refund_test', object: 'charge', amount: 7500, amount_refunded: 7500, currency: 'gbp' } },
+  };
+  const refundRaw = JSON.stringify(refundEvent);
+  const refundSignature = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${timestamp}.${refundRaw}`)))]
+    .map((b) => b.toString(16).padStart(2, '0')).join('');
+  const ignored = await worker.fetch(new Request('https://api.example/api/stripe/webhook', {
+    method: 'POST', headers: { 'stripe-signature': `t=${timestamp},v1=${refundSignature}`, 'content-type': 'application/json' }, body: refundRaw,
+  }), env);
+  assert.equal(ignored.status, 200);
+  assert.deepEqual(await ignored.json(), { received: true, ignored: true });
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM stripe_webhook_events').first()).n, 1);
 });
 
 import { buildCheckoutParams } from '../apps/api/src/checkout.js';
