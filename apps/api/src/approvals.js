@@ -236,6 +236,9 @@ const REJECT = {
 export async function decide(env, id, approve, input = {}, actor = 'owner') {
   const a = await one(env, 'SELECT * FROM approvals WHERE id=?', id);
   if (!a) fail(404, 'Approval not found');
+  // Absolute operating policy: never issue refunds or approve spending.
+  if (approve && a.type === 'refund') fail(403, 'Refunds are permanently disabled by the Fox Digital operating policy');
+  if (approve && a.type === 'spend') fail(403, 'Spending is permanently disabled by the Fox Digital operating policy');
   if (approve && (await isStopped(env)) && a.type !== 'setting_change') fail(423, 'Emergency stop is on. Turn it off before approving actions.');
   // Claim first so a double tap cannot run the effect twice.
   const claim = await run(env, "UPDATE approvals SET status=?, decided_at=? WHERE id=? AND status='pending'", approve ? 'approved' : 'rejected', now(), id);
