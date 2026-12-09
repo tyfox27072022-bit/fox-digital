@@ -735,7 +735,10 @@ route('POST', '/api/invoices/:id/payment', async ({ env, params, body }) => {
   await env.DB.batch(stmts);
   return { ok: true };
 });
-route('POST', '/api/invoices/:id/refund', async ({ env, params, body }) => {
+route('POST', '/api/invoices/:id/refund', async () => {
+  fail(403, 'Refunds are disabled for Fox Digital. This action is never automated or available through the API.');
+  /* Disabled permanently by the operating policy.
+
   const i = await one(env, 'SELECT * FROM invoices WHERE id=?', params.id) || fail(404, 'Invoice not found');
   const amount = pence(body.amount);
   if (amount <= 0) fail(400, 'Refund amount must be greater than zero');
@@ -744,6 +747,7 @@ route('POST', '/api/invoices/:id/refund', async ({ env, params, body }) => {
   if (amount > paid.total - alreadyRefunded.total) fail(409, 'Refund is larger than the remaining amount paid');
   await approvalStmt(env, 'refund', i.id, `Record completed refund on ${i.number}`, { amount, reference: text(body.reference, 'Reference', { max: 100 }) }).run();
   return { ok: true };
+  */
 });
 route('POST', '/api/expenses', async ({ env, body }) => {
   const id = uid(), description = text(body.description, 'Description', { max: 200, required: true }), amount = pence(body.amount);
