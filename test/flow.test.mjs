@@ -115,10 +115,14 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   assert.equal((await call(env, 'POST', '/api/public/invoice', { token: clientToken, invoiceId: final.id })).status, 200);
   assert.equal((await call(env, 'POST', '/api/public/invoice', { token: 'wrong', invoiceId: final.id })).status, 404);
 
-  await api('POST', `/api/invoices/${final.id}/refund`, { amount: 1000 });
-  assert.equal((await api('GET', '/api/overview')).finance.revenue, quote.total, 'refund needs approval');
-  await api.approve('refund');
-  assert.equal((await api('GET', '/api/overview')).finance.revenue, quote.total - 1000);
+  await api('POST', `/api/invoices/${final.id}/refund`, { amount: 1000 }, 403);
+  assert.equal((await api('GET', '/api/overview')).finance.revenue, quote.total, 'refunds are disabled and never change the ledger');
+  assert.equal((await api.rows('approvals')).some((a) => a.type === 'refund' && a.status === 'pending'), false);
+
+  const expense = await api('POST', '/api/expenses', { description: 'Autonomy policy test', amount: 1000 });
+  assert.ok(expense.id);
+  await api.approve('spend', {}, 403);
+  assert.equal((await api.rows('expenses')).find((e) => e.id === expense.id).status, 'pending', 'spending approvals must remain blocked');
 
   for (const l of ['leads', 'customers', 'projects', 'marketing', 'messages', 'tasks', 'logs', 'payments', 'expenses', 'deployments', 'hosted_sites']) await api.rows(l);
 });
