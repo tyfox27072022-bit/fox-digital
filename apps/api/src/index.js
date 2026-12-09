@@ -3,9 +3,7 @@ import * as L from './lib.js';
 import { q, all, one, run, uid, now, addDays, fail, text, email, pence, audit, auditStmt, approvalStmt } from './lib.js';
 import { parseLead, autoQuote, proposalText, scoreLead, quoteStmt, projectStmt, draftInvoice, buildProject, qaProject, runStep, financeSnapshot, STEPS, CRON_GROUPS } from './agents.js';
 import { decide } from './approvals.js';
-import { projectType, discordPlan } from './builders.js';
-import { provision } from './discord.js';
-import { handleDiscordInteraction } from './discord-interactions.js';
+import { projectType } from './builders.js';
 import { invoiceHtml } from './invoice.js';
 import { ask, askDetailed, callsToday, dailyLimit, providerStatus } from './ai.js';
 import { isPublicSiteFile, projectFiles, filesHash, snapshotStmts } from './versions.js';
@@ -18,7 +16,7 @@ const routes = [];
 const route = (method, path, handler, { open = false } = {}) =>
   routes.push({ method, re: new RegExp('^' + path.replace(/:(\w+)/g, '(?<$1>[\\w-]+)') + '$'), handler, open });
 
-const SERVICE_TYPES = ['website', 'landing', 'discord', 'automation', 'maintenance', 'other'];
+const SERVICE_TYPES = ['website', 'landing', 'automation', 'maintenance', 'other'];
 const pick = (v, allowed, fallback) => (allowed.includes(v) ? v : fallback);
 
 function readLead(body) {
@@ -31,7 +29,6 @@ function readLead(body) {
       pages: text(body.pages, 'Pages', { max: 500 }),
       colours: text(body.colours, 'Colours', { max: 200 }),
       references: text(body.references, 'Reference links', { max: 1000, multiline: true }),
-      discordNeeds: text(body.discordNeeds, 'Discord needs', { max: 1000, multiline: true }),
       budget: pick(body.budget, ['under-100', '100-200', '200-350', '350-plus', 'unsure'], 'unsure'),
       timeline: pick(body.timeline, ['urgent', '2-4-weeks', 'flexible'], 'flexible'),
     },
@@ -460,7 +457,7 @@ route('POST', '/api/quotes/:id/send', async ({ env, params }) => {
 });
 route('POST', '/api/quotes/:id/accept', async ({ env, params, body }) => {
   const quote = await one(env, "SELECT qt.*, l.business_name, l.service_type FROM quotes qt JOIN leads l ON l.id=qt.lead_id WHERE qt.id=? AND qt.status IN ('draft','sent')", params.id) || fail(404, 'Open quote not found');
-  const type = projectType(quote.service_type) || pick(body.type, ['website', 'discord', 'automation', 'maintenance'], null) || fail(400, 'Choose a project type');
+  const type = projectType(quote.service_type) || pick(body.type, ['website', 'automation', 'maintenance'], null) || fail(400, 'Choose a project type');
   await approvalStmt(env, 'accept_customer', quote.id, `Accept customer: ${quote.business_name} (client agreed the quote)`, { type }).run();
   return { ok: true };
 });
@@ -517,7 +514,6 @@ route('GET', '/api/projects/:id', async ({ env, params }) => ({
   hosting: await one(env, 'SELECT id,slug,status,plan_code,created_at,updated_at FROM hosted_sites WHERE project_id=?', params.id),
   versions: await all(env, 'SELECT id,reason,created_at FROM deliverable_versions WHERE project_id=? ORDER BY created_at DESC, rowid DESC', params.id),
   signedOff: !!(await one(env, 'SELECT 1 AS x FROM customer_signoffs WHERE project_id=? AND files_hash=?', params.id, await filesHash(await projectFiles(env, params.id)))),
-  discordLive: !!env.DISCORD_BOT_TOKEN,
 }));
 const notStopped = async (env) => { if (await L.isStopped(env)) fail(423, 'Emergency stop is on'); };
 route('POST', '/api/projects/:id/build', async ({ env, params, body }) => { await notStopped(env); const overwrite = body?.confirmOverwrite === true; const n = await buildProject(env, params.id, { overwrite }); await audit(env, 'owner', overwrite ? 'project.rebuilt_with_overwrite' : 'project.built', params.id); return { files: n }; });
@@ -889,10 +885,6 @@ export default {
     if (requestUrl.pathname.startsWith('/hosted/')) return withSecurityHeaders(await serveHostedSite(request, env), request);
     if (!requestUrl.hostname.endsWith('.workers.dev') && !requestUrl.pathname.startsWith('/api/')) { const hosted = await serveHostedSite(request, env); if (hosted) return withSecurityHeaders(hosted, request); }
     if (requestUrl.pathname === '/api/stripe/webhook') return withSecurityHeaders(await handleStripeWebhook(request, env, ctx), request);
-    if (requestUrl.pathname === '/api/discord/interactions') {
-      if (request.method !== 'POST') return withSecurityHeaders(new Response('Method not allowed', { status: 405 }), request);
-      return withSecurityHeaders(await handleDiscordInteraction(request, env, ctx), request);
-    }
     const headers = corsHeaders(request, env);
     const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...headers, 'Content-Type': 'application/json' } });
     try {
