@@ -58,18 +58,19 @@ The production D1 already contains one owner account. Do not repeat first-time s
 - Optional: put Cloudflare Access in front of `/app/` for an additional access layer.
 - There is currently no password-reset email flow; protect the owner credentials carefully and document a secure recovery procedure.
 
-## AI providers
+## AI providers and the zero-spend policy
 
-Cloudflare Workers AI is bound as `AI`. External Groq and Google Gemini routing is enabled.
+Production AI inference is deliberately disabled. The Worker may have an AI binding and provider credentials configured, but credentials do not mean a provider is allowed to run.
 
-- External routing is controlled by `EXTERNAL_AI_ENABLED=1`.
-- Provider API keys are stored as Worker secrets named `GROQ_API_KEY` and `GEMINI_API_KEY`. Never put keys in Git, public variables, screenshots or chat.
-- Provider order is Groq, Gemini, then Cloudflare Workers AI when the corresponding providers are enabled and configured.
-- Optional model overrides: `GROQ_MODEL` (default `openai/gpt-oss-120b`) and `GEMINI_MODEL` (default `gemini-2.5-flash`).
-- Provider accounts have their own quotas, terms and billing settings. A free tier is not a guarantee against charges if the account is upgraded or billing is enabled.
-- Relevant enquiry/project details may be sent to the external provider handling an AI task. Do not send passwords, payment-card details or other sensitive information to AI providers.
-- Provider API calls have not yet been tested. Review provider account settings and run a controlled, non-customer-data test before relying on external routing.
-- Review all AI-generated text before sending it to a customer.
+- Production values are `AI_DAILY_LIMIT=0`, `EXTERNAL_AI_ENABLED=0`, `ALLOW_PAID_AI=0`, and `ALLOW_CLOUDFLARE_AI=0`.
+- These settings block external Groq/Gemini/OpenRouter calls and Cloudflare Workers AI invocations. Do not change them as part of routine deployment.
+- The business workflows continue using deterministic rules and templates. AI-assisted wording is unavailable while the zero-spend policy is active.
+- A provider advertised as "free" may still have account limits, trial conditions, billing requirements, or terms that can change. Do not enable a provider until its current pricing, quota, account billing settings, data handling, and hard usage caps have been checked.
+- Never put API keys in Git, public variables, screenshots or chat. Keep keys in Cloudflare Worker secrets.
+- Any future AI feature must use an explicit provider allow-list, a strict daily cap, auditable quota reservations, and a kill switch. Do not send passwords, payment-card details, or other sensitive information to AI providers.
+- AI-generated customer communications, published marketing, financial decisions, purchases, refunds and external commitments remain subject to owner approval.
+
+To verify production configuration, inspect the Worker settings in Cloudflare and confirm all four zero-spend values above. A local `wrangler.toml` value alone does not prove that production has received the configuration.
 
 ## Stripe webhook and embedded checkout
 
