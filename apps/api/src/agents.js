@@ -287,13 +287,20 @@ export const STEPS = {
   finance: ['finance', finance],
 };
 // One cron trigger (see wrangler.toml). The minute chooses the group, so each runs in its own invocation.
-export const CRON = '0,7,14,21,28 */6 * * *';
+export const CRON = '0,3,6,9,12,15,18,21,24,27 */6 * * *';
+export const SCHEDULED_STEPS = ['research', 'hot_leads', 'build', 'qa', 'invoices', 'issue_invoices', 'support', 'marketing', 'ads', 'finance'];
+// Each scheduled invocation runs one specialist step to stay below the D1 query budget.
 export const CRON_GROUPS = {
-  0: ['research', 'hot_leads'],
-  7: ['build', 'qa'],
-  14: ['invoices', 'issue_invoices'],
-  21: ['support', 'marketing'],
-  28: ['ads', 'finance'],
+  0: ['research'],
+  3: ['hot_leads'],
+  6: ['build'],
+  9: ['qa'],
+  12: ['invoices'],
+  15: ['issue_invoices'],
+  18: ['support'],
+  21: ['marketing'],
+  24: ['ads'],
+  27: ['finance'],
 };
 
 export async function runStep(env, name, actor = 'cron') {
