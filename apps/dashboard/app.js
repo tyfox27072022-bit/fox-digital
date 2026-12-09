@@ -132,7 +132,7 @@ async function overview(o) {
     h('h3', {}, 'Agent status'), agentTable(o.agents)];
 }
 
-const SERVICE_OPTIONS = [['website', 'Website'], ['landing', 'Landing page'], ['discord', 'Discord'], ['automation', 'Automation'], ['maintenance', 'Maintenance'], ['other', 'Other']];
+const SERVICE_OPTIONS = [['website', 'Website'], ['landing', 'Landing page'], ['automation', 'Automation'], ['maintenance', 'Maintenance'], ['other', 'Other']];
 const leadTable = (rows) => table([['Business', (l) => h('a', { class: 'button', href: `#lead/${l.id}` }, l.business_name)], ['Service', (l) => l.service_type], ['Score', (l) => l.score ?? '–'], ['Stage', (l) => pill(l.stage)], ['Source', (l) => l.source], ['Received', (l) => when(l.created_at)]], rows, 'No leads yet. Share your enquiry form, or add a real prospect below.');
 
 async function leads() {
@@ -202,10 +202,10 @@ const hostingPage = async (o) => {
     table([['Customer', (s) => s.business_name + ' · ' + s.email], ['Plan', (s) => pill(s.plan_code)], ['Billing status', (s) => pill(s.status)], ['Next renewal / period end', (s) => when(s.current_period_end)], ['Grace period ends', (s) => s.grace_until ? when(s.grace_until) : '–'], ['Cancel at period end', (s) => s.cancel_at_period_end ? 'Yes' : 'No']], subscriptions, 'No hosting subscriptions yet.')
   ];
 };
-const discordPage = async (o) => [h('p', {}, o.discordBot ? 'Bot token is configured. Live setup is available inside an accepted Discord project.' : 'No bot token configured: plans only. See docs/DISCORD.md.'), projectTable((await list('projects')).filter((p) => p.type === 'discord'))];
+
 
 async function projectPage(o, id) {
-  const { project: p, files, hosting, discordLive, versions = [], signedOff } = await api(`/api/projects/${id}`);
+  const { project: p, files, hosting, versions = [], signedOff } = await api(`/api/projects/${id}`);
   const report = p.qa_report && JSON.parse(p.qa_report);
   const index = files.find((f) => f.path === 'index.html');
   const css = files.find((f) => f.path === 'styles.css')?.content || '';
@@ -221,7 +221,7 @@ async function projectPage(o, id) {
       p.status === 'delivered' && !hosting && act('Set up customer hosting', async () => { if (!confirm('Set up this fully paid website and create a private customer link? The site will go live after the customer chooses a monthly hosting plan.')) return false; const r = await api(`/api/projects/${id}/host`, { confirm: true }); copy(r.customerUrl); toast('Hosting set up. Private customer link copied.'); }, { refresh: false, done: 'Hosting link created' })),
     report && h('div', { class: 'card' }, h('strong', {}, report.passed ? 'QA passed' : 'QA failed'), [...report.errors.map((e) => h('p', {}, pill('failed'), ' ', e)), ...report.warnings.map((w) => h('p', {}, pill('pending'), ' ', w))]),
     index && [h('h3', {}, 'Preview'), h('iframe', { sandbox: '', title: 'Website preview', srcdoc: index.content.replace('<link rel="stylesheet" href="styles.css">', () => `<style>${css}</style>`) })],
-    p.type === 'discord' && discordLive && !locked && [h('h3', {}, 'Live Discord setup'), form([field('Server (guild) ID', 'guildId', { value: p.guild_id || '', required: true }), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'confirm', required: true }), 'The server owner has authorised these changes')], 'Create roles and channels', async (v) => { const r = await api(`/api/projects/${id}/provision`, { guildId: v.guildId.trim(), confirm: v.confirm === 'on' }); toast(`Created ${r.created.length}. Remaining ${r.remaining}.`); })],
+
     h('details', {}, h('summary', {}, 'Plan: priority, due date, next action'), form([field('Priority', 'priority', { options: [['low', 'Low'], ['normal', 'Normal'], ['high', 'High']], value: p.priority || 'normal' }), field('Due date', 'dueDate', { type: 'date', value: p.due_date || '' }), field('Next action', 'nextAction', { value: p.next_action || '' })], 'Save plan', async (v) => { await api(`/api/projects/${id}/plan`, v); toast('Saved'); await render(); })),
     p.type === 'website' && !locked && files.length > 0 && h('details', {}, h('summary', {}, 'Client payment button'), h('p', { class: 'muted' }, 'Paste a payment link from the client\'s own Stripe or PayPal. Money goes straight to them. Leave empty to remove the button.'), form([field('Payment link', 'url', { type: 'url' }), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'confirm' }), 'This link belongs to the client')], 'Save button', async (v) => { await api(`/api/projects/${id}/payment-link`, { url: v.url.trim(), confirm: v.confirm === 'on' }); toast('Saved. Run QA again.'); await render(); })),
     !locked && versions.length > 0 && h('details', {}, h('summary', {}, `Earlier versions (${versions.length})`), versions.map((v) => h('div', { class: 'row' }, h('span', {}, `${when(v.created_at)} · ${v.reason}`), act('Restore', async () => { if (!confirm('Replace the current files with this version? The current files are saved first.')) return false; await api(`/api/projects/${id}/restore`, { versionId: v.id, confirm: true }); }, { cls: 'ghost', done: 'Restored. Run QA again.' })))),
@@ -304,7 +304,7 @@ async function security(o) {
     h('h3', {}, 'Session'), act('Sign out', async () => { await api('/api/auth/logout', {}); store.set(null); }, { cls: 'ghost' })];
 }
 
-const PAGES = { overview: ['Overview', overview], agents: ['AI agents', agents], leads: ['Leads', leads], customers: ['Customers', customers], pipeline: ['Sales pipeline', pipeline], projects: ['Projects', projects], website: ['Website builder', websitePage], hosting: ['Website hosting', hostingPage], discord: ['Discord', discordPage], marketing: ['Marketing', marketing], support: ['Support', support], finance: ['Finance', finance], invoices: ['Invoices', invoices], approvals: ['Approvals', approvals], logs: ['Activity logs', logs], settings: ['AI / settings', settings], security: ['Security', security], lead: ['Lead', leadPage, 'leads'], project: ['Project', projectPage, 'projects'] };
+const PAGES = { overview: ['Overview', overview], agents: ['AI agents', agents], leads: ['Leads', leads], customers: ['Customers', customers], pipeline: ['Sales pipeline', pipeline], projects: ['Projects', projects], website: ['Website builder', websitePage], hosting: ['Website hosting', hostingPage], marketing: ['Marketing', marketing], support: ['Support', support], finance: ['Finance', finance], invoices: ['Invoices', invoices], approvals: ['Approvals', approvals], logs: ['Activity logs', logs], settings: ['AI / settings', settings], security: ['Security', security], lead: ['Lead', leadPage, 'leads'], project: ['Project', projectPage, 'projects'] };
 
 async function loginPage() {
   const { needsSetup } = await api('/api/auth/state');

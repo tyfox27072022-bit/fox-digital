@@ -24,7 +24,7 @@ Last checked: 3 December 2026.
 
 ## Current production configuration
 
-- Present: Cloudflare Workers AI binding `AI`, D1 binding `DB`, `AI_DAILY_LIMIT=40`, `PBKDF2_ITERATIONS=100000`, Discord application/public-key settings, and secret bindings for authentication, Discord, Gemini, Groq, Stripe and setup. The configured secret names were checked without reading secret values.
+- Present: Cloudflare Workers AI binding `AI`, D1 binding `DB`, `AI_DAILY_LIMIT=40`, `PBKDF2_ITERATIONS=100000`, and secret bindings for authentication, Gemini, Groq, Stripe and setup. The configured secret names were checked without reading secret values.
 - `EXTERNAL_AI_ENABLED=1` is configured. Groq and Gemini API key bindings are present. Provider API calls have not been tested, and provider billing, quotas, retention and data-processing settings still need owner review.
 - `STRIPE_PUBLISHABLE_KEY`, `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` bindings are present. The owner confirmed that the existing secret and webhook secret are for the same Stripe account/endpoint, but Cloudflare does not allow the secret values to be read back, so this has not been independently verified from the stored values.
 - Because the Stripe keys are configured, the public checkout route may now create live Checkout Sessions. It has not been tested end-to-end. Do not invite customers to pay until a separately approved Stripe test-mode plan, webhook verification and customer-facing checkout review are completed.
@@ -45,7 +45,7 @@ Last checked: 3 December 2026.
 4. Complete the ICO fee self-assessment, HMRC/self-employment checks and any applicable record-keeping obligations.
 5. Review Groq and Gemini account billing/quotas and their current privacy/data-processing terms before processing customer enquiries through them.
 6. Add edge-level rate limiting and monitoring for public enquiry and checkout endpoints.
-7. Verify backups, restore procedure, owner account recovery, Discord integration and any scheduled jobs before relying on them operationally.
+7. Verify backups, restore procedure, owner account recovery, any scheduled jobs before relying on them operationally.
 
 ## Known product limits
 

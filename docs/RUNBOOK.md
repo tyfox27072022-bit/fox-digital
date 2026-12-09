@@ -14,7 +14,6 @@ Written 8 December 2026. Procedures marked **untested** have not been rehearsed.
 Every job: scope matches the paid item; deposit recorded; QA run; handover file completed; final invoice.
 
 - **Websites** (landing, starter, business, refresh): replace every placeholder; check each page on a phone; confirm rights to text and images; customer approval; publish. Refresh: save a copy of the old site first.
-- **Discord**: client stays server owner; confirm authorisation before live setup; test with a non-staff account; remove or restrict the bot.
 - **Automation, chatbot, CRM**: agree trigger, inputs, outputs and acceptance test in writing; build with dummy data in the client's own accounts; test invalid and duplicate input; document running costs.
 - **Care**: monthly checklist; keep a copy of the files; send the note only after approval.
 - **SEO, social, branding, Google Business, email marketing, templates, online store**: no builder exists. Deliver by hand against the service description; the client owns the accounts.

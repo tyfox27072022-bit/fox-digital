@@ -3,9 +3,7 @@ import * as L from './lib.js';
 import { q, all, one, run, uid, now, addDays, fail, text, email, pence, audit, auditStmt, approvalStmt } from './lib.js';
 import { parseLead, autoQuote, proposalText, scoreLead, quoteStmt, projectStmt, draftInvoice, buildProject, qaProject, runStep, financeSnapshot, STEPS, CRON_GROUPS } from './agents.js';
 import { decide } from './approvals.js';
-import { projectType, discordPlan } from './builders.js';
-import { provision } from './discord.js';
-import { handleDiscordInteraction } from './discord-interactions.js';
+import { projectType } from './builders.js';
 import { invoiceHtml } from './invoice.js';
 import { ask, askDetailed, callsToday, dailyLimit, providerStatus } from './ai.js';
 import { isPublicSiteFile, projectFiles, filesHash, snapshotStmts } from './versions.js';
@@ -18,7 +16,7 @@ const routes = [];
 const route = (method, path, handler, { open = false } = {}) =>
   routes.push({ method, re: new RegExp('^' + path.replace(/:(\w+)/g, '(?<$1>[\\w-]+)') + '$'), handler, open });
 
-const SERVICE_TYPES = ['website', 'landing', 'discord', 'automation', 'maintenance', 'other'];
+const SERVICE_TYPES = ['website', 'landing', 'automation', 'maintenance', 'other'];
 const pick = (v, allowed, fallback) => (allowed.includes(v) ? v : fallback);
 
 function readLead(body) {
@@ -31,7 +29,6 @@ function readLead(body) {
       pages: text(body.pages, 'Pages', { max: 500 }),
       colours: text(body.colours, 'Colours', { max: 200 }),
       references: text(body.references, 'Reference links', { max: 1000, multiline: true }),
-      discordNeeds: text(body.discordNeeds, 'Discord needs', { max: 1000, multiline: true }),
       budget: pick(body.budget, ['under-100', '100-200', '200-350', '350-plus', 'unsure'], 'unsure'),
       timeline: pick(body.timeline, ['urgent', '2-4-weeks', 'flexible'], 'flexible'),
     },
@@ -460,7 +457,7 @@ route('POST', '/api/quotes/:id/send', async ({ env, params }) => {
 });
 route('POST', '/api/quotes/:id/accept', async ({ env, params, body }) => {
   const quote = await one(env, "SELECT qt.*, l.business_name, l.service_type FROM quotes qt JOIN leads l ON l.id=qt.lead_id WHERE qt.id=? AND qt.status IN ('draft','sent')", params.id) || fail(404, 'Open quote not found');
-  const type = projectType(quote.service_type) || pick(body.type, ['website', 'discord', 'automation', 'maintenance'], null) || fail(400, 'Choose a project type');
+  const type = projectType(quote.service_type) || pick(body.type, ['website', 'automation', 'maintenance'], null) || fail(400, 'Choose a project type');
   await approvalStmt(env, 'accept_customer', quote.id, `Accept customer: ${quote.business_name} (client agreed the quote)`, { type }).run();
   return { ok: true };
 });
@@ -478,7 +475,7 @@ route('POST', '/api/leads/:id/status-link', async ({ env, params }) => {
 });
 route('POST', '/api/leads/:id/project', async ({ env, params, body }) => {
   const lead = await getLead(env, params.id);
-  const type = projectType(lead.service_type) || pick(body.type, ['website', 'discord', 'automation', 'maintenance'], null) || fail(400, 'Choose a project type');
+  const type = projectType(lead.service_type) || pick(body.type, ['website', 'automation', 'maintenance'], null) || fail(400, 'Choose a project type');
   await env.DB.batch([projectStmt(env, lead, type), auditStmt(env, 'owner', 'project.created', lead.id)]);
   return { ok: true };
 });
@@ -486,38 +483,12 @@ route('POST', '/api/leads/:id/project', async ({ env, params, body }) => {
 // ---------------- projects ----------------
 const getProject = async (env, id) => (await one(env, 'SELECT * FROM projects WHERE id=?', id)) || fail(404, 'Project not found');
 
-// Issue a one-time Discord activation key only after delivery and full payment.
-async function discordKeyHash(secret, value) {
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const bytes = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value)));
-  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-route('POST', '/api/projects/:id/discord-key', async ({ env, params, body }) => {
-  await notStopped(env);
-  if (body.confirm !== true) fail(400, 'Confirm that the delivered Discord order is fully paid before issuing a key');
-  if (!env.AUTH_PEPPER) fail(503, 'AUTH_PEPPER is not configured');
-  const p = await getProject(env, params.id);
-  if (p.type !== 'discord') fail(400, 'Not a Discord project');
-  if (p.status !== 'delivered' || !p.customer_id) fail(409, 'The Discord project must be accepted and marked delivered first');
-  const invoices = await one(env, "SELECT COUNT(*) AS total, SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) AS paid FROM invoices WHERE project_id=?", p.id);
-  if (!invoices?.total || invoices.paid !== invoices.total) fail(409, 'Every project invoice must be paid before issuing a Discord key');
-  const existing = await one(env, 'SELECT id FROM discord_order_keys WHERE project_id=? AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>? LIMIT 1', p.id, now());
-  if (existing) fail(409, 'An active Discord key already exists for this project. Revoke it before issuing another.');
-  const value = `FOX-DIGITAL-${L.randomToken(24).toUpperCase()}`;
-  const id = uid(), created = now(), expires = addDays(30);
-  await env.DB.batch([
-    q(env, "INSERT INTO discord_order_keys (id,project_id,key_hash,created_at,expires_at,email_status) VALUES (?,?,?,?,?,'not_configured')", id, p.id, await discordKeyHash(env.AUTH_PEPPER, value), created, expires),
-    auditStmt(env, 'owner', 'discord.order_key_issued', p.id),
-  ]);
-  return { key: value, expiresAt: expires, delivery: 'Show this key to the customer once through a secure channel. It cannot be retrieved again.' };
-});
 route('GET', '/api/projects/:id', async ({ env, params }) => ({
   project: await getProject(env, params.id),
   files: await all(env, 'SELECT path, content, updated_at FROM deliverables WHERE project_id=? ORDER BY path', params.id),
   hosting: await one(env, 'SELECT id,slug,status,plan_code,created_at,updated_at FROM hosted_sites WHERE project_id=?', params.id),
   versions: await all(env, 'SELECT id,reason,created_at FROM deliverable_versions WHERE project_id=? ORDER BY created_at DESC, rowid DESC', params.id),
   signedOff: !!(await one(env, 'SELECT 1 AS x FROM customer_signoffs WHERE project_id=? AND files_hash=?', params.id, await filesHash(await projectFiles(env, params.id)))),
-  discordLive: !!env.DISCORD_BOT_TOKEN,
 }));
 const notStopped = async (env) => { if (await L.isStopped(env)) fail(423, 'Emergency stop is on'); };
 route('POST', '/api/projects/:id/build', async ({ env, params, body }) => { await notStopped(env); const overwrite = body?.confirmOverwrite === true; const n = await buildProject(env, params.id, { overwrite }); await audit(env, 'owner', overwrite ? 'project.rebuilt_with_overwrite' : 'project.built', params.id); return { files: n }; });
@@ -603,24 +574,6 @@ route('POST', '/api/projects/:id/plan', async ({ env, params, body }) => {
   ]);
   return { ok: true };
 });
-// Live Discord changes are an explicit, confirmed owner action for an accepted customer.
-route('POST', '/api/projects/:id/provision', async ({ env, params, body }) => {
-  await notStopped(env);
-  const p = await getProject(env, params.id);
-  if (p.type !== 'discord') fail(400, 'Not a Discord project');
-  if (!p.customer_id) fail(409, 'Accept the customer first');
-  if (body.confirm !== true) fail(400, 'Confirm that the server owner has authorised these changes');
-  const file = await one(env, "SELECT content FROM deliverables WHERE project_id=? AND path='discord-plan.json'", p.id);
-  let plan;
-  try { plan = file ? JSON.parse(file.content) : discordPlan(await getLead(env, p.lead_id)); } catch { fail(400, 'discord-plan.json is not valid JSON'); }
-  if (!Array.isArray(plan.roles) || !Array.isArray(plan.categories)) fail(400, 'discord-plan.json needs roles and categories');
-  await audit(env, 'owner', 'discord.provision_started', `${p.id} guild ${body.guildId}`);
-  const result = await provision(env, body.guildId, plan);
-  await env.DB.batch([q(env, 'UPDATE projects SET guild_id=?, updated_at=? WHERE id=?', body.guildId, now(), p.id), auditStmt(env, 'owner', 'discord.provisioned', `created ${result.created.length}, remaining ${result.remaining}`)]);
-  return result;
-});
-
-
 // Publish an approved, fully-paid static website using the existing D1 deliverables.
 // This deliberately uses no R2 bucket, paid hosting plan, or external deployment service.
 route('POST', '/api/projects/:id/host', async ({ env, params, body, request }) => {
@@ -769,7 +722,7 @@ route('POST', '/api/emergency-stop', async ({ env, body }) => {
   await env.DB.batch([q(env, "UPDATE settings SET value=? WHERE key='emergency_stop'", on ? '1' : '0'), auditStmt(env, 'owner', on ? 'emergency_stop.on' : 'emergency_stop.off')]);
   return { stopped: on };
 });
-route('GET', '/api/settings', async ({ env }) => ({ settings: await L.getSettings(env), services: SERVICES, hostingPlans: HOSTING_PLANS, discordBot: !!env.DISCORD_BOT_TOKEN, ai: { connected: (env.AI && env.ALLOW_CLOUDFLARE_AI === '1') || (env.ALLOW_PAID_AI === '1' && env.EXTERNAL_AI_ENABLED === '1' && (!!env.GROQ_API_KEY || !!env.GEMINI_API_KEY)), usedToday: await callsToday(env), dailyLimit: dailyLimit(env), ...await providerStatus(env) } }));
+route('GET', '/api/settings', async ({ env }) => ({ settings: await L.getSettings(env), services: SERVICES, hostingPlans: HOSTING_PLANS, ai: { connected: (env.AI && env.ALLOW_CLOUDFLARE_AI === '1') || (env.ALLOW_PAID_AI === '1' && env.EXTERNAL_AI_ENABLED === '1' && (!!env.GROQ_API_KEY || !!env.GEMINI_API_KEY)), usedToday: await callsToday(env), dailyLimit: dailyLimit(env), ...await providerStatus(env) } }));
 route('POST', '/api/ai/test', async ({ env }) => {
   await notStopped(env);
   const result = await askDetailed(env, 'Set "text" to the single word: ready', {}, { text: { type: 'string' } });
@@ -889,10 +842,6 @@ export default {
     if (requestUrl.pathname.startsWith('/hosted/')) return withSecurityHeaders(await serveHostedSite(request, env), request);
     if (!requestUrl.hostname.endsWith('.workers.dev') && !requestUrl.pathname.startsWith('/api/')) { const hosted = await serveHostedSite(request, env); if (hosted) return withSecurityHeaders(hosted, request); }
     if (requestUrl.pathname === '/api/stripe/webhook') return withSecurityHeaders(await handleStripeWebhook(request, env, ctx), request);
-    if (requestUrl.pathname === '/api/discord/interactions') {
-      if (request.method !== 'POST') return withSecurityHeaders(new Response('Method not allowed', { status: 405 }), request);
-      return withSecurityHeaders(await handleDiscordInteraction(request, env, ctx), request);
-    }
     const headers = corsHeaders(request, env);
     const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...headers, 'Content-Type': 'application/json' } });
     try {

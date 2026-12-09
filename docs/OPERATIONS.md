@@ -15,4 +15,4 @@ Runs every 6 hours, or press **Run full business cycle**. It scores leads, creat
 It does **not** find new businesses, send messages, post, take or move money, or deploy sites. Add prospects you find yourself under Leads.
 
 ## Emergency stop
-Security page. Pauses agents, builds, Discord setup and approvals. The enquiry form still saves leads. Settings changes can still be approved.
+Security page. Pauses agents, builds, approvals. The enquiry form still saves leads. Settings changes can still be approved.

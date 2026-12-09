@@ -115,32 +115,6 @@ a:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}
   ];
 }
 
-export function discordPlan(lead) {
-  const needs = `${lead.intake?.discordNeeds || ''} ${lead.intake?.goals || ''}`.toLowerCase();
-  const categories = [
-    { name: 'Start here', channels: [{ name: 'welcome', readOnly: true }, { name: 'rules', readOnly: true }, { name: 'announcements', readOnly: true }] },
-    { name: 'Community', channels: [{ name: 'general' }, { name: 'introductions' }, { name: 'Lounge', voice: true }] },
-    { name: 'Support', channels: [{ name: 'help' }, { name: 'feedback' }] },
-    { name: 'Team', staffOnly: true, channels: [{ name: 'staff-chat' }, { name: 'mod-log' }] },
-  ];
-  if (/gam|clan|stream/.test(needs)) categories.splice(2, 0, { name: 'Play', channels: [{ name: 'looking-for-group' }, { name: 'clips' }, { name: 'Squad', voice: true }] });
-  if (/shop|order|customer|client|sell|product/.test(needs)) categories.splice(2, 0, { name: 'Customers', channels: [{ name: 'product-news', readOnly: true }, { name: 'order-help' }] });
-  return { roles: [{ name: 'Staff', color: 0x1d4ed8 }, { name: 'Member', color: 0x64748b }], categories };
-}
-
-export function buildDiscord(lead) {
-  const plan = discordPlan(lead);
-  const doc = [`# Discord plan: ${lead.business_name}`, '', `Client needs: ${lead.intake?.discordNeeds || lead.intake?.goals || 'not given'}`, '', '## Roles', ...plan.roles.map((r) => `- ${r.name}`), '', '## Channels',
-    ...plan.categories.flatMap((c) => [`### ${c.name}${c.staffOnly ? ' (staff only)' : ''}`, ...c.channels.map((x) => `- ${x.voice ? 'voice: ' : '#'}${x.name}${x.readOnly ? ' (read only)' : ''}`)]),
-    '', '## Manual settings to check', '- Verification level: Medium or higher', '- Require 2FA for moderator actions', '- Review AutoMod rules', '- Give the Staff role only the permissions it needs', '- Test with a non-staff account before handover'];
-  if (lead.service_type === 'discord_flows' || /workflow|ticket|onboard/i.test(lead.intake?.discordNeeds || '')) doc.push('', '## Workflows', '1. Onboarding: use Discord Server Onboarding to assign the Member role.', '2. Support: a forum channel with tags Open / Waiting / Solved.', '3. Announcements: draft, owner approves, then post.');
-  return [
-    { path: 'discord-plan.md', content: doc.join('\n') + '\n' },
-    { path: 'discord-plan.json', content: JSON.stringify(plan, null, 2) },
-    { path: 'HANDOVER.txt', content: `DISCORD HANDOVER: ${lead.business_name}\n\n1. Client creates (or already owns) the server. Preferred: they stay owner throughout.\n2. Send the client a non-expiring invite: (record invite link here)\n3. If you created the server, transfer ownership: Server Settings > Members > client's menu > Transfer Ownership.\n4. Remove the setup bot, or reduce its permissions: Server Settings > Integrations.\n5. Leave the server unless the client has a care plan.\n\nNever ask for the client's password or user token.\n` },
-  ];
-}
-
 export function buildAutomation(lead) {
   const i = lead.intake || {};
   const safe = (s) => String(s || '').replace(/\*\//g, '* /').replace(/[\r\n]+/g, ' ');
@@ -160,9 +134,9 @@ export function buildMaintenance(lead) {
   return [{ path: 'maintenance-checklist.md', content: `# Monthly care: ${lead.business_name}\n- [ ] Site loads over HTTPS on phone and desktop\n- [ ] Links and contact form tested\n- [ ] Backup copy of files saved\n- [ ] Domain renewal date checked\n- [ ] Account access reviewed; unused access removed\n- [ ] Agreed small edits completed\n- [ ] Short note drafted for the client (send after approval)\n` }];
 }
 
-export const projectType = (serviceType) => ({ website: 'website', landing: 'website', starter_site: 'website', business_site: 'website', refresh: 'website', discord: 'discord', discord_flows: 'discord', automation: 'automation', care: 'maintenance', maintenance: 'maintenance' })[serviceType] || null;
+export const projectType = (serviceType) => ({ website: 'website', landing: 'website', starter_site: 'website', business_site: 'website', refresh: 'website', automation: 'automation', care: 'maintenance', maintenance: 'maintenance' })[serviceType] || null;
 export function build(type, lead, copy) {
-  const base = ({ website: buildWebsite, discord: buildDiscord, automation: buildAutomation, maintenance: buildMaintenance })[type](lead, copy);
+  const base = ({ website: buildWebsite, automation: buildAutomation, maintenance: buildMaintenance })[type](lead, copy);
   const packs = deliveryPacks(lead);
   // Orders such as branding or social posts are filed as "automation" at checkout; give them their brief and packs only.
   return type === 'automation' && packsOnly(lead) ? [base.find((f) => f.path === 'client-brief.md'), ...packs] : [...base, ...packs];
@@ -172,7 +146,7 @@ export function build(type, lead, copy) {
 export function qaCheck(type, files) {
   const errors = [], warnings = [];
   const get = (p) => files.find((f) => f.path === p)?.content;
-  const required = { website: ['index.html', 'styles.css', 'README.md', 'SEO-CHECKLIST.md', 'ACCESS.txt'], discord: ['discord-plan.md', 'HANDOVER.txt'], automation: ['client-brief.md', 'automation-plan.md', 'Code.gs'], maintenance: ['maintenance-checklist.md'] }[type] || [];
+  const required = { website: ['index.html', 'styles.css', 'README.md', 'SEO-CHECKLIST.md', 'ACCESS.txt'], automation: ['client-brief.md', 'automation-plan.md', 'Code.gs'], maintenance: ['maintenance-checklist.md'] }[type] || [];
   const packOnly = type === 'automation' && !get('Code.gs') && !get('automation-plan.md') && files.some((f) => f.path.startsWith('delivery-'));
   for (const p of packOnly ? ['client-brief.md'] : required) if (!get(p)?.trim()) errors.push(`Missing file: ${p}`);
   if (type === 'website' && get('index.html')) {

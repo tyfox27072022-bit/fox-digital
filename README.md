@@ -35,7 +35,6 @@ Open http://localhost:8787/ (public site) and http://localhost:8787/app/ (dashbo
 
 - [Deploy to Cloudflare](docs/DEPLOY.md)
 - [Daily use](docs/OPERATIONS.md)
-- [Discord bot](docs/DISCORD.md)
 - [Android / PWA](docs/ANDROID.md)
 - [Legal and policies](docs/LEGAL.md)
 - [What is and is not verified](docs/STATUS.md)
