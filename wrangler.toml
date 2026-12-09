@@ -24,6 +24,24 @@ database_name = "fox-digital"
 database_id = "b2188c94-3497-49e8-bd93-d741f457f26a"
 migrations_dir = "apps/api/migrations"
 
+# Preview-only resources. Never point these at production.
+[previews.vars]
+ALLOWED_ORIGINS = "https://security-spend-controls-ai-2.foxdigital.pages.dev"
+PBKDF2_ITERATIONS = "100000"
+AI_DAILY_LIMIT = "40"
+DISCORD_APPLICATION_ID = ""
+DISCORD_PUBLIC_KEY = ""
+ALLOW_PAID_AI = "0"
+ALLOW_CLOUDFLARE_AI = "0"
+
+[[previews.d1_databases]]
+binding = "DB"
+database_name = "fox-digital-preview"
+database_id = "3f649b5b-5967-4184-9268-424b03d4116e"
+migrations_dir = "apps/api/migrations"
+
+# Deliberately no previews.ai binding: preview AI provider calls stay disabled.
+
 # Public site at /, owner dashboard at /app/, API at /api/ (all one Worker).
 [assets]
 directory = "./dist/public"
