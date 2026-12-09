@@ -45,16 +45,17 @@ test('queue only accepts registered specialist steps', async () => {
 test('specialist hand-offs wait for their prerequisite and skip when it fails', async () => {
   const env = envWithDb();
   await enqueueAgentSteps(env, ['finance', 'marketing'], '2026-12-09T06:00:00.000Z');
-  let snapshot = await agentQueueSnapshot(env);
-  const marketingRow = await env.DB.prepare("SELECT depends_on_id FROM agent_work_queue WHERE step_name='marketing'").first();
+  const initialSnapshot = await agentQueueSnapshot(env);
+  assert.equal(initialSnapshot.counts.queued, 2);
+  const dependencyRow = await env.DB.prepare("SELECT depends_on_id FROM agent_work_queue WHERE step_name='marketing'").first();
   const financeRow = await env.DB.prepare("SELECT id FROM agent_work_queue WHERE step_name='finance'").first();
-  assert.equal(marketingRow.depends_on_id, financeRow.id);
+  assert.equal(dependencyRow.depends_on_id, financeRow.id);
 
   await env.DB.prepare("UPDATE agent_work_queue SET status='failed',last_error='test prerequisite failure' WHERE step_name='finance'").run();
   const processed = await processAgentQueue(env, 'test');
   assert.equal(processed.status, 'idle');
   snapshot = await agentQueueSnapshot(env);
-  const marketingRow = await env.DB.prepare("SELECT status,last_error FROM agent_work_queue WHERE step_name='marketing'").first();
-  assert.equal(marketingRow.status, 'skipped');
-  assert.match(marketingRow.last_error, /prerequisite/);
+  const finalMarketingRow = await env.DB.prepare("SELECT status,last_error FROM agent_work_queue WHERE step_name='marketing'").first();
+  assert.equal(finalMarketingRow.status, 'skipped');
+  assert.match(finalMarketingRow.last_error, /prerequisite/);
 });
