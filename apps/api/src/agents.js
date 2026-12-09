@@ -287,13 +287,20 @@ export const STEPS = {
   finance: ['finance', finance],
 };
 // One cron trigger (see wrangler.toml). The minute chooses the group, so each runs in its own invocation.
-export const CRON = '0,7,14,21,28 */6 * * *';
+export const CRON = '0,3,6,9,12,15,18,21,24,27 */6 * * *';
+export const SCHEDULED_STEPS = ['research', 'hot_leads', 'build', 'qa', 'invoices', 'issue_invoices', 'support', 'marketing', 'ads', 'finance'];
+// Each scheduled invocation runs one specialist step to stay below the D1 query budget.
 export const CRON_GROUPS = {
-  0: ['research', 'hot_leads'],
-  7: ['build'],
-  14: ['qa', 'invoices', 'issue_invoices'],
-  21: ['support', 'marketing'],
-  28: ['ads', 'finance'],
+  0: ['research'],
+  3: ['hot_leads'],
+  6: ['build'],
+  9: ['qa'],
+  12: ['invoices'],
+  15: ['issue_invoices'],
+  18: ['support'],
+  21: ['marketing'],
+  24: ['ads'],
+  27: ['finance'],
 };
 
 export async function runStep(env, name, actor = 'cron') {
@@ -317,17 +324,22 @@ export async function runStep(env, name, actor = 'cron') {
 /** Add scheduled specialist work once per cron occurrence. The dedupe key makes retries safe. */
 export async function enqueueAgentSteps(env, names, scheduledAt) {
   const at = new Date(scheduledAt).toISOString();
-  const statements = names.map((name) => {
+  let previousId = null;
+  for (let index = 0; index < names.length; index++) {
+    const name = names[index];
     const step = STEPS[name];
     if (!step) fail(404, 'Unknown step');
     const [agent] = step;
     const dedupeKey = `cron:${at}:${name}`;
-    return q(env, `INSERT OR IGNORE INTO agent_work_queue
-      (id,dedupe_key,step_name,agent_code,status,attempts,max_attempts,available_at,created_at,updated_at)
-      VALUES (?,?,?,?,'queued',0,3,?,?,?)`, uid(), dedupeKey, name, agent, at, now(), now());
-  });
-  if (statements.length) await env.DB.batch(statements);
-  return statements.length;
+    const createdAt = new Date(Date.parse(at) + index).toISOString();
+    await run(env, `INSERT OR IGNORE INTO agent_work_queue
+      (id,dedupe_key,step_name,agent_code,status,attempts,max_attempts,available_at,created_at,updated_at,depends_on_id)
+      VALUES (?,?,?,?,'queued',0,3,?,?,?,?)`,
+      uid(), dedupeKey, name, agent, at, createdAt, now(), previousId);
+    const inserted = await one(env, 'SELECT id FROM agent_work_queue WHERE dedupe_key=?', dedupeKey);
+    previousId = inserted?.id || previousId;
+  }
+  return names.length;
 }
 
 /** Process one item per invocation; leases recover work after an interrupted Worker execution. */
@@ -339,9 +351,13 @@ async function processOneAgentTask(env, actor = 'cron') {
       WHERE status='running' AND locked_at < ? AND attempts < max_attempts`, now(), now(), staleBefore),
     q(env, `UPDATE agent_work_queue SET status='failed',locked_at=NULL,last_error='Worker lease expired after final attempt',updated_at=?
       WHERE status='running' AND locked_at < ? AND attempts >= max_attempts`, now(), staleBefore),
+    q(env, `UPDATE agent_work_queue SET status='skipped',last_error='A prerequisite specialist task did not complete',result_summary='Skipped because a prerequisite task failed or was skipped',updated_at=?
+      WHERE status='queued' AND depends_on_id IN (SELECT id FROM agent_work_queue WHERE status IN ('failed','skipped'))`, now()),
   ]);
-  const candidate = await one(env, `SELECT id,step_name,attempts,max_attempts FROM agent_work_queue
-    WHERE status='queued' AND available_at <= ? ORDER BY created_at LIMIT 1`, now());
+  const candidate = await one(env, `SELECT task.id,task.step_name,task.attempts,task.max_attempts FROM agent_work_queue task
+    WHERE task.status='queued' AND task.available_at <= ?
+      AND (task.depends_on_id IS NULL OR EXISTS (SELECT 1 FROM agent_work_queue prerequisite WHERE prerequisite.id=task.depends_on_id AND prerequisite.status='done'))
+    ORDER BY task.created_at LIMIT 1`, now());
   if (!candidate) return { status: 'idle', summary: 'No queued work is ready' };
   const claimedAt = now();
   const claim = await run(env, `UPDATE agent_work_queue SET status='running',attempts=attempts+1,locked_at=?,updated_at=?
