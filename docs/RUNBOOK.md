@@ -42,7 +42,7 @@ Agents run fixed steps on a schedule. They draft quotes, replies, adverts, build
 Cloudflare Workers Builds deploys `main` automatically and **does not run database migrations**.
 1. Approve the release.
 2. Note the current Worker version ID (the rollback point) and a D1 Time Travel bookmark: `npx wrangler d1 time-travel info fox-digital`.
-3. Apply migrations first: `npx wrangler d1 migrations apply fox-digital --remote`. Pending: 0013 to 0018. All only add things (check before running).
+3. Apply migrations first: `npx wrangler d1 migrations apply fox-digital --remote`. Production D1 is confirmed through 0018 (inclusive). This release adds 0019–0021; review and owner approval are required before applying them.
 4. Merge to `main`.
 5. Check `/api/health`, sign in, send a test enquiry, check the logs.
 
