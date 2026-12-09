@@ -11,7 +11,11 @@ ALLOWED_ORIGINS = ""
 PBKDF2_ITERATIONS = "100000"
 # Hard request-count ceiling only; this is NOT a Workers AI neuron budget.
 # Keep AI provider flags disabled until zero-overage use is verified for this account.
-AI_DAILY_LIMIT = "40"
+AI_DAILY_LIMIT = "0"
+# Hard no-spend policy: no external AI API calls or billable Workers AI invocations.
+EXTERNAL_AI_ENABLED = "0"
+ALLOW_PAID_AI = "0"
+ALLOW_CLOUDFLARE_AI = "0"
 DISCORD_APPLICATION_ID = "1577410415586189462"
 DISCORD_PUBLIC_KEY = "05fda6e3509002d00632e76a736581436c2760f6db893e36ff7257b43688536c"
 
@@ -31,7 +35,8 @@ migrations_dir = "apps/api/migrations"
 [previews.vars]
 ALLOWED_ORIGINS = "https://security-spend-controls-ai-2.foxdigital.pages.dev"
 PBKDF2_ITERATIONS = "100000"
-AI_DAILY_LIMIT = "40"
+AI_DAILY_LIMIT = "0"
+EXTERNAL_AI_ENABLED = "0"
 DISCORD_APPLICATION_ID = ""
 DISCORD_PUBLIC_KEY = ""
 ALLOW_PAID_AI = "0"
