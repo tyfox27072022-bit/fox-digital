@@ -206,7 +206,7 @@ test('security: auth, HttpOnly sessions, CSRF, rate limits, headers, validation,
 test('emergency stop pauses autonomous actions and approvals', async () => {
   const env = makeEnv();
   const api = await owner(env);
-  await api('POST', '/api/leads', { businessName: 'Manual Co', serviceType: 'discord', goals: 'Tidy our server' });
+  await api('POST', '/api/leads', { businessName: 'Manual Co', serviceType: 'website', goals: 'Build our website' });
   await api('POST', '/api/emergency-stop', { on: true });
   assert.equal((await runStep(env, 'research')).status, 'skipped');
   await call(env, 'POST', '/api/public/intake', enquiry());
@@ -219,7 +219,7 @@ test('emergency stop pauses autonomous actions and approvals', async () => {
 test('busy cron runs and cycles stay within the 50-query free limit', async () => {
   const env = makeEnv();
   const api = await owner(env);
-  for (let i = 0; i < 14; i++) await api('POST', '/api/leads', { businessName: `Lead ${i}`, email: `l${i}@example.com`, serviceType: ['website', 'discord', 'automation'][i % 3], goals: 'x'.repeat(200), pages: 'a,b,c' });
+  for (let i = 0; i < 14; i++) await api('POST', '/api/leads', { businessName: `Lead ${i}`, email: `l${i}@example.com`, serviceType: ['website', 'automation'][i % 2], goals: 'x'.repeat(200), pages: 'a,b,c' });
   await env.DB.prepare("UPDATE settings SET value='0' WHERE key='hot_score'").run();
   for (let round = 0; round < 5; round++) for (const [minute, steps] of Object.entries(CRON_GROUPS)) {
     env.DB.stats.queries = 0;
@@ -230,39 +230,10 @@ test('busy cron runs and cycles stay within the 50-query free limit', async () =
   assert.ok(maxQueries <= 50, `an API request used ${maxQueries} queries`);
 });
 
-test('Discord provisioning: official bot API, gated, idempotent', async () => {
-  const env = makeEnv();
-  const api = await owner(env);
-  const { id } = await api('POST', '/api/leads', { businessName: 'Guild', serviceType: 'discord', goals: 'gaming clan' });
-  await api('POST', `/api/leads/${id}/quote`, {});
-  await api('POST', `/api/leads/${id}/project`, {});
-  const [p] = await api.rows('projects');
-  await api('POST', `/api/projects/${p.id}/build`, { confirmOverwrite: true });
-  const body = { guildId: '123456789012345678', confirm: true };
-  await api('POST', `/api/projects/${p.id}/provision`, body, 409);
-  await api('POST', `/api/quotes/${(await api.rows('quotes'))[0].id}/accept`, {});
-  await api.approve('accept_customer');
-  await api('POST', `/api/projects/${p.id}/provision`, body, 409); // no token
-  const roles = [], channels = []; let n = 0;
-  env.DISCORD_BOT_TOKEN = 'fake';
-  env.fetch = async (url, init) => {
-    assert.ok(url.startsWith('https://discord.com/api/v10/'));
-    assert.equal(init.headers.Authorization, 'Bot fake');
-    const store = url.endsWith('/roles') ? roles : channels;
-    if (init.method === 'GET') return Response.json(store);
-    const made = { ...JSON.parse(init.body), id: String(++n) }; store.push(made); return Response.json(made);
-  };
-  const first = await api('POST', `/api/projects/${p.id}/provision`, body);
-  let total = first.created.length, last = first;
-  while (last.remaining) { last = await api('POST', `/api/projects/${p.id}/provision`, body); total += last.created.length; }
-  assert.equal((await api('POST', `/api/projects/${p.id}/provision`, body)).created.length, 0);
-  assert.equal(total, roles.length + channels.length);
-});
-
 test('pricing, quotes, ads, QA and cron config agree', () => {
   assert.equal(depositFor(15000), 0);
   assert.equal(depositFor(15100), 7550);
-  for (const t of ['website', 'landing', 'discord', 'automation', 'maintenance']) {
+  for (const t of ['website', 'landing', 'automation', 'maintenance']) {
     const quote = autoQuote({ service_type: t, intake: { goals: '', pages: '' } });
     const s = SERVICES.find((x) => x.code === quote.items[0].code);
     assert.ok(quote.total >= s.min && quote.total <= s.max, t);
