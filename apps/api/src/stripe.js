@@ -41,7 +41,6 @@ const SUPPORTED = new Set([
   'customer.subscription.created',
   'customer.subscription.updated',
   'customer.subscription.deleted',
-  'charge.refunded',
   'charge.dispute.created',
   'charge.dispute.closed',
 ]);
@@ -62,7 +61,6 @@ function summary(event) {
     payloadSummary: JSON.stringify({
       subscription: typeof o.subscription === 'string' ? o.subscription : null,
       invoice: typeof o.invoice === 'string' ? o.invoice : null,
-      amountRefunded: Number.isSafeInteger(o.amount_refunded) ? o.amount_refunded : null,
       disputeStatus: typeof o.status === 'string' && o.object === 'dispute' ? o.status : null,
       livemode: event.livemode === true,
     }),
