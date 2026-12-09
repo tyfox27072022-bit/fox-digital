@@ -67,7 +67,8 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   await api.approve('issue_invoice', {}, 409); // no trader details yet; approval stays pending
   await api('POST', '/api/settings', { changes: { legal_name: 'A Owner', business_address: '1 Test Street', bank_account_name: 'A Owner', bank_sort_code: '00-00-00', bank_account_number: '00000000' } });
   await api.approve('setting_change');
-  await api.approve('issue_invoice');
+  await api.cycle(); // configured invoices are issued automatically; no owner approval is needed
+  assert.equal((await api.rows('invoices')).find((i) => i.kind === 'deposit').status, 'issued');
 
   await api.cycle(); // creates the handover request for the accepted customer
   await api.approve('deploy_handover', { liveUrl: 'https://bakery.pages.dev' }, 409); // warnings
@@ -86,8 +87,9 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   invoices = await api.rows('invoices');
   assert.equal(invoices.length, 2);
   assert.equal(invoices.reduce((a, i) => a + i.amount, 0), quote.total);
-  await api.approve('issue_invoice');
+  await api.cycle(); // final invoice is issued by the autonomous finance agent
   const final = (await api.rows('invoices')).find((i) => i.kind === 'final');
+  assert.equal(final.status, 'issued');
   await api('POST', `/api/invoices/${final.id}/payment`, { amount: final.amount + 1 }, 400);
   await api('POST', `/api/invoices/${final.id}/payment`, { amount: final.amount, method: 'stripe' });
   assert.equal((await api('GET', '/api/overview')).finance.revenue, quote.total);
