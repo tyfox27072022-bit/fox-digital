@@ -483,31 +483,6 @@ route('POST', '/api/leads/:id/project', async ({ env, params, body }) => {
 // ---------------- projects ----------------
 const getProject = async (env, id) => (await one(env, 'SELECT * FROM projects WHERE id=?', id)) || fail(404, 'Project not found');
 
-// Issue a one-time Discord activation key only after delivery and full payment.
-async function discordKeyHash(secret, value) {
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const bytes = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value)));
-  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-route('POST', '/api/projects/:id/discord-key', async ({ env, params, body }) => {
-  await notStopped(env);
-  if (body.confirm !== true) fail(400, 'Confirm that the delivered Discord order is fully paid before issuing a key');
-  if (!env.AUTH_PEPPER) fail(503, 'AUTH_PEPPER is not configured');
-  const p = await getProject(env, params.id);
-  if (p.type !== 'discord') fail(400, 'Not a Discord project');
-  if (p.status !== 'delivered' || !p.customer_id) fail(409, 'The Discord project must be accepted and marked delivered first');
-  const invoices = await one(env, "SELECT COUNT(*) AS total, SUM(CASE WHEN status='paid' THEN 1 ELSE 0 END) AS paid FROM invoices WHERE project_id=?", p.id);
-  if (!invoices?.total || invoices.paid !== invoices.total) fail(409, 'Every project invoice must be paid before issuing a Discord key');
-  const existing = await one(env, 'SELECT id FROM discord_order_keys WHERE project_id=? AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>? LIMIT 1', p.id, now());
-  if (existing) fail(409, 'An active Discord key already exists for this project. Revoke it before issuing another.');
-  const value = `FOX-DIGITAL-${L.randomToken(24).toUpperCase()}`;
-  const id = uid(), created = now(), expires = addDays(30);
-  await env.DB.batch([
-    q(env, "INSERT INTO discord_order_keys (id,project_id,key_hash,created_at,expires_at,email_status) VALUES (?,?,?,?,?,'not_configured')", id, p.id, await discordKeyHash(env.AUTH_PEPPER, value), created, expires),
-    auditStmt(env, 'owner', 'discord.order_key_issued', p.id),
-  ]);
-  return { key: value, expiresAt: expires, delivery: 'Show this key to the customer once through a secure channel. It cannot be retrieved again.' };
-});
 route('GET', '/api/projects/:id', async ({ env, params }) => ({
   project: await getProject(env, params.id),
   files: await all(env, 'SELECT path, content, updated_at FROM deliverables WHERE project_id=? ORDER BY path', params.id),
@@ -599,24 +574,6 @@ route('POST', '/api/projects/:id/plan', async ({ env, params, body }) => {
   ]);
   return { ok: true };
 });
-// Live Discord changes are an explicit, confirmed owner action for an accepted customer.
-route('POST', '/api/projects/:id/provision', async ({ env, params, body }) => {
-  await notStopped(env);
-  const p = await getProject(env, params.id);
-  if (p.type !== 'discord') fail(400, 'Not a Discord project');
-  if (!p.customer_id) fail(409, 'Accept the customer first');
-  if (body.confirm !== true) fail(400, 'Confirm that the server owner has authorised these changes');
-  const file = await one(env, "SELECT content FROM deliverables WHERE project_id=? AND path='discord-plan.json'", p.id);
-  let plan;
-  try { plan = file ? JSON.parse(file.content) : discordPlan(await getLead(env, p.lead_id)); } catch { fail(400, 'discord-plan.json is not valid JSON'); }
-  if (!Array.isArray(plan.roles) || !Array.isArray(plan.categories)) fail(400, 'discord-plan.json needs roles and categories');
-  await audit(env, 'owner', 'discord.provision_started', `${p.id} guild ${body.guildId}`);
-  const result = await provision(env, body.guildId, plan);
-  await env.DB.batch([q(env, 'UPDATE projects SET guild_id=?, updated_at=? WHERE id=?', body.guildId, now(), p.id), auditStmt(env, 'owner', 'discord.provisioned', `created ${result.created.length}, remaining ${result.remaining}`)]);
-  return result;
-});
-
-
 // Publish an approved, fully-paid static website using the existing D1 deliverables.
 // This deliberately uses no R2 bucket, paid hosting plan, or external deployment service.
 route('POST', '/api/projects/:id/host', async ({ env, params, body, request }) => {
