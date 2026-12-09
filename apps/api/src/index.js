@@ -1,7 +1,7 @@
 import { SERVICES, HOSTING_PLANS, depositFor, service } from '../../../packages/shared/pricing.js';
 import * as L from './lib.js';
 import { q, all, one, run, uid, now, addDays, fail, text, email, pence, audit, auditStmt, approvalStmt } from './lib.js';
-import { parseLead, autoQuote, proposalText, scoreLead, quoteStmt, projectStmt, draftInvoice, buildProject, qaProject, runStep, financeSnapshot, STEPS, CRON_GROUPS } from './agents.js';
+import { parseLead, autoQuote, proposalText, scoreLead, quoteStmt, projectStmt, draftInvoice, buildProject, qaProject, runStep, financeSnapshot, STEPS, CRON_GROUPS, enqueueAgentSteps, processAgentQueue, agentQueueSnapshot } from './agents.js';
 import { decide } from './approvals.js';
 import { projectType, discordPlan } from './builders.js';
 import { provision } from './discord.js';
@@ -775,6 +775,9 @@ route('GET', '/api/agent-health', async ({ env }) => {
   const recentTasks = await all(env, `SELECT id,agent_code,summary,status,created_at FROM agent_tasks ORDER BY created_at DESC LIMIT 30`);
   return { windowHours: 24, agents, recentTasks };
 });
+route('GET', '/api/agent-queue', async ({ env }) => agentQueueSnapshot(env));
+route('POST', '/api/agent-queue/process', async ({ env }) => processAgentQueue(env, 'owner'));
+
 route('POST', '/api/emergency-stop', async ({ env, body }) => {
   const on = body.on === true;
   await env.DB.batch([q(env, "UPDATE settings SET value=? WHERE key='emergency_stop'", on ? '1' : '0'), auditStmt(env, 'owner', on ? 'emergency_stop.on' : 'emergency_stop.off')]);
@@ -942,6 +945,17 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil((async () => { await expireHostingGrace(env); await retryCheckoutFulfilment(env, ctx); for (const step of CRON_GROUPS[new Date(event.scheduledTime).getUTCMinutes()] || []) await runStep(env, step); })());
+    ctx.waitUntil((async () => {
+      await expireHostingGrace(env);
+      await retryCheckoutFulfilment(env, ctx);
+      const scheduledAt = new Date(event.scheduledTime).toISOString();
+      const steps = CRON_GROUPS[new Date(event.scheduledTime).getUTCMinutes()] || [];
+      if (steps.length) {
+        await enqueueAgentSteps(env, steps, scheduledAt);
+        await processAgentQueue(env, 'cron', steps.length);
+      } else {
+        await processAgentQueue(env, 'cron');
+      }
+    })());
   },
 };

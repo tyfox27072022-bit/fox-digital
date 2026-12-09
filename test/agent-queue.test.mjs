@@ -1,0 +1,43 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createD1 } from '../scripts/d1-shim.mjs';
+import { enqueueAgentSteps, processAgentQueue, agentQueueSnapshot } from '../apps/api/src/agents.js';
+
+function envWithDb() {
+  return { DB: createD1().migrate() };
+}
+
+test('scheduled specialist work is durably queued once per cron occurrence', async () => {
+  const env = envWithDb();
+  const scheduledAt = '2026-12-09T00:00:00.000Z';
+  await enqueueAgentSteps(env, ['finance', 'marketing'], scheduledAt);
+  await enqueueAgentSteps(env, ['finance', 'marketing'], scheduledAt);
+  const snapshot = await agentQueueSnapshot(env);
+  assert.equal(snapshot.counts.queued, 2);
+  assert.deepEqual(snapshot.recent.map((task) => task.step_name).sort(), ['finance', 'marketing']);
+});
+
+test('queue respects emergency stop and executes queued deterministic work after release', async () => {
+  const env = envWithDb();
+  await enqueueAgentSteps(env, ['finance'], '2026-12-09T00:00:00.000Z');
+  await env.DB.prepare("UPDATE settings SET value='1' WHERE key='emergency_stop'").run();
+
+  const paused = await processAgentQueue(env, 'test');
+  assert.equal(paused.status, 'paused');
+  let snapshot = await agentQueueSnapshot(env);
+  assert.equal(snapshot.counts.queued, 1);
+  assert.equal(snapshot.counts.running || 0, 0);
+
+  await env.DB.prepare("UPDATE settings SET value='0' WHERE key='emergency_stop'").run();
+  const processed = await processAgentQueue(env, 'test');
+  assert.equal(processed.step, 'finance');
+  assert.equal(processed.status, 'done');
+  snapshot = await agentQueueSnapshot(env);
+  assert.equal(snapshot.counts.done, 1);
+  assert.equal(snapshot.counts.queued || 0, 0);
+});
+
+test('queue only accepts registered specialist steps', async () => {
+  const env = envWithDb();
+  await assert.rejects(() => enqueueAgentSteps(env, ['not-a-real-agent-step'], '2026-12-09T00:00:00.000Z'), /Unknown step/);
+});

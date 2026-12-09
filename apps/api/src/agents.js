@@ -313,3 +313,90 @@ export async function runStep(env, name, actor = 'cron') {
   ]);
   return { step: name, status, summary };
 }
+
+/** Add scheduled specialist work once per cron occurrence. The dedupe key makes retries safe. */
+export async function enqueueAgentSteps(env, names, scheduledAt) {
+  const at = new Date(scheduledAt).toISOString();
+  const statements = names.map((name) => {
+    const step = STEPS[name];
+    if (!step) fail(404, 'Unknown step');
+    const [agent] = step;
+    const dedupeKey = `cron:${at}:${name}`;
+    return q(env, `INSERT OR IGNORE INTO agent_work_queue
+      (id,dedupe_key,step_name,agent_code,status,attempts,max_attempts,available_at,created_at,updated_at)
+      VALUES (?,?,?,?,'queued',0,3,?,?,?)`, uid(), dedupeKey, name, agent, at, now(), now());
+  });
+  if (statements.length) await env.DB.batch(statements);
+  return statements.length;
+}
+
+/** Process one item per invocation; leases recover work after an interrupted Worker execution. */
+async function processOneAgentTask(env, actor = 'cron') {
+  if (await isStopped(env)) return { status: 'paused', summary: 'Emergency stop is on' };
+  const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  await env.DB.batch([
+    q(env, `UPDATE agent_work_queue SET status='queued',locked_at=NULL,available_at=?,updated_at=?
+      WHERE status='running' AND locked_at < ? AND attempts < max_attempts`, now(), now(), staleBefore),
+    q(env, `UPDATE agent_work_queue SET status='failed',locked_at=NULL,last_error='Worker lease expired after final attempt',updated_at=?
+      WHERE status='running' AND locked_at < ? AND attempts >= max_attempts`, now(), staleBefore),
+  ]);
+  const candidate = await one(env, `SELECT id,step_name,attempts,max_attempts FROM agent_work_queue
+    WHERE status='queued' AND available_at <= ? ORDER BY created_at LIMIT 1`, now());
+  if (!candidate) return { status: 'idle', summary: 'No queued work is ready' };
+  const claimedAt = now();
+  const claim = await run(env, `UPDATE agent_work_queue SET status='running',attempts=attempts+1,locked_at=?,updated_at=?
+    WHERE id=? AND status='queued' AND available_at <= ?`, claimedAt, claimedAt, candidate.id, claimedAt);
+  if (!claim.meta.changes) return { status: 'busy', summary: 'Another invocation claimed the next task' };
+  let result;
+  try {
+    result = await runStep(env, candidate.step_name, actor);
+  } catch (error) {
+    console.error('agent queue', candidate.step_name, error);
+    result = { step: candidate.step_name, status: 'failed', summary: 'Step failed unexpectedly' };
+  }
+  const finishedAt = now();
+  if (result.status === 'done') {
+    await run(env, `UPDATE agent_work_queue SET status='done',locked_at=NULL,result_summary=?,last_error=NULL,updated_at=? WHERE id=? AND status='running'`, result.summary, finishedAt, candidate.id);
+  } else if (result.status === 'skipped') {
+    await run(env, `UPDATE agent_work_queue SET status='skipped',locked_at=NULL,result_summary=?,updated_at=? WHERE id=? AND status='running'`, result.summary, finishedAt, candidate.id);
+  } else {
+    const attempts = Number(candidate.attempts) + 1;
+    const exhausted = attempts >= Number(candidate.max_attempts);
+    const delaySeconds = Math.min(3600, 60 * (2 ** Math.max(0, attempts - 1)));
+    const retryAt = new Date(Date.now() + delaySeconds * 1000).toISOString();
+    await run(env, `UPDATE agent_work_queue SET status=?,locked_at=NULL,available_at=?,last_error=?,result_summary=?,updated_at=? WHERE id=? AND status='running'`,
+      exhausted ? 'failed' : 'queued', retryAt, result.summary, result.summary, finishedAt, candidate.id);
+  }
+  return { ...result, queueId: candidate.id, attempt: Number(candidate.attempts) + 1 };
+}
+
+export async function processAgentQueue(env, actor = 'cron', maxTasks = 1) {
+  const limit = Math.max(1, Math.min(3, Number(maxTasks) || 1));
+  const results = [];
+  for (let i = 0; i < limit; i++) {
+    const result = await processOneAgentTask(env, actor);
+    results.push(result);
+    if (['paused', 'idle', 'busy'].includes(result.status)) break;
+  }
+  if (limit === 1) return results[0];
+  return {
+    status: 'processed',
+    processed: results.filter((result) => result.queueId).length,
+    results,
+    summary: results.map((result) => result.summary).filter(Boolean).join('; ') || 'No queued work was ready',
+  };
+}
+
+export async function agentQueueSnapshot(env) {
+  return {
+    counts: await one(env, `SELECT
+      SUM(CASE WHEN status='queued' THEN 1 ELSE 0 END) AS queued,
+      SUM(CASE WHEN status='running' THEN 1 ELSE 0 END) AS running,
+      SUM(CASE WHEN status='done' THEN 1 ELSE 0 END) AS done,
+      SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,
+      SUM(CASE WHEN status='skipped' THEN 1 ELSE 0 END) AS skipped
+      FROM agent_work_queue`),
+    recent: await all(env, `SELECT id,step_name,agent_code,status,attempts,max_attempts,available_at,last_error,result_summary,created_at,updated_at
+      FROM agent_work_queue ORDER BY created_at DESC LIMIT 30`),
+  };
+}
