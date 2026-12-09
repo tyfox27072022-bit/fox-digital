@@ -160,9 +160,9 @@ export function buildMaintenance(lead) {
   return [{ path: 'maintenance-checklist.md', content: `# Monthly care: ${lead.business_name}\n- [ ] Site loads over HTTPS on phone and desktop\n- [ ] Links and contact form tested\n- [ ] Backup copy of files saved\n- [ ] Domain renewal date checked\n- [ ] Account access reviewed; unused access removed\n- [ ] Agreed small edits completed\n- [ ] Short note drafted for the client (send after approval)\n` }];
 }
 
-export const projectType = (serviceType) => ({ website: 'website', landing: 'website', starter_site: 'website', business_site: 'website', refresh: 'website', discord: 'discord', discord_flows: 'discord', automation: 'automation', care: 'maintenance', maintenance: 'maintenance' })[serviceType] || null;
+export const projectType = (serviceType) => ({ website: 'website', landing: 'website', starter_site: 'website', business_site: 'website', refresh: 'website', automation: 'automation', care: 'maintenance', maintenance: 'maintenance' })[serviceType] || null;
 export function build(type, lead, copy) {
-  const base = ({ website: buildWebsite, discord: buildDiscord, automation: buildAutomation, maintenance: buildMaintenance })[type](lead, copy);
+  const base = ({ website: buildWebsite, automation: buildAutomation, maintenance: buildMaintenance })[type](lead, copy);
   const packs = deliveryPacks(lead);
   // Orders such as branding or social posts are filed as "automation" at checkout; give them their brief and packs only.
   return type === 'automation' && packsOnly(lead) ? [base.find((f) => f.path === 'client-brief.md'), ...packs] : [...base, ...packs];
@@ -172,7 +172,7 @@ export function build(type, lead, copy) {
 export function qaCheck(type, files) {
   const errors = [], warnings = [];
   const get = (p) => files.find((f) => f.path === p)?.content;
-  const required = { website: ['index.html', 'styles.css', 'README.md', 'SEO-CHECKLIST.md', 'ACCESS.txt'], discord: ['discord-plan.md', 'HANDOVER.txt'], automation: ['client-brief.md', 'automation-plan.md', 'Code.gs'], maintenance: ['maintenance-checklist.md'] }[type] || [];
+  const required = { website: ['index.html', 'styles.css', 'README.md', 'SEO-CHECKLIST.md', 'ACCESS.txt'], automation: ['client-brief.md', 'automation-plan.md', 'Code.gs'], maintenance: ['maintenance-checklist.md'] }[type] || [];
   const packOnly = type === 'automation' && !get('Code.gs') && !get('automation-plan.md') && files.some((f) => f.path.startsWith('delivery-'));
   for (const p of packOnly ? ['client-brief.md'] : required) if (!get(p)?.trim()) errors.push(`Missing file: ${p}`);
   if (type === 'website' && get('index.html')) {
