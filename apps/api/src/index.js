@@ -8,7 +8,9 @@ import { provision } from './discord.js';
 import { handleDiscordInteraction } from './discord-interactions.js';
 import { invoiceHtml } from './invoice.js';
 import { ask, askDetailed, callsToday, dailyLimit, providerStatus } from './ai.js';
-import { handleStripeWebhook } from './stripe.js';
+import { isPublicSiteFile, projectFiles, filesHash, snapshotStmts } from './versions.js';
+import { domainRecord, verifyDomain } from './domains.js';
+import { handleStripeWebhook, retryCheckoutFulfilment } from './stripe.js';
 import { createEmbeddedCheckout, getCheckoutOrder } from './checkout.js';
 import { getPublicHostingSite, createHostingCheckout, createHostingPortal, normalizeCustomDomain, expireHostingGrace } from './hosting.js';
 
@@ -35,6 +37,22 @@ function readLead(body) {
     },
   };
 }
+async function enforcePublicRateLimit(env, request, scope, identity, limit) {
+  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+  const pepper = env.AUTH_PEPPER || 'fox';
+  const windowStart = Math.floor(Date.now() / 3_600_000) * 3600;
+  const keys = [
+    { hash: await L.sha256(`${pepper}:public:${scope}:ip:${ip}`), limit: 30 },
+    { hash: await L.sha256(`${pepper}:public:${scope}:identity:${identity}`), limit },
+  ];
+  await env.DB.batch([
+    ...keys.map(({ hash }) => q(env, 'INSERT INTO public_rate_limits (key_hash,window_start,hits) VALUES (?,?,1) ON CONFLICT(key_hash,window_start) DO UPDATE SET hits=hits+1', hash, windowStart)),
+    q(env, 'DELETE FROM public_rate_limits WHERE window_start < ?', windowStart - 48 * 3600),
+  ]);
+  const counts = await Promise.all(keys.map(({ hash }) => one(env, 'SELECT hits FROM public_rate_limits WHERE key_hash=? AND window_start=?', hash, windowStart)));
+  if (counts.some((row, index) => Number(row?.hits || 0) > keys[index].limit)) fail(429, 'Too many requests. Please try again later.');
+}
+
 const leadStmt = (env, lead) =>
   q(env, 'INSERT INTO leads (id, business_name, contact_name, email, service_type, source, intake, status_token_hash, ip_hash, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
     lead.id, lead.business_name, lead.contact_name, lead.email, lead.service_type, lead.source, JSON.stringify(lead.intake), lead.tokenHash || null, lead.ipHash || null, now(), now());
@@ -48,16 +66,30 @@ route('POST', '/api/public/hosting/portal', async ({ env, body, request }) => cr
 route('POST', '/api/public/hosting/domain', async ({ env, body }) => {
   const token = typeof body.token === 'string' ? body.token : '';
   if (!/^[a-f0-9]{48,128}$/i.test(token)) fail(404, 'This private hosting link is invalid');
-  const site = await one(env, 'SELECT id,plan_code FROM hosted_sites WHERE manage_token_hash=?', await L.sha256(token));
-  if (!site || !['business','premium'].includes(site.plan_code)) fail(409, 'Custom domains are included with Business and Premium hosting. Choose one of those plans first.');
+  const site = await one(env, `SELECT hs.id,hs.plan_code,hs.status,sub.status AS subscription_status,sub.grace_until
+    FROM hosted_sites hs LEFT JOIN hosting_subscriptions sub ON sub.hosted_site_id=hs.id
+    WHERE hs.manage_token_hash=?`, await L.sha256(token));
+  if (!site || site.status !== 'active' || !['business','premium'].includes(site.plan_code)
+    || !(['active','trialing'].includes(site.subscription_status)
+      || (site.subscription_status === 'past_due' && site.grace_until && site.grace_until > now()))) {
+    fail(409, 'Custom domains require an active Business or Premium hosting subscription.');
+  }
   const domain = normalizeCustomDomain(body.domain) || fail(400, 'Enter a valid hostname, for example www.example.com');
   const conflict = await one(env, 'SELECT id FROM hosted_sites WHERE custom_domain=? AND id!=?', domain, site.id);
   if (conflict) fail(409, 'That domain is already assigned to another hosted website');
-  await env.DB.batch([
-    q(env, "UPDATE hosted_sites SET custom_domain=?,custom_domain_status='pending',updated_at=? WHERE id=?", domain, now(), site.id),
-    auditStmt(env, 'customer', 'website.custom_domain_requested', site.id + ' ' + domain),
-  ]);
-  return { ok: true, domain, status: 'pending' };
+  try {
+    const updated = await q(env, `UPDATE hosted_sites SET custom_domain=?,custom_domain_status='pending',updated_at=?
+      WHERE id=? AND status='active' AND plan_code IN ('business','premium')`, domain, now(), site.id).run();
+    if (!updated.meta.changes) fail(409, 'This hosting plan is no longer eligible for custom domains.');
+  } catch (error) {
+    if (/UNIQUE constraint failed: hosted_sites.custom_domain/i.test(String(error?.message || error))) {
+      fail(409, 'That domain is already assigned to another hosted website');
+    }
+    throw error;
+  }
+  await q(env, 'INSERT INTO audit_logs (id,actor,action,detail,created_at) VALUES (?,?,?,?,?)',
+    uid(), 'customer', 'website.custom_domain_requested', site.id + ' ' + domain, now()).run();
+  return { ok: true, domain, status: 'pending', record: await domainRecord(env, site.id, domain) };
 }, { open: true });
 
 
@@ -93,16 +125,108 @@ route('POST', '/api/public/status', async ({ env, body }) => {
   const lead = await one(env, 'SELECT id, business_name, stage, created_at FROM leads WHERE status_token_hash=?', hash);
   if (!lead) fail(404, 'No enquiry found for that link');
   const quote = await one(env, "SELECT items, total, deposit, status FROM quotes WHERE lead_id=? AND status IN ('sent','accepted') ORDER BY updated_at DESC LIMIT 1", lead.id);
-  const project = await one(env, 'SELECT p.id, p.type, p.status, (SELECT url FROM website_deployments WHERE project_id=p.id ORDER BY created_at DESC LIMIT 1) AS url FROM projects p WHERE lead_id=?', lead.id);
+  const project = await one(env, 'SELECT p.id, p.type, p.status, p.customer_id, (SELECT url FROM website_deployments WHERE project_id=p.id ORDER BY created_at DESC LIMIT 1) AS url FROM projects p WHERE lead_id=?', lead.id);
   const invoices = project ? await all(env, "SELECT id, number, amount, status FROM invoices WHERE project_id=? AND status IN ('issued','paid','refunded')", project.id) : [];
   const progress = !project ? null : project.status === 'delivered' ? 'Delivered' : quote?.status === 'accepted' ? 'In progress' : 'Being prepared';
+  let preview = null;
+  if (project && project.type === 'website' && ['built', 'ready'].includes(project.status)) {
+    const files = await projectFiles(env, project.id);
+    const index = files.find((f) => f.path === 'index.html');
+    if (index) {
+      const version = await filesHash(files);
+      const approved = await one(env, 'SELECT created_at FROM customer_signoffs WHERE project_id=? AND files_hash=?', project.id, version);
+      preview = {
+        html: index.content, css: files.find((f) => f.path === 'styles.css')?.content || '',
+        pages: files.filter((f) => f.path.endsWith('.html')).map((f) => ({ path: f.path, html: f.content })),
+        version, approvedAt: approved?.created_at || null,
+        // Only an accepted customer can sign off, and only once the checks have passed.
+        canApprove: !approved && !!project.customer_id && project.status === 'ready',
+      };
+    }
+  }
+  const revisionRequests = project ? await all(env, "SELECT detail,created_at FROM lead_interactions WHERE lead_id=? AND kind='customer_revision' ORDER BY created_at DESC LIMIT 10", lead.id) : [];
   return {
     business: lead.business_name, received: lead.created_at, stage: lead.stage,
     quote: quote && { ...quote, items: JSON.parse(quote.items) },
-    project: project && { type: project.type, progress, url: project.status === 'delivered' ? project.url : null },
+    project: project && { type: project.type, progress, url: project.status === 'delivered' ? project.url : null, preview },
+    revisionRequests,
     invoices,
   };
 }, { open: true });
+
+route('POST', '/api/public/revision-request', async ({ env, body, request }) => {
+  const token = text(body.token, 'Token', { max: 100, required: true });
+  const hash = await L.sha256(token);
+  const lead = await one(env, 'SELECT id FROM leads WHERE status_token_hash=?', hash);
+  if (!lead) fail(404, 'This private customer link is invalid');
+  const project = await one(env, 'SELECT id,status FROM projects WHERE lead_id=?', lead.id);
+  if (!project) fail(409, 'There is no project ready for revision yet');
+  if (project.status === 'delivered') fail(409, 'This project has been delivered. Contact support to discuss a change.');
+  const count = await one(env, "SELECT COUNT(*) AS total FROM lead_interactions WHERE lead_id=? AND kind='customer_revision' AND created_at>?", lead.id, new Date(Date.now() - 60 * 60 * 1000).toISOString());
+  if (Number(count?.total || 0) >= 5) fail(429, 'Too many revision requests. Please try again later.');
+  const detail = text(body.request, 'Revision request', { max: 2000, required: true, multiline: true });
+  if (detail.trim().length < 20) fail(400, 'Please describe the requested changes in at least 20 characters');
+  await enforcePublicRateLimit(env, request, 'revision', lead.id, 5);
+  await env.DB.batch([
+    q(env, "INSERT INTO lead_interactions (id,lead_id,kind,detail,created_at) VALUES (?,?, 'customer_revision', ?,?)", uid(), lead.id, detail, now()),
+    auditStmt(env, 'customer', 'project.revision_requested', project.id),
+  ]);
+  return { ok: true };
+}, { open: true });
+
+route('POST', '/api/public/approve', async ({ env, body, request }) => {
+  const hash = await L.sha256(text(body.token, 'Token', { max: 100, required: true }));
+  const lead = await one(env, 'SELECT id FROM leads WHERE status_token_hash=?', hash);
+  if (!lead) fail(404, 'This private customer link is invalid');
+  await enforcePublicRateLimit(env, request, 'approve', lead.id, 10);
+  if (body.confirm !== true) fail(400, 'Confirm that you approve this version');
+  const project = await one(env, "SELECT id FROM projects WHERE lead_id=? AND type='website' AND status='ready' AND customer_id IS NOT NULL", lead.id);
+  if (!project) fail(409, 'There is nothing ready for approval yet');
+  const version = await filesHash(await projectFiles(env, project.id));
+  if (body.version !== version) fail(409, 'The website has changed since you opened this page. Reload and review it again.');
+  await env.DB.batch([
+    q(env, 'INSERT OR IGNORE INTO customer_signoffs (id,project_id,files_hash,created_at) VALUES (?,?,?,?)', uid(), project.id, version, now()),
+    q(env, "INSERT INTO lead_interactions (id,lead_id,kind,detail,created_at) VALUES (?,?,'customer_approval',?,?)", uid(), lead.id, 'Customer approved website version ' + version.slice(0, 12), now()),
+    auditStmt(env, 'customer', 'project.approved', `${project.id} ${version.slice(0, 12)}`),
+  ]);
+  return { ok: true };
+}, { open: true });
+
+route('POST', '/api/public/support', async ({ env, body, request }) => {
+  const hash = await L.sha256(text(body.token, 'Token', { max: 100, required: true }));
+  const lead = await one(env, 'SELECT id FROM leads WHERE status_token_hash=?', hash);
+  if (!lead) fail(404, 'This private customer link is invalid');
+  const message = text(body.message, 'Message', { max: 2000, required: true, multiline: true });
+  await enforcePublicRateLimit(env, request, 'support', lead.id, 5);
+  await env.DB.batch([
+    q(env, 'INSERT INTO support_requests (id,lead_id,message,created_at) VALUES (?,?,?,?)', uid(), lead.id, message, now()),
+    auditStmt(env, 'customer', 'support.requested', lead.id),
+  ]);
+  return { ok: true };
+}, { open: true });
+route('POST', '/api/support/:id/close', async ({ env, params }) => {
+  const r = await run(env, "UPDATE support_requests SET status='closed', closed_at=? WHERE id=? AND status='open'", now(), params.id);
+  if (!r.meta.changes) fail(409, 'That request is not open');
+  await audit(env, 'owner', 'support.closed', params.id);
+  return { ok: true };
+});
+// Everything held about one person, for a data access request.
+route('GET', '/api/leads/:id/export', async ({ env, params }) => {
+  const { status_token_hash, ip_hash, ...lead } = await getLead(env, params.id);
+  const by = (sql) => all(env, sql, lead.id);
+  await audit(env, 'owner', 'lead.exported', lead.id);
+  return {
+    exportedAt: now(), lead,
+    quotes: await by('SELECT * FROM quotes WHERE lead_id=?'),
+    history: await by('SELECT * FROM lead_interactions WHERE lead_id=?'),
+    messages: await by('SELECT m.* FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE c.lead_id=?'),
+    support: await by('SELECT * FROM support_requests WHERE lead_id=?'),
+    projects: await by('SELECT * FROM projects WHERE lead_id=?'),
+    files: await by('SELECT d.path,d.content FROM deliverables d JOIN projects p ON p.id=d.project_id WHERE p.lead_id=?'),
+    invoices: await by('SELECT i.* FROM invoices i JOIN projects p ON p.id=i.project_id WHERE p.lead_id=?'),
+    payments: await by('SELECT y.* FROM payments y JOIN invoices i ON i.id=y.invoice_id JOIN projects p ON p.id=i.project_id WHERE p.lead_id=?'),
+  };
+});
 
 route('POST', '/api/public/invoice', async ({ env, body }) => {
   const hash = await L.sha256(text(body.token, 'Token', { max: 100, required: true }));
@@ -255,6 +379,7 @@ const LISTS = {
   tasks: 'SELECT * FROM agent_tasks ORDER BY created_at DESC',
   logs: 'SELECT * FROM audit_logs ORDER BY created_at DESC',
   deployments: 'SELECT * FROM website_deployments ORDER BY created_at DESC',
+  support: 'SELECT s.*, l.business_name, l.email FROM support_requests s JOIN leads l ON l.id=s.lead_id ORDER BY (s.status=\'open\') DESC, s.created_at DESC',
   hosted_sites: "SELECT hs.id,hs.project_id,hs.slug,hs.status,hs.plan_code,hs.custom_domain,hs.custom_domain_status,hs.created_at,hs.updated_at,p.title,l.business_name,l.email,sub.status AS subscription_status,sub.current_period_end,sub.cancel_at_period_end FROM hosted_sites hs JOIN projects p ON p.id=hs.project_id JOIN leads l ON l.id=p.lead_id LEFT JOIN hosting_subscriptions sub ON sub.hosted_site_id=hs.id ORDER BY hs.created_at DESC",
   hosting_subscriptions: 'SELECT sub.id,sub.hosted_site_id,sub.stripe_subscription_id,sub.plan_code,sub.status,sub.current_period_end,sub.cancel_at_period_end,sub.grace_until,sub.updated_at,sites.slug,l.business_name,l.email FROM hosting_subscriptions sub JOIN hosted_sites sites ON sites.id=sub.hosted_site_id JOIN projects p ON p.id=sites.project_id JOIN leads l ON l.id=p.lead_id ORDER BY sub.updated_at DESC',
   stripe_events: 'SELECT event_id, event_type, object_id, object_type, amount, currency, payment_status, customer_id, customer_email, payment_link_id, metadata, payload_summary, status, received_at, processed_at FROM stripe_webhook_events ORDER BY received_at DESC',
@@ -390,22 +515,91 @@ route('GET', '/api/projects/:id', async ({ env, params }) => ({
   project: await getProject(env, params.id),
   files: await all(env, 'SELECT path, content, updated_at FROM deliverables WHERE project_id=? ORDER BY path', params.id),
   hosting: await one(env, 'SELECT id,slug,status,plan_code,created_at,updated_at FROM hosted_sites WHERE project_id=?', params.id),
+  versions: await all(env, 'SELECT id,reason,created_at FROM deliverable_versions WHERE project_id=? ORDER BY created_at DESC, rowid DESC', params.id),
+  signedOff: !!(await one(env, 'SELECT 1 AS x FROM customer_signoffs WHERE project_id=? AND files_hash=?', params.id, await filesHash(await projectFiles(env, params.id)))),
   discordLive: !!env.DISCORD_BOT_TOKEN,
 }));
 const notStopped = async (env) => { if (await L.isStopped(env)) fail(423, 'Emergency stop is on'); };
-route('POST', '/api/projects/:id/build', async ({ env, params }) => { await notStopped(env); const n = await buildProject(env, params.id); await audit(env, 'owner', 'project.built', params.id); return { files: n }; });
+route('POST', '/api/projects/:id/build', async ({ env, params, body }) => { await notStopped(env); const overwrite = body?.confirmOverwrite === true; const n = await buildProject(env, params.id, { overwrite }); await audit(env, 'owner', overwrite ? 'project.rebuilt_with_overwrite' : 'project.built', params.id); return { files: n }; });
 route('POST', '/api/projects/:id/qa', async ({ env, params }) => { await notStopped(env); const report = await qaProject(env, params.id); await audit(env, 'owner', 'project.qa', `${params.id} passed=${report.passed}`); return report; });
 route('POST', '/api/projects/:id/file', async ({ env, params, body }) => {
   const p = await getProject(env, params.id);
   if (p.status === 'delivered') fail(409, 'Delivered projects are locked');
   if (typeof body.content !== 'string' || body.content.length > 200_000) fail(400, 'File content is missing or too large');
-  const r = await run(env, 'UPDATE deliverables SET content=?, updated_at=? WHERE project_id=? AND path=?', body.content, now(), p.id, text(body.path, 'Path', { max: 100 }));
-  if (!r.meta.changes) fail(404, 'File not found');
+  const path = text(body.path, 'Path', { max: 100 });
+  const hosted = await one(env, 'SELECT id,plan_code FROM hosted_sites WHERE project_id=? AND status=\'active\'', p.id);
+  const plan = HOSTING_PLANS.find((candidate) => candidate.code === hosted?.plan_code);
+  if (plan) {
+    const usage = await one(env, `SELECT COUNT(*) AS files,
+      COALESCE(SUM(length(CAST(content AS BLOB))),0) AS bytes,
+      COALESCE(MAX(CASE WHEN path=? THEN length(CAST(content AS BLOB)) END),0) AS old_bytes
+      FROM deliverables WHERE project_id=?`, path, p.id);
+    if (!usage || usage.files > plan.maxFiles || usage.bytes - usage.old_bytes + new TextEncoder().encode(body.content).length > plan.maxBytes) {
+      fail(409, 'This edit would exceed the active hosting plan limits. Upgrade the plan or optimise the website files first.');
+    }
+  }
+  const before = await projectFiles(env, p.id);
+  if (!before.some((f) => f.path === path)) fail(404, 'File not found');
+  await env.DB.batch([
+    ...snapshotStmts(env, p.id, `Before editing ${path}`, before),
+    q(env, 'UPDATE deliverables SET content=?, updated_at=? WHERE project_id=? AND path=?', body.content, now(), p.id, path),
+  ]);
   // Any edit invalidates QA and a waiting handover request.
   await env.DB.batch([
     q(env, "UPDATE projects SET status='built', qa_report=NULL, updated_at=? WHERE id=?", now(), p.id),
     q(env, "UPDATE approvals SET status='superseded', decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending'", now(), p.id),
     auditStmt(env, 'owner', 'project.file_edited', `${p.id} ${body.path}`),
+  ]);
+  return { ok: true };
+});
+route('POST', '/api/projects/:id/restore', async ({ env, params, body }) => {
+  await notStopped(env);
+  const p = await getProject(env, params.id);
+  if (p.status === 'delivered') fail(409, 'Delivered projects are locked');
+  if (body.confirm !== true) fail(400, 'Confirm that you want to replace the current files');
+  const version = await one(env, 'SELECT files FROM deliverable_versions WHERE id=? AND project_id=?', text(body.versionId, 'Version', { max: 50, required: true }), p.id) || fail(404, 'Version not found');
+  const current = await projectFiles(env, p.id);
+  await env.DB.batch([
+    ...snapshotStmts(env, p.id, 'Before restore', current),
+    q(env, 'DELETE FROM deliverables WHERE project_id=?', p.id),
+    ...JSON.parse(version.files).map((f) => q(env, 'INSERT INTO deliverables (id,project_id,path,content,updated_at) VALUES (?,?,?,?,?)', uid(), p.id, f.path, f.content, now())),
+    q(env, "UPDATE projects SET status='built', qa_report=NULL, updated_at=? WHERE id=?", now(), p.id),
+    q(env, "UPDATE approvals SET status='superseded', decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending'", now(), p.id),
+    auditStmt(env, 'owner', 'project.version_restored', p.id),
+  ]);
+  return { ok: true };
+});
+// A "Pay now" button that goes to the client's OWN payment account. Fox Digital never handles that money.
+const CLIENT_PAY_LINK = /^https:\/\/(buy\.stripe\.com|donate\.stripe\.com|paypal\.me|www\.paypal\.com\/paypalme)\/[A-Za-z0-9_\-/.]{3,120}$/;
+const PAY_BLOCK = /<!-- pay:start -->[\s\S]*?<!-- pay:end -->\n?/;
+route('POST', '/api/projects/:id/payment-link', async ({ env, params, body }) => {
+  await notStopped(env);
+  const p = await getProject(env, params.id);
+  if (p.type !== 'website' || p.status === 'delivered') fail(409, 'Add the button to a website project before delivery');
+  const link = text(body.url, 'Payment link', { max: 200 });
+  if (link && !CLIENT_PAY_LINK.test(link)) fail(400, 'Use a Stripe Payment Link (https://buy.stripe.com/...) or PayPal.Me link from the client\'s own account');
+  if (link && body.confirm !== true) fail(400, 'Confirm that this link belongs to the client, not to Fox Digital');
+  const files = await projectFiles(env, p.id);
+  const index = files.find((f) => f.path === 'index.html') || fail(409, 'Build the website first');
+  const block = link ? `<!-- pay:start -->\n<section class="contact"><div class="wrap"><p><a class="button" href="${link}" rel="noopener">Pay now</a></p></div></section>\n<!-- pay:end -->\n` : '';
+  const html = index.content.replace(PAY_BLOCK, '').replace('</main>', () => `${block}</main>`);
+  if (block && !html.includes('<!-- pay:start -->')) fail(409, 'index.html has no </main> tag to place the button before');
+  await env.DB.batch([
+    ...snapshotStmts(env, p.id, 'Before payment button change', files),
+    q(env, "UPDATE deliverables SET content=?, updated_at=? WHERE project_id=? AND path='index.html'", html, now(), p.id),
+    q(env, "UPDATE projects SET status='built', qa_report=NULL, updated_at=? WHERE id=?", now(), p.id),
+    q(env, "UPDATE approvals SET status='superseded', decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending'", now(), p.id),
+    auditStmt(env, 'owner', link ? 'project.client_payment_link_added' : 'project.client_payment_link_removed', p.id),
+  ]);
+  return { ok: true };
+});
+route('POST', '/api/projects/:id/plan', async ({ env, params, body }) => {
+  await getProject(env, params.id);
+  const due = text(body.dueDate, 'Due date', { max: 10 });
+  if (due && !(/^\d{4}-\d{2}-\d{2}$/.test(due) && !Number.isNaN(Date.parse(due)))) fail(400, 'Use a date like 2027-01-31');
+  await env.DB.batch([
+    q(env, 'UPDATE projects SET priority=?, due_date=?, next_action=?, updated_at=? WHERE id=?', pick(body.priority, ['low', 'normal', 'high'], 'normal'), due || null, text(body.nextAction, 'Next action', { max: 200 }) || null, now(), params.id),
+    auditStmt(env, 'owner', 'project.planned', params.id),
   ]);
   return { ok: true };
 });
@@ -449,7 +643,7 @@ route('POST', '/api/projects/:id/host', async ({ env, params, body, request }) =
   const id = existing?.id || uid();
   const timestamp = now();
   const origin = L.publicOrigin(request);
-  const url = origin + '/hosted/' + slug + '/';
+  const url = new URL(request.url).origin + '/hosted/' + slug + '/';
   const manageToken = L.randomToken(32);
   const manageTokenHash = await L.sha256(manageToken);
   const planCode = existingSub?.plan_code || (existing?.plan_code === 'free' ? 'free' : 'pending');
@@ -479,13 +673,15 @@ route('POST', '/api/hosting/:id/domain', async ({ env, params, body }) => {
     q(env, "UPDATE hosted_sites SET custom_domain=?,custom_domain_status='pending',updated_at=? WHERE id=?", domain, now(), site.id),
     auditStmt(env, 'owner', 'website.custom_domain_requested', site.id + ' ' + domain),
   ]);
-  return { ok: true, domain, instructions: 'In Cloudflare, open Workers & Pages > fox-digital > Settings > Domains & Routes > Add Custom Domain. Add this exact hostname to the fox-digital Worker. The domain must be an active zone in this Cloudflare account. After Cloudflare shows it as active, return here and activate the domain mapping.' };
+  const record = await domainRecord(env, site.id, domain);
+  return { ok: true, domain, record, instructions: `First the client adds a TXT record named ${record.name} with the value ${record.value}. Then: ` + 'In Cloudflare, open Workers & Pages > fox-digital > Settings > Domains & Routes > Add Custom Domain. Add this exact hostname to the fox-digital Worker. The domain must be an active zone in this Cloudflare account. After Cloudflare shows it as active, return here and activate the domain mapping.' };
 });
 route('POST', '/api/hosting/:id/domain/activate', async ({ env, params, body }) => {
   if (body.confirm !== true) fail(400, 'Confirm that Cloudflare has attached this hostname to the fox-digital Worker and its certificate is active');
   const site = await one(env, 'SELECT id,custom_domain,plan_code FROM hosted_sites WHERE id=?', params.id) || fail(404, 'Hosted website not found');
   if (!site.custom_domain) fail(409, 'Add a custom domain first');
   if (!['business','premium'].includes(site.plan_code)) fail(409, 'Custom domains require Business or Premium hosting');
+  await verifyDomain(env, site.id, site.custom_domain);
   await env.DB.batch([
     q(env, "UPDATE hosted_sites SET custom_domain_status='active',updated_at=? WHERE id=?", now(), site.id),
     auditStmt(env, 'owner', 'website.custom_domain_activated', site.id + ' ' + site.custom_domain),
@@ -627,22 +823,39 @@ async function serveHostedSite(request, env) {
     catch { return new Response('Not found', { status: 404 }); }
   }
   if (path.endsWith('/')) path += 'index.html';
-  if (!path || path.split('/').some((part) => !part || part === '.' || part === '..') || !/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,119}$/.test(path)) return new Response('Not found', { status: 404 });
+  if (!path || !isPublicSiteFile(path) || path.split('/').some((part) => !part || part === '.' || part === '..') || !/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,119}$/.test(path)) return new Response('Not found', { status: 404 });
   const billingActive = site?.plan_code === 'free'
     || ['active', 'trialing'].includes(site?.subscription_status)
     || (site?.subscription_status === 'past_due' && site?.grace_until && site.grace_until > now());
-  if (!site || site.status !== 'active' || !billingActive) return new Response('Website unavailable', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  // Custom domains are a Business/Premium feature. Keep the mapping intact on
+  // downgrade, but stop serving it until the site returns to an eligible plan.
+  const customDomainEligible = isPathHost || ['business', 'premium'].includes(site?.plan_code);
+  if (!site || site.status !== 'active' || !billingActive || !customDomainEligible) return new Response('Website unavailable', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  const hostingPlan = HOSTING_PLANS.find((candidate) => candidate.code === site.plan_code);
+  if (hostingPlan) {
+    const usage = await one(env, `SELECT COUNT(*) AS files,
+      COALESCE(SUM(length(CAST(content AS BLOB))),0) AS bytes
+      FROM deliverables WHERE project_id=?`, site.project_id);
+    if (!usage || usage.files > hostingPlan.maxFiles || usage.bytes > hostingPlan.maxBytes) {
+      return new Response('Website exceeds its hosting plan limits', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+    }
+  }
   const file = await one(env, 'SELECT content FROM deliverables WHERE project_id=? AND path=?', site.project_id, path);
   if (!file) return new Response('Not found', { status: 404 });
   const ext = path.split('.').pop().toLowerCase();
   const types = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json; charset=utf-8', txt: 'text/plain; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', ico: 'image/x-icon', xml: 'application/xml; charset=utf-8' };
-  return new Response(request.method === 'HEAD' ? null : file.content, { headers: {
+  const headers = {
     'Content-Type': types[ext] || 'application/octet-stream',
     'Cache-Control': 'public, max-age=60',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Content-Security-Policy': "default-src 'self' https: data:; script-src 'self' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
-  } });
+  };
+  // Path-based customer sites share the Workers hostname with the dashboard
+  // and API. Give each document an opaque origin so customer JavaScript cannot
+  // act with Fox Digital's same-origin privileges or read owner-facing data.
+  if (isPathHost && ['html', 'svg', 'xml'].includes(ext)) headers['Content-Security-Policy'] += '; sandbox allow-scripts allow-forms allow-popups';
+  return new Response(request.method === 'HEAD' ? null : file.content, { headers });
 }
 
 // ---------------- entry ----------------
@@ -725,6 +938,6 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil((async () => { await expireHostingGrace(env); for (const step of CRON_GROUPS[new Date(event.scheduledTime).getUTCMinutes()] || []) await runStep(env, step); })());
+    ctx.waitUntil((async () => { await expireHostingGrace(env); await retryCheckoutFulfilment(env, ctx); for (const step of CRON_GROUPS[new Date(event.scheduledTime).getUTCMinutes()] || []) await runStep(env, step); })());
   },
 };

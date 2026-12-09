@@ -1,0 +1,11 @@
+# Daily check of the live site. GitHub emails the repository owner when a run fails.
+name: uptime
+on:
+  schedule: [{ cron: '17 7 * * *' }]
+  workflow_dispatch:
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl --fail --silent --show-error --max-time 30 --retry 2 https://fox-digital.quinnlanfox20.workers.dev/api/health
+      - run: curl --fail --silent --show-error --max-time 30 --retry 2 -o /dev/null https://foxdigital.pages.dev/

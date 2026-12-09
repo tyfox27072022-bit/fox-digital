@@ -4,6 +4,10 @@ const API_ORIGIN = "https://fox-digital.quinnlanfox20.workers.dev";
 
 export async function onRequest({ request }) {
   const incoming = new URL(request.url);
+  // Branch previews must never read or write live customer data or payments.
+  if (incoming.hostname !== 'foxdigital.pages.dev') {
+    return Response.json({ error: 'The live API is switched off on preview builds.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+  }
   const target = new URL(incoming.pathname + incoming.search, API_ORIGIN);
   const headers = new Headers(request.headers);
   headers.set('X-Fox-Digital-Public-Origin', 'https://foxdigital.pages.dev');

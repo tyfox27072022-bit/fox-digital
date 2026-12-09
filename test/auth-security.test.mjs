@@ -1,0 +1,84 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../apps/api/src/index.js';
+import { createD1 } from '../scripts/d1-shim.mjs';
+
+const makeEnv = () => ({
+  DB: createD1().migrate(),
+  SETUP_TOKEN: 'test-only-setup-token-strong',
+  AUTH_PEPPER: 'test-only-auth-pepper',
+  PBKDF2_ITERATIONS: '10000',
+});
+
+const post = (path, body, { origin = 'https://fox.example', cookie } = {}) => {
+  const headers = { 'content-type': 'application/json', origin };
+  if (cookie) headers.cookie = cookie;
+  return new Request('https://fox.example' + path, {
+    method: 'POST', headers, body: JSON.stringify(body),
+  });
+};
+
+const cookieFrom = (response) => {
+  const value = response.headers.get('set-cookie');
+  assert.ok(value, 'auth response sets a session cookie');
+  assert.match(value, /^__Host-fox_session=[a-f0-9]{64};/);
+  assert.match(value, /HttpOnly/);
+  assert.match(value, /Secure/);
+  assert.match(value, /SameSite=Strict/);
+  return value.split(';', 1)[0];
+};
+
+test('owner setup rejects cross-origin requests and creates only one owner', async () => {
+  const env = makeEnv();
+  const crossOrigin = await worker.fetch(post('/api/auth/setup', {
+    setupToken: env.SETUP_TOKEN, email: 'owner@example.com', password: 'a-long-test-password',
+  }, { origin: 'https://attacker.example' }), env);
+  assert.equal(crossOrigin.status, 403);
+
+  const first = await worker.fetch(post('/api/auth/setup', {
+    setupToken: env.SETUP_TOKEN, email: 'owner@example.com', password: 'a-long-test-password',
+  }), env);
+  assert.equal(first.status, 200);
+  const cookie = cookieFrom(first);
+
+  const second = await worker.fetch(post('/api/auth/setup', {
+    setupToken: env.SETUP_TOKEN, email: 'other@example.com', password: 'another-long-password',
+  }), env);
+  assert.equal(second.status, 409);
+  assert.equal(await env.DB.prepare('SELECT COUNT(*) AS total FROM users').first().then((r) => r.total), 1);
+
+  const overview = await worker.fetch(new Request('https://fox.example/api/overview', {
+    headers: { cookie },
+  }), env);
+  assert.equal(overview.status, 200, 'the newly created owner session can access protected routes');
+});
+
+test('owner password change revokes every existing session', async () => {
+  const env = makeEnv();
+  const setup = await worker.fetch(post('/api/auth/setup', {
+    setupToken: env.SETUP_TOKEN, email: 'owner@example.com', password: 'a-long-test-password',
+  }), env);
+  assert.equal(setup.status, 200);
+  const oldCookie = cookieFrom(setup);
+
+  const changed = await worker.fetch(post('/api/auth/password', {
+    current: 'a-long-test-password', next: 'a-different-long-password',
+  }, { cookie: oldCookie }), env);
+  assert.equal(changed.status, 200);
+  assert.match(changed.headers.get('set-cookie'), /Max-Age=0/);
+
+  const stale = await worker.fetch(new Request('https://fox.example/api/overview', {
+    headers: { cookie: oldCookie },
+  }), env);
+  assert.equal(stale.status, 401, 'password change invalidates the old session');
+
+  const login = await worker.fetch(post('/api/auth/login', {
+    email: 'owner@example.com', password: 'a-different-long-password',
+  }), env);
+  assert.equal(login.status, 200);
+  const newCookie = cookieFrom(login);
+  const accepted = await worker.fetch(new Request('https://fox.example/api/overview', {
+    headers: { cookie: newCookie },
+  }), env);
+  assert.equal(accepted.status, 200);
+});

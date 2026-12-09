@@ -22,7 +22,7 @@ const trader = missing.length
 const contact = cfg.contactEmail ? `<a href="mailto:${esc(cfg.contactEmail)}">${esc(cfg.contactEmail)}</a>` : 'the enquiry form';
 const analytics = cfg.cloudflareAnalyticsToken ? `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='${esc(JSON.stringify({ token: cfg.cloudflareAnalyticsToken })).replace(/&#34;/g, '"')}'></script>` : '';
 
-const NAV = [['index.html', 'Home'], ['pricing.html', 'Pricing'], ['portfolio.html', 'Work types'], ['checkout.html', 'Checkout'], ['index.html#quote', 'Get a quote']];
+const NAV = [['index.html', 'Home'], ['pricing.html', 'Pricing'], ['portfolio.html', 'Work types'], ['faq.html', 'Help'], ['checkout.html', 'Checkout'], ['index.html#quote', 'Get a quote']];
 const page = (file, title, description, body, script = '') => writeFileSync(join(out, file), `<!doctype html>
 <html lang="en-GB">
 <head>
@@ -30,13 +30,18 @@ const page = (file, title, description, body, script = '') => writeFileSync(join
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} | ${esc(name)}</title>
 <meta name="description" content="${esc(description)}">
-${file === 'status.html' ? '<meta name="robots" content="noindex">' : ''}
+${['status.html', '404.html'].includes(file) ? '<meta name="robots" content="noindex">' : ''}
+<meta property="og:type" content="website">
+<meta property="og:title" content="${esc(title)} | ${esc(name)}">
+<meta property="og:description" content="${esc(description)}">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<header><div class="wrap bar"><a class="brand" href="index.html">${esc(name)}</a><nav aria-label="Main">${NAV.map(([h, t]) => `<a href="${h}">${t}</a>`).join('')}</nav></div></header>
-<main>${body}</main>
-<footer><div class="wrap">${trader}<p><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · No fake reviews: we never write, buy or invent reviews or testimonials.</p></div></footer>
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap bar"><a class="brand" href="index.html">${esc(name)}</a><nav aria-label="Main">${NAV.map(([h, t]) => `<a href="${h}"${h === file ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav></div></header>
+<main id="main">${body}</main>
+<footer><div class="wrap">${trader}<p><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="faq.html">Help and support</a> · No fake reviews: we never write, buy or invent reviews or testimonials.</p></div></footer>
 ${script ? `<script src="config.js"></script><script src="${script}"></script>` : ''}${analytics}
 </body>
 </html>
@@ -45,6 +50,7 @@ ${script ? `<script src="config.js"></script><script src="${script}"></script>` 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 for (const f of ['styles.css', 'intake.js', 'status.js', 'checkout.js', 'checkout.html', 'checkout.css', 'hosting.html', 'hosting.css', 'hosting.js']) copyFileSync(join(here, 'assets', f), join(out, f));
+copyFileSync(join(root, 'apps/dashboard/icons/fox-mark.svg'), join(out, 'favicon.svg'));
 writeFileSync(join(out, 'config.js'), `window.FOX_API = ${JSON.stringify(apiUrl)};\nwindow.FOX_SERVICES = ${JSON.stringify(SERVICES.map(({code,name,min,monthly,blurb})=>({code,name,min,monthly:!!monthly,blurb})))};\nwindow.FOX_HOSTING_PLANS = ${JSON.stringify(HOSTING_PLANS)};\n`);
 writeFileSync(join(out, '_headers'), `/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${apiUrl} https://cloudflareinsights.com https://api.stripe.com; frame-src https://*.stripe.com; base-uri 'none'; frame-ancestors 'none'\n`);
 
@@ -77,10 +83,23 @@ ${area('Discord needs (if relevant)', 'discordNeeds', 'maxlength="1000"')}
 <div id="result" class="full" role="status" aria-live="polite"></div>
 </form></div></section>`, 'intake.js');
 
-page('pricing.html', 'Pricing', 'Prices in GBP for websites, Discord setup, automation, care and hosting.', `<section><div class="wrap"><h1>Pricing</h1><p>The final figure within each range depends on size and is confirmed in your written quote.</p>${cards(SERVICES)}<h2>Managed website hosting</h2><p>Monthly hosting is available once your website has been built and approved. Your private customer link lets you activate billing and manage your subscription.</p><div class="grid">${HOSTING_PLANS.map((p) => '<article class="card"><h3>' + esc(p.name) + '</h3><p class="price">' + gbp(p.monthly) + '/month</p><p>' + esc(p.description) + '</p><p class="small">One website · billed monthly · cancel through Stripe</p></article>').join('')}</div></div></section>`);
+page('pricing.html', 'Pricing', 'Prices in GBP for websites, Discord setup, automation, care and hosting.', `<section><div class="wrap"><h1>Pricing</h1><p>Each service has a fixed price. What it covers and the expected delivery date are confirmed in your written quote.</p>${cards(SERVICES)}<h2>Managed website hosting</h2><p>Monthly hosting is available once your website has been built and approved. Your private customer link lets you activate billing and manage your subscription.</p><div class="grid">${HOSTING_PLANS.map((p) => '<article class="card"><h3>' + esc(p.name) + '</h3><p class="price">' + gbp(p.monthly) + '/month</p><p>' + esc(p.description) + '</p><p class="small">One website · billed monthly · cancel through Stripe</p></article>').join('')}</div></div></section>`);
 page('payment.html', 'Payment', 'Secure payment for Fox Digital services.', '<section><div class="wrap narrow"><h1>Pay securely</h1><p>Choose the services you need, review your order and pay in the secure checkout embedded on this website.</p><a class="button" href="checkout.html">Continue to checkout</a></div></section>');
 page('portfolio.html', 'Sample work types', 'Examples of the kinds of work offered.', `<section><div class="wrap"><h1>Sample work types</h1><p>These describe the kinds of project on offer. They are examples, not past clients.</p><div class="grid">${[['One-page launch site', 'Offer, key details and a contact route.'], ['Small business website', 'Services, about and contact, readable on phones.'], ['Community Discord', 'Welcome area, support channels, roles and permissions.'], ['Form-to-sheet automation', 'Enquiries logged and flagged for follow-up.'], ['Website refresh', 'Clearer content and layout for an existing site.'], ['Monthly care', 'Checks, backups and small edits.']].map(([t, d]) => `<article class="card"><p class="tag">Sample type</p><h3>${t}</h3><p>${d}</p></article>`).join('')}</div></div></section>`);
 page('status.html', 'Your project status', 'Private status page.', `<section><div class="wrap narrow"><h1>Your status</h1><div id="status" aria-live="polite">Loading…</div></div></section>`, 'status.js');
+
+page('faq.html', 'Help and support', 'Common questions about quotes, payment, changes, delivery, cancellation and support.', `<section><div class="wrap narrow"><h1>Help and support</h1>
+<h2>How do I start?</h2><p>Send the <a href="index.html#quote">enquiry form</a>, or choose a service in the <a href="checkout.html">checkout</a>.</p>
+<h2>How long will it take?</h2><p>It depends on the job. Your written quote gives the expected date. Rush delivery is subject to availability.</p>
+<h2>When do I pay?</h2><p>Jobs over ${gbp(DEPOSIT_THRESHOLD)} take a ${DEPOSIT_PERCENT}% deposit, with the balance on delivery.</p>
+<h2>Can I ask for changes?</h2><p>One round of reasonable changes is included. Anything further is quoted first. Website customers can review a preview, ask for changes and approve it from their private status link.</p>
+<h2>Can I cancel or get a refund?</h2><p>See the cancellation and problem clauses in the <a href="terms.html">terms</a>. Hosting is cancelled through the billing portal on your private hosting page.</p>
+<h2>I lost my private link</h2><p>Contact us from the email address you used. We will check it is you and send a new link; the old one stops working.</p>
+<h2>Support and complaints</h2><p>Contact ${contact}. Include your business name and invoice number if you have one. Never send passwords or card details.</p></div></section>`);
+page('404.html', 'Page not found', 'That page does not exist.', '<section><div class="wrap narrow"><h1>Page not found</h1><p><a href="/">Go to the home page</a></p></div></section>');
+const siteUrl = (cfg.siteUrl || '').replace(/\/$/, '');
+writeFileSync(join(out, 'robots.txt'), `User-agent: *\nDisallow: /app/\n${siteUrl ? `Sitemap: ${siteUrl}/sitemap.xml\n` : ''}`);
+if (siteUrl) writeFileSync(join(out, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${['', 'pricing', 'portfolio', 'faq', 'privacy', 'terms'].map((p) => `<url><loc>${esc(siteUrl)}/${p}</loc></url>`).join('')}</urlset>\n`);
 
 page('privacy.html', 'Privacy', 'How your data is used.', `<section><div class="wrap narrow"><h1>Privacy</h1>
 <h2>Who we are</h2>${trader}

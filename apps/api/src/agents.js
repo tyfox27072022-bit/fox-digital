@@ -3,6 +3,7 @@
 import { service, gbp, depositFor } from '../../../packages/shared/pricing.js';
 import { q, all, one, run, uid, now, auditStmt, approvalStmt, getSettings, isStopped, fail } from './lib.js';
 import { build, qaCheck, projectType, websiteSections } from './builders.js';
+import { projectFiles, snapshotStmts } from './versions.js';
 import { websiteCopy, personalNote, adWording } from './ai.js';
 
 export const parseLead = (r) => r && { ...r, intake: JSON.parse(r.intake || '{}') };
@@ -94,14 +95,22 @@ export function projectStmt(env, lead, type = projectType(lead.service_type), id
   return q(env, 'INSERT OR IGNORE INTO projects (id, lead_id, customer_id, type, title, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', id, lead.id, lead.customer_id || null, type, `${lead.business_name}: ${type}`, now(), now());
 }
 
-export async function buildProject(env, projectId) {
+export async function buildProject(env, projectId, { overwrite = false } = {}) {
   const row = await one(env, 'SELECT p.type, p.status, l.* FROM projects p JOIN leads l ON l.id = p.lead_id WHERE p.id = ?', projectId);
   if (!row) fail(404, 'Project not found');
   if (row.status === 'delivered') fail(409, 'Delivered projects cannot be rebuilt');
+  const existingFiles = await one(env, 'SELECT COUNT(*) AS total FROM deliverables WHERE project_id=?', projectId);
+  if ((existingFiles?.total || 0) > 0 && row.status !== 'draft' && !overwrite) {
+    fail(409, 'This project already has generated or edited files. Confirm overwrite explicitly to replace them.');
+  }
   const lead = parseLead(row);
   const copy = row.type === 'website' ? await websiteCopy(env, lead, websiteSections(lead)) : null;
   const files = build(row.type, lead, copy);
+  const previous = existingFiles?.total ? await projectFiles(env, projectId) : [];
   await env.DB.batch([
+    ...(previous.length ? snapshotStmts(env, projectId, 'Before rebuild', previous) : []),
+    // A rebuild replaces the whole set, so pages that no longer exist are removed (they stay in the snapshot).
+    ...(previous.length ? [q(env, 'DELETE FROM deliverables WHERE project_id=?', projectId)] : []),
     ...files.map((f) => q(env, 'INSERT INTO deliverables (id, project_id, path, content, updated_at) VALUES (?,?,?,?,?) ON CONFLICT(project_id, path) DO UPDATE SET content=excluded.content, updated_at=excluded.updated_at', uid(), projectId, f.path, f.content, now())),
     q(env, "UPDATE projects SET status='built', qa_report=NULL, updated_at=? WHERE id=?", now(), projectId),
     q(env, "UPDATE approvals SET status='superseded', decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending'", now(), projectId),
