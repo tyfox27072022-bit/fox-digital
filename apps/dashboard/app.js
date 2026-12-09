@@ -202,7 +202,7 @@ const hostingPage = async (o) => {
     table([['Customer', (s) => s.business_name + ' · ' + s.email], ['Plan', (s) => pill(s.plan_code)], ['Billing status', (s) => pill(s.status)], ['Next renewal / period end', (s) => when(s.current_period_end)], ['Grace period ends', (s) => s.grace_until ? when(s.grace_until) : '–'], ['Cancel at period end', (s) => s.cancel_at_period_end ? 'Yes' : 'No']], subscriptions, 'No hosting subscriptions yet.')
   ];
 };
-const discordPage = async () => [h('p', {}, 'Discord setup is no longer offered. Existing historical project records are retained.')];
+
 
 async function projectPage(o, id) {
   const { project: p, files, hosting, discordLive, versions = [], signedOff } = await api(`/api/projects/${id}`);
