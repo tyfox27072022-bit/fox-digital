@@ -205,7 +205,7 @@ const hostingPage = async (o) => {
 
 
 async function projectPage(o, id) {
-  const { project: p, files, hosting, discordLive, versions = [], signedOff } = await api(`/api/projects/${id}`);
+  const { project: p, files, hosting, versions = [], signedOff } = await api(`/api/projects/${id}`);
   const report = p.qa_report && JSON.parse(p.qa_report);
   const index = files.find((f) => f.path === 'index.html');
   const css = files.find((f) => f.path === 'styles.css')?.content || '';
