@@ -1,6 +1,15 @@
 import { one, run, uid, now } from './lib.js';
 
-export const dailyLimit = (env) => Number(env.AI_DAILY_LIMIT) || 40;
+const DEFAULT_DAILY_LIMIT = 40;
+
+// An explicit zero is the owner's hard stop for provider calls. Only an
+// unset/empty or invalid value falls back to the safe default.
+export const dailyLimit = (env) => {
+  const raw = env?.AI_DAILY_LIMIT;
+  if (raw === undefined || raw === null || raw === '') return DEFAULT_DAILY_LIMIT;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : DEFAULT_DAILY_LIMIT;
+};
 
 async function ensureDay(env, day) {
   await run(
