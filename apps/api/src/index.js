@@ -764,6 +764,17 @@ route('POST', '/api/agents/:id', async ({ env, params, body }) => {
   await env.DB.batch([q(env, 'UPDATE agents SET enabled=? WHERE code=?', body.enabled === true ? 1 : 0, params.id), auditStmt(env, 'owner', 'agent.toggled', `${params.id} ${body.enabled === true}`)]);
   return { ok: true };
 });
+route('GET', '/api/agent-health', async ({ env }) => {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const agents = await all(env, `SELECT a.code,a.name,a.enabled,a.last_run_at,a.last_result,
+    SUM(CASE WHEN t.created_at >= ? AND t.status='done' THEN 1 ELSE 0 END) AS completed_24h,
+    SUM(CASE WHEN t.created_at >= ? AND t.status='failed' THEN 1 ELSE 0 END) AS failed_24h,
+    SUM(CASE WHEN t.created_at >= ? AND t.status='skipped' THEN 1 ELSE 0 END) AS skipped_24h
+    FROM agents a LEFT JOIN agent_tasks t ON t.agent_code=a.code
+    GROUP BY a.code,a.name,a.enabled,a.last_run_at,a.last_result ORDER BY a.name`, since, since, since);
+  const recentTasks = await all(env, `SELECT id,agent_code,summary,status,created_at FROM agent_tasks ORDER BY created_at DESC LIMIT 30`);
+  return { windowHours: 24, agents, recentTasks };
+});
 route('POST', '/api/emergency-stop', async ({ env, body }) => {
   const on = body.on === true;
   await env.DB.batch([q(env, "UPDATE settings SET value=? WHERE key='emergency_stop'", on ? '1' : '0'), auditStmt(env, 'owner', on ? 'emergency_stop.on' : 'emergency_stop.off')]);
