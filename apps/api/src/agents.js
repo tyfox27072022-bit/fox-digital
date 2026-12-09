@@ -331,7 +331,7 @@ export async function enqueueAgentSteps(env, names, scheduledAt) {
 }
 
 /** Process one item per invocation; leases recover work after an interrupted Worker execution. */
-export async function processAgentQueue(env, actor = 'cron') {
+async function processOneAgentTask(env, actor = 'cron') {
   if (await isStopped(env)) return { status: 'paused', summary: 'Emergency stop is on' };
   const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
   await env.DB.batch([
@@ -368,6 +368,23 @@ export async function processAgentQueue(env, actor = 'cron') {
       exhausted ? 'failed' : 'queued', retryAt, result.summary, result.summary, finishedAt, candidate.id);
   }
   return { ...result, queueId: candidate.id, attempt: Number(candidate.attempts) + 1 };
+}
+
+export async function processAgentQueue(env, actor = 'cron', maxTasks = 1) {
+  const limit = Math.max(1, Math.min(3, Number(maxTasks) || 1));
+  const results = [];
+  for (let i = 0; i < limit; i++) {
+    const result = await processOneAgentTask(env, actor);
+    results.push(result);
+    if (['paused', 'idle', 'busy'].includes(result.status)) break;
+  }
+  if (limit === 1) return results[0];
+  return {
+    status: 'processed',
+    processed: results.filter((result) => result.queueId).length,
+    results,
+    summary: results.map((result) => result.summary).filter(Boolean).join('; ') || 'No queued work was ready',
+  };
 }
 
 export async function agentQueueSnapshot(env) {
