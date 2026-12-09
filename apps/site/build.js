@@ -39,7 +39,7 @@ ${['status.html', '404.html'].includes(file) ? '<meta name="robots" content="noi
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header><div class="wrap bar"><a class="brand" href="index.html">${esc(name)}</a><nav aria-label="Main">${NAV.map(([h, t]) => `<a href="${h}"${h === file ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav></div></header>
+<header><div class="wrap bar"><a class="brand" href="index.html" aria-label="${esc(name)} home"><img src="fox-logo.svg" alt="${esc(name)}"></a><nav aria-label="Main">${NAV.map(([h, t]) => `<a href="${h}"${h === file ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav></div></header>
 <main id="main">${body}</main>
 <footer><div class="wrap">${trader}<p><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="faq.html">Help and support</a> · No fake reviews: we never write, buy or invent reviews or testimonials.</p></div></footer>
 ${script ? `<script src="config.js"></script><script src="${script}"></script>` : ''}${analytics}
@@ -51,6 +51,7 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 for (const f of ['styles.css', 'intake.js', 'status.js', 'checkout.js', 'checkout.html', 'checkout.css', 'hosting.html', 'hosting.css', 'hosting.js']) copyFileSync(join(here, 'assets', f), join(out, f));
 copyFileSync(join(root, 'apps/dashboard/icons/fox-mark.svg'), join(out, 'favicon.svg'));
+copyFileSync(join(root, 'apps/dashboard/icons/fox-logo.svg'), join(out, 'fox-logo.svg'));
 writeFileSync(join(out, 'config.js'), `window.FOX_API = ${JSON.stringify(apiUrl)};\nwindow.FOX_SERVICES = ${JSON.stringify(SERVICES.map(({code,name,min,monthly,blurb})=>({code,name,min,monthly:!!monthly,blurb})))};\nwindow.FOX_HOSTING_PLANS = ${JSON.stringify(HOSTING_PLANS)};\n`);
 writeFileSync(join(out, '_headers'), `/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${apiUrl} https://cloudflareinsights.com https://api.stripe.com; frame-src https://*.stripe.com; base-uri 'none'; frame-ancestors 'none'\n`);
 
@@ -71,7 +72,7 @@ ${input('Email *', 'email', 'type="email" required maxlength="254" autocomplete=
 <label>Service *<select name="serviceType">${opts([['website', 'Website'], ['landing', 'Landing page'], ['discord', 'Discord setup'], ['automation', 'Automation'], ['maintenance', 'Site care'], ['other', 'Something else']])}</select></label>
 ${area('What do you want to achieve? *', 'goals', 'required maxlength="2000"')}
 ${input('Pages you need (comma separated)', 'pages', 'maxlength="500" placeholder="Home, Services, About, Contact"')}
-${input('Colours you like', 'colours', 'maxlength="200" placeholder="navy and orange"')}
+${input('Colours you like', 'colours', 'maxlength="200" placeholder="black, silver and electric green"')}
 ${area('Links to sites you like', 'references', 'maxlength="1000"')}
 ${area('Discord needs (if relevant)', 'discordNeeds', 'maxlength="1000"')}
 <label>Budget<select name="budget">${opts([['unsure', 'Not sure'], ['under-100', 'Under £100'], ['100-200', '£100–£200'], ['200-350', '£200–£350'], ['350-plus', '£350 or more']])}</select></label>
