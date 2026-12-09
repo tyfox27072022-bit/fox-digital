@@ -122,7 +122,8 @@ async function buildStep(env) {
   // Disabling the Website or Discord agent also stops automatic builds of that type.
   const rows = await all(env, "SELECT p.id, p.type FROM projects p WHERE p.status='draft' AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.code=p.type AND a.enabled=0) ORDER BY p.created_at LIMIT 2");
   for (const r of rows) {
-    await buildProject(env, r.id);
+    // The scheduler only selects draft projects. Rebuilds snapshot any existing files first.
+    await buildProject(env, r.id, { overwrite: true });
     await run(env, 'UPDATE agents SET last_run_at=?, last_result=? WHERE code=?', now(), 'Built a deliverable pack', r.type);
   }
   return `Built deliverables for ${rows.length} project(s)`;
