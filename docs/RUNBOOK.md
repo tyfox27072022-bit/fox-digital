@@ -31,7 +31,7 @@ If an email bounces: check the address, try one other route the customer gave yo
 ## Complaints, cancellation, refunds
 1. Add a note to the lead the day it arrives and acknowledge within 2 working days (suggested target).
 2. Compare with the quote and the terms page.
-3. Refunds: make the refund in Stripe or your bank first, then record it in the dashboard (needs approval).
+3. Fox Digital never initiates or records refunds. Escalate refund requests and complaints to the owner for handling outside the platform; no refund action is available to the agent.
 4. Hosting cancellation is done by the customer in the Stripe billing portal.
 5. When hosting ends the site stops being served; files stay in the database. Offer the ZIP download.
 
