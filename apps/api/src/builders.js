@@ -1,6 +1,7 @@
 // Rule-based deliverable builders and QA. Pure functions: no database, no network, no paid AI.
 // Rule: never invent testimonials, reviews, clients, statistics or contact details.
 import { esc } from './lib.js';
+import { deliveryPacks, packsOnly } from './packs.js';
 
 const NAMED = { navy: '#14213d', blue: '#1d4ed8', red: '#b91c1c', green: '#15803d', orange: '#c2410c', purple: '#6d28d9', pink: '#be185d', teal: '#0f766e', black: '#111827', grey: '#374151', gray: '#374151', brown: '#78350f', gold: '#92700c', yellow: '#a16207' };
 
@@ -160,14 +161,20 @@ export function buildMaintenance(lead) {
 }
 
 export const projectType = (serviceType) => ({ website: 'website', landing: 'website', starter_site: 'website', business_site: 'website', refresh: 'website', discord: 'discord', discord_flows: 'discord', automation: 'automation', care: 'maintenance', maintenance: 'maintenance' })[serviceType] || null;
-export const build = (type, lead, copy) => ({ website: buildWebsite, discord: buildDiscord, automation: buildAutomation, maintenance: buildMaintenance })[type](lead, copy);
+export function build(type, lead, copy) {
+  const base = ({ website: buildWebsite, discord: buildDiscord, automation: buildAutomation, maintenance: buildMaintenance })[type](lead, copy);
+  const packs = deliveryPacks(lead);
+  // Orders such as branding or social posts are filed as "automation" at checkout; give them their brief and packs only.
+  return type === 'automation' && packsOnly(lead) ? [base.find((f) => f.path === 'client-brief.md'), ...packs] : [...base, ...packs];
+}
 
 // QA: "errors" block handover. "warnings" must be acknowledged by the owner at handover.
 export function qaCheck(type, files) {
   const errors = [], warnings = [];
   const get = (p) => files.find((f) => f.path === p)?.content;
   const required = { website: ['index.html', 'styles.css', 'README.md', 'SEO-CHECKLIST.md', 'ACCESS.txt'], discord: ['discord-plan.md', 'HANDOVER.txt'], automation: ['client-brief.md', 'automation-plan.md', 'Code.gs'], maintenance: ['maintenance-checklist.md'] }[type] || [];
-  for (const p of required) if (!get(p)?.trim()) errors.push(`Missing file: ${p}`);
+  const packOnly = type === 'automation' && !get('Code.gs') && !get('automation-plan.md') && files.some((f) => f.path.startsWith('delivery-'));
+  for (const p of packOnly ? ['client-brief.md'] : required) if (!get(p)?.trim()) errors.push(`Missing file: ${p}`);
   if (type === 'website' && get('index.html')) {
     const pages = files.filter((f) => f.path.endsWith('.html'));
     const paths = new Set(files.map((f) => f.path));

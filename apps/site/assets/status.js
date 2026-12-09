@@ -79,6 +79,16 @@
         d.revisionRequests.forEach(function (r) { box.append(el('p', new Date(r.created_at).toLocaleString('en-GB') + ' — ' + r.detail)); });
       }
     }
+    var help = el('textarea'); help.maxLength = 2000; help.setAttribute('aria-label', 'Your message to Fox Digital'); help.placeholder = 'Question or problem? Do not include passwords or card details.';
+    var ask = el('button', 'Send message'); ask.type = 'button'; ask.className = 'button';
+    var note = el('p'); note.setAttribute('role', 'status');
+    ask.onclick = async function () {
+      ask.disabled = true;
+      try { await post('/api/public/support', { token: token, message: help.value }); help.value = ''; note.textContent = 'Sent. We will reply by email.'; }
+      catch (e) { note.textContent = e.message || 'Could not send your message.'; }
+      finally { ask.disabled = false; }
+    };
+    box.append(el('h2', 'Support'), help, ask, note);
     if (d.invoices.length) {
       box.append(el('h2', 'Invoices'), table(d.invoices.map(function (i) {
         var b = el('button', 'Download ' + i.number); b.className = 'button';

@@ -43,7 +43,8 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [x] Automation intake requirements are preserved in a client brief and implementation plan.
 - [x] Automation starter scaffold does not send unapproved outbound email.
 - [x] Website services other than landing pages build separate pages; QA checks every page and page link.
-- [ ] Complete service-specific deliverables for the remaining services.
+- [x] Services without a generator (SEO, social, branding, Google Business, email, templates, store, chatbot, CRM, rush) get a delivery pack with their brief and steps.
+- [ ] Real generators (logos, posts, chatbots) are not built; those are done by hand.
 - [ ] Add robust runtime/browser QA beyond heuristic file checks.
 - [ ] Define clear completion criteria and acceptance tests for each service.
 
@@ -56,7 +57,8 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 ## 7. Project management and fulfilment
 - [~] Owner project list, build, QA and deliverable management exist.
 - [x] Concurrent webhook fulfilment and scheduled recovery of interrupted paid-order fulfilment have regression coverage.
-- [ ] Complete task assignment, milestones, revision history and fulfilment audit trail.
+- [x] Projects have priority, due date and next action; the project list shows them.
+- [~] Milestones and multi-person assignment not built (solo business).
 - [ ] Complete end-to-end fulfilment workflow for every service type.
 
 ## 8. Preview, revisions and customer approval
@@ -73,26 +75,29 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [x] CI runs tests and build on Ubuntu and Windows; latest run passed (run #48079929661; both Ubuntu and Windows).
 - [x] Regression tests cover private order status tokens, webhook concurrency and interrupted-fulfilment recovery, hosting checkout concurrency, subscription identity and rebuild protection.
 - [~] Existing QA checks required deliverable files and service-specific outputs.
-- [ ] Add browser-based end-to-end tests, accessibility checks and security regression coverage.
+- [x] `scripts/browser-check.py` (also run in CI) covers public pages at 3 sizes, enquiry, preview, approval, support message and dashboard.
+- [ ] Full accessibility audit and cross-browser runs.
 - [ ] Add migration/restore and failure-recovery tests.
 
 ## 10. Owner dashboard and administration
 - [~] Owner dashboard includes leads, projects, approvals, finance and operational views.
-- [ ] Complete dashboard UX, filtering, pagination, empty/error states and mobile review.
+- [x] Dashboard tables over 10 rows have search and 25-row pages; lists load up to 1,000 rows.
+- [ ] Mobile review of the dashboard.
 - [ ] Add safe configuration validation, audit views and operational health indicators.
 
 ## 11. CRM, communications and support
 - [~] Lead intake, lead scoring, quotes, conversations and message records exist.
 - [ ] Integrate a transactional email provider only after owner approval and configuration.
-- [ ] Implement delivery receipts, bounce handling, customer notifications and lost-link recovery.
-- [ ] Complete support ticket lifecycle and customer communication history.
+- [ ] Delivery receipts, bounce handling and automatic notifications need an email provider (owner decision).
+- [x] Customers can send support messages from their status page; the owner sees, replies by email and closes them.
 
 ## 12. Customer hosting and domains
 - [x] Hosting checkout and subscription identity protections have regression tests.
 - [x] Hosting subscription state rejects stale webhook updates and does not reactivate a cancelled subscription; regression tests cover delayed and same-second events.
 - [x] Customer HTML, SVG and XML served on the shared Workers hostname are sandboxed without same-origin privileges.
 - [~] Hosted-site serving checks site/subscription status and grace handling; full lifecycle/portal verification remains open.
-- [~] Custom-domain request is captured; DNS/activation still requires manual operational steps.
+- [x] Custom domains need a TXT ownership record, checked over DNS-over-HTTPS before activation.
+- [~] Attaching the hostname in Cloudflare is still manual.
 - [x] Billing portal session creation is bound to the customer identified by the private site token; cancelled subscriptions are rejected.
 - [x] Custom-domain requests require an eligible active subscription (or payment grace period); hostname uniqueness conflicts return a controlled response.
 - [x] Custom-domain serving is gated to Business/Premium; downgrades suspend the custom hostname without deleting its mapping, and upgrades restore it (regression-tested).
@@ -105,7 +110,8 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [~] Backup, restore and hosting-end procedures are in RUNBOOK.md (restore untested). DNS instructions still open.
 
 ## 13. Payments on customers' own websites
-- [ ] Design customer-owned payment processing so funds do not route through Fox Digital's own Stripe account.
+- [x] Interim: owner adds the client's own Stripe/PayPal link as a Pay now button (links validated; funds never touch Fox Digital).
+- [ ] Full Stripe Connect design needs the owner's decision (see OWNER_DECISIONS.md).
 - [ ] Evaluate Stripe Connect or alternatives, current fees, onboarding/KYC and legal obligations.
 - [ ] Implement connected-account routing, webhook verification, refunds/disputes and reconciliation only after approval.
 - [!] Any live payment-provider setup, fees or account changes require explicit approval.
@@ -116,7 +122,8 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [x] Project rebuilds protect existing edited deliverables unless overwrite is confirmed.
 - [~] Existing authentication, input validation, rate limiting, origin controls and audit logging require full security review.
 - [ ] Complete threat model, dependency audit, secret/config review and authorization matrix.
-- [ ] Verify retention, deletion, export, backup and incident-response procedures.
+- [x] Per-person data export added; erasure existed; procedures in RUNBOOK.md.
+- [ ] Restore rehearsal and breach drill not done.
 
 ## 15. Marketing and growth
 - [~] Marketing/lead capture and draft marketing content features exist.
@@ -134,7 +141,7 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 
 ## 17. Technical operations and reliability
 - [~] Cloudflare Workers/D1/R2 architecture and CI workflows exist.
-- [ ] Complete production observability, alerting, backup and restore runbooks.
+- [~] Daily uptime check workflow added; runbook written; restore untested.
 - [ ] Review Cloudflare limits, storage, CPU, scheduled jobs, custom domains and cost ceilings.
 - [ ] Complete deployment rollback and migration safety procedures.
 - [!] No paid resource activation or production migration without approval.
@@ -178,6 +185,8 @@ Fox Digital is complete only when:
 - Hosted site links point at the Worker, which is what serves them.
 - Pages preview builds can no longer call the live API.
 - See RUNBOOK.md and OWNER_DECISIONS.md.
+
+- Migrations 0003-0007 (already live) recovered into the repo; new migrations 0013-0018 are pending.
 
 ## Release boundary
 This checklist tracks branch work only. A passing CI run does not mean production has been deployed. No production deployment, production database migration, live Stripe configuration change, customer communication, paid service activation or destructive production action is authorised by this checklist.

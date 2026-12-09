@@ -62,6 +62,7 @@
    domain.append(el('p','hosting-muted','Custom domains are included with Business and Premium hosting. Contact Fox Digital to request a plan change; existing files are retained if you move to a smaller plan, but files over its limits will make the hosted site unavailable until it fits again.'));
   } else if(s.custom_domain){
    domain.append(el('p','hosting-muted','Requested domain: '+s.custom_domain+' · Status: '+s.custom_domain_status+'. Fox Digital will attach and activate it in Cloudflare. If the domain is pending, it is not live yet.'));
+   if(d.domainCheck)domain.append(el('p','hosting-muted','To prove you own it, add a TXT record at your domain provider. Name: '+d.domainCheck.name+' · Value: '+d.domainCheck.value));
   } else {
    domain.append(el('p','hosting-muted','Request a custom domain such as www.yourbusiness.co.uk. Fox Digital must attach the hostname to its Cloudflare Worker before it can go live. The domain must be added to the Fox Digital Cloudflare account; DNS or registrar changes may be needed.'));
    const input=el('input');input.type='text';input.placeholder='www.yourbusiness.co.uk';input.autocomplete='url';input.setAttribute('aria-label','Custom domain');

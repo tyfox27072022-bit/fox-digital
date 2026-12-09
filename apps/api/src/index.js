@@ -9,6 +9,7 @@ import { handleDiscordInteraction } from './discord-interactions.js';
 import { invoiceHtml } from './invoice.js';
 import { ask, askDetailed, callsToday, dailyLimit, providerStatus } from './ai.js';
 import { isPublicSiteFile, projectFiles, filesHash, snapshotStmts } from './versions.js';
+import { domainRecord, verifyDomain } from './domains.js';
 import { handleStripeWebhook, retryCheckoutFulfilment } from './stripe.js';
 import { createEmbeddedCheckout, getCheckoutOrder } from './checkout.js';
 import { getPublicHostingSite, createHostingCheckout, createHostingPortal, normalizeCustomDomain, expireHostingGrace } from './hosting.js';
@@ -88,7 +89,7 @@ route('POST', '/api/public/hosting/domain', async ({ env, body }) => {
   }
   await q(env, 'INSERT INTO audit_logs (id,actor,action,detail,created_at) VALUES (?,?,?,?,?)',
     uid(), 'customer', 'website.custom_domain_requested', site.id + ' ' + domain, now()).run();
-  return { ok: true, domain, status: 'pending' };
+  return { ok: true, domain, status: 'pending', record: await domainRecord(env, site.id, domain) };
 }, { open: true });
 
 
@@ -190,6 +191,42 @@ route('POST', '/api/public/approve', async ({ env, body, request }) => {
   ]);
   return { ok: true };
 }, { open: true });
+
+route('POST', '/api/public/support', async ({ env, body, request }) => {
+  const hash = await L.sha256(text(body.token, 'Token', { max: 100, required: true }));
+  const lead = await one(env, 'SELECT id FROM leads WHERE status_token_hash=?', hash);
+  if (!lead) fail(404, 'This private customer link is invalid');
+  const message = text(body.message, 'Message', { max: 2000, required: true, multiline: true });
+  await enforcePublicRateLimit(env, request, 'support', lead.id, 5);
+  await env.DB.batch([
+    q(env, 'INSERT INTO support_requests (id,lead_id,message,created_at) VALUES (?,?,?,?)', uid(), lead.id, message, now()),
+    auditStmt(env, 'customer', 'support.requested', lead.id),
+  ]);
+  return { ok: true };
+}, { open: true });
+route('POST', '/api/support/:id/close', async ({ env, params }) => {
+  const r = await run(env, "UPDATE support_requests SET status='closed', closed_at=? WHERE id=? AND status='open'", now(), params.id);
+  if (!r.meta.changes) fail(409, 'That request is not open');
+  await audit(env, 'owner', 'support.closed', params.id);
+  return { ok: true };
+});
+// Everything held about one person, for a data access request.
+route('GET', '/api/leads/:id/export', async ({ env, params }) => {
+  const { status_token_hash, ip_hash, ...lead } = await getLead(env, params.id);
+  const by = (sql) => all(env, sql, lead.id);
+  await audit(env, 'owner', 'lead.exported', lead.id);
+  return {
+    exportedAt: now(), lead,
+    quotes: await by('SELECT * FROM quotes WHERE lead_id=?'),
+    history: await by('SELECT * FROM lead_interactions WHERE lead_id=?'),
+    messages: await by('SELECT m.* FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE c.lead_id=?'),
+    support: await by('SELECT * FROM support_requests WHERE lead_id=?'),
+    projects: await by('SELECT * FROM projects WHERE lead_id=?'),
+    files: await by('SELECT d.path,d.content FROM deliverables d JOIN projects p ON p.id=d.project_id WHERE p.lead_id=?'),
+    invoices: await by('SELECT i.* FROM invoices i JOIN projects p ON p.id=i.project_id WHERE p.lead_id=?'),
+    payments: await by('SELECT y.* FROM payments y JOIN invoices i ON i.id=y.invoice_id JOIN projects p ON p.id=i.project_id WHERE p.lead_id=?'),
+  };
+});
 
 route('POST', '/api/public/invoice', async ({ env, body }) => {
   const hash = await L.sha256(text(body.token, 'Token', { max: 100, required: true }));
@@ -342,6 +379,7 @@ const LISTS = {
   tasks: 'SELECT * FROM agent_tasks ORDER BY created_at DESC',
   logs: 'SELECT * FROM audit_logs ORDER BY created_at DESC',
   deployments: 'SELECT * FROM website_deployments ORDER BY created_at DESC',
+  support: 'SELECT s.*, l.business_name, l.email FROM support_requests s JOIN leads l ON l.id=s.lead_id ORDER BY (s.status=\'open\') DESC, s.created_at DESC',
   hosted_sites: "SELECT hs.id,hs.project_id,hs.slug,hs.status,hs.plan_code,hs.custom_domain,hs.custom_domain_status,hs.created_at,hs.updated_at,p.title,l.business_name,l.email,sub.status AS subscription_status,sub.current_period_end,sub.cancel_at_period_end FROM hosted_sites hs JOIN projects p ON p.id=hs.project_id JOIN leads l ON l.id=p.lead_id LEFT JOIN hosting_subscriptions sub ON sub.hosted_site_id=hs.id ORDER BY hs.created_at DESC",
   hosting_subscriptions: 'SELECT sub.id,sub.hosted_site_id,sub.stripe_subscription_id,sub.plan_code,sub.status,sub.current_period_end,sub.cancel_at_period_end,sub.grace_until,sub.updated_at,sites.slug,l.business_name,l.email FROM hosting_subscriptions sub JOIN hosted_sites sites ON sites.id=sub.hosted_site_id JOIN projects p ON p.id=sites.project_id JOIN leads l ON l.id=p.lead_id ORDER BY sub.updated_at DESC',
   stripe_events: 'SELECT event_id, event_type, object_id, object_type, amount, currency, payment_status, customer_id, customer_email, payment_link_id, metadata, payload_summary, status, received_at, processed_at FROM stripe_webhook_events ORDER BY received_at DESC',
@@ -531,6 +569,40 @@ route('POST', '/api/projects/:id/restore', async ({ env, params, body }) => {
   ]);
   return { ok: true };
 });
+// A "Pay now" button that goes to the client's OWN payment account. Fox Digital never handles that money.
+const CLIENT_PAY_LINK = /^https:\/\/(buy\.stripe\.com|donate\.stripe\.com|paypal\.me|www\.paypal\.com\/paypalme)\/[A-Za-z0-9_\-/.]{3,120}$/;
+const PAY_BLOCK = /<!-- pay:start -->[\s\S]*?<!-- pay:end -->\n?/;
+route('POST', '/api/projects/:id/payment-link', async ({ env, params, body }) => {
+  await notStopped(env);
+  const p = await getProject(env, params.id);
+  if (p.type !== 'website' || p.status === 'delivered') fail(409, 'Add the button to a website project before delivery');
+  const link = text(body.url, 'Payment link', { max: 200 });
+  if (link && !CLIENT_PAY_LINK.test(link)) fail(400, 'Use a Stripe Payment Link (https://buy.stripe.com/...) or PayPal.Me link from the client\'s own account');
+  if (link && body.confirm !== true) fail(400, 'Confirm that this link belongs to the client, not to Fox Digital');
+  const files = await projectFiles(env, p.id);
+  const index = files.find((f) => f.path === 'index.html') || fail(409, 'Build the website first');
+  const block = link ? `<!-- pay:start -->\n<section class="contact"><div class="wrap"><p><a class="button" href="${link}" rel="noopener">Pay now</a></p></div></section>\n<!-- pay:end -->\n` : '';
+  const html = index.content.replace(PAY_BLOCK, '').replace('</main>', () => `${block}</main>`);
+  if (block && !html.includes('<!-- pay:start -->')) fail(409, 'index.html has no </main> tag to place the button before');
+  await env.DB.batch([
+    ...snapshotStmts(env, p.id, 'Before payment button change', files),
+    q(env, "UPDATE deliverables SET content=?, updated_at=? WHERE project_id=? AND path='index.html'", html, now(), p.id),
+    q(env, "UPDATE projects SET status='built', qa_report=NULL, updated_at=? WHERE id=?", now(), p.id),
+    q(env, "UPDATE approvals SET status='superseded', decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending'", now(), p.id),
+    auditStmt(env, 'owner', link ? 'project.client_payment_link_added' : 'project.client_payment_link_removed', p.id),
+  ]);
+  return { ok: true };
+});
+route('POST', '/api/projects/:id/plan', async ({ env, params, body }) => {
+  await getProject(env, params.id);
+  const due = text(body.dueDate, 'Due date', { max: 10 });
+  if (due && !(/^\d{4}-\d{2}-\d{2}$/.test(due) && !Number.isNaN(Date.parse(due)))) fail(400, 'Use a date like 2027-01-31');
+  await env.DB.batch([
+    q(env, 'UPDATE projects SET priority=?, due_date=?, next_action=?, updated_at=? WHERE id=?', pick(body.priority, ['low', 'normal', 'high'], 'normal'), due || null, text(body.nextAction, 'Next action', { max: 200 }) || null, now(), params.id),
+    auditStmt(env, 'owner', 'project.planned', params.id),
+  ]);
+  return { ok: true };
+});
 // Live Discord changes are an explicit, confirmed owner action for an accepted customer.
 route('POST', '/api/projects/:id/provision', async ({ env, params, body }) => {
   await notStopped(env);
@@ -601,13 +673,15 @@ route('POST', '/api/hosting/:id/domain', async ({ env, params, body }) => {
     q(env, "UPDATE hosted_sites SET custom_domain=?,custom_domain_status='pending',updated_at=? WHERE id=?", domain, now(), site.id),
     auditStmt(env, 'owner', 'website.custom_domain_requested', site.id + ' ' + domain),
   ]);
-  return { ok: true, domain, instructions: 'In Cloudflare, open Workers & Pages > fox-digital > Settings > Domains & Routes > Add Custom Domain. Add this exact hostname to the fox-digital Worker. The domain must be an active zone in this Cloudflare account. After Cloudflare shows it as active, return here and activate the domain mapping.' };
+  const record = await domainRecord(env, site.id, domain);
+  return { ok: true, domain, record, instructions: `First the client adds a TXT record named ${record.name} with the value ${record.value}. Then: ` + 'In Cloudflare, open Workers & Pages > fox-digital > Settings > Domains & Routes > Add Custom Domain. Add this exact hostname to the fox-digital Worker. The domain must be an active zone in this Cloudflare account. After Cloudflare shows it as active, return here and activate the domain mapping.' };
 });
 route('POST', '/api/hosting/:id/domain/activate', async ({ env, params, body }) => {
   if (body.confirm !== true) fail(400, 'Confirm that Cloudflare has attached this hostname to the fox-digital Worker and its certificate is active');
   const site = await one(env, 'SELECT id,custom_domain,plan_code FROM hosted_sites WHERE id=?', params.id) || fail(404, 'Hosted website not found');
   if (!site.custom_domain) fail(409, 'Add a custom domain first');
   if (!['business','premium'].includes(site.plan_code)) fail(409, 'Custom domains require Business or Premium hosting');
+  await verifyDomain(env, site.id, site.custom_domain);
   await env.DB.batch([
     q(env, "UPDATE hosted_sites SET custom_domain_status='active',updated_at=? WHERE id=?", now(), site.id),
     auditStmt(env, 'owner', 'website.custom_domain_activated', site.id + ' ' + site.custom_domain),

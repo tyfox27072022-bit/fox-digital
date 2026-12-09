@@ -1,3 +1,4 @@
+import { domainRecord } from './domains.js';
 import { HOSTING_PLANS } from '../../../packages/shared/pricing.js';
 import { q, one, now, uid, sha256, fail, publicOrigin } from './lib.js';
 
@@ -14,7 +15,8 @@ export async function getPublicHostingSite(env, token) {
   if (!site) fail(404, 'This private hosting link is invalid or has expired.');
   const usage = await one(env, `SELECT COUNT(*) AS files,COALESCE(SUM(length(CAST(content AS BLOB))),0) AS bytes
     FROM deliverables WHERE project_id=(SELECT project_id FROM hosted_sites WHERE id=?)`, site.id);
-  return { site, plans: HOSTING_PLANS, usage: { files: usage?.files || 0, bytes: usage?.bytes || 0 } };
+  const domainCheck = site.custom_domain && site.custom_domain_status !== 'active' ? await domainRecord(env, site.id, site.custom_domain) : null;
+  return { site, domainCheck, plans: HOSTING_PLANS, usage: { files: usage?.files || 0, bytes: usage?.bytes || 0 } };
 }
 
 export async function createHostingCheckout(env, body, request) {

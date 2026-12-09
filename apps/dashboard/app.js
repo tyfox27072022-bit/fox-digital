@@ -46,10 +46,36 @@ const act = (label, fn, { cls = '', done, refresh = true } = {}) => h('button', 
   finally { b.disabled = false; }
 } }, label);
 
-const table = (cols, rows, empty = 'Nothing here yet.') => rows.length
-  ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, cols.map((c) => h('th', {}, c[0])))), h('tbody', {}, rows.map((r) => h('tr', {}, cols.map((c) => h('td', {}, c[1](r))))))))
-  : h('p', { class: 'muted' }, empty);
-const list = async (name) => (await api(`/api/list/${name}`)).rows;
+// Long tables get a search box and 25 rows per page.
+function table(cols, rows, empty = 'Nothing here yet.') {
+  if (!rows.length) return h('p', { class: 'muted' }, empty);
+  const trs = rows.map((r) => h('tr', {}, cols.map((c) => h('td', {}, c[1](r)))));
+  const body = h('tbody', {}, trs);
+  const grid = h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, cols.map((c) => h('th', {}, c[0])))), body));
+  if (rows.length <= 10) return grid;
+  let page = 0, found = trs;
+  const count = h('span', { class: 'muted' });
+  const show = () => {
+    const pages = Math.max(1, Math.ceil(found.length / 25));
+    page = Math.min(Math.max(page, 0), pages - 1);
+    body.replaceChildren(...found.slice(page * 25, page * 25 + 25));
+    count.textContent = `${found.length} found · page ${page + 1} of ${pages}`;
+  };
+  const search = h('input', { type: 'search', placeholder: 'Search or filter', 'aria-label': 'Search this table', oninput: () => { const term = search.value.trim().toLowerCase(); found = trs.filter((tr) => tr.textContent.toLowerCase().includes(term)); page = 0; show(); } });
+  const step = (label, by) => h('button', { class: 'ghost', type: 'button', onclick: () => { page += by; show(); } }, label);
+  show();
+  return h('div', {}, search, grid, h('div', { class: 'row' }, step('Previous', -1), step('Next', 1), count));
+}
+// Reads up to 1,000 rows, 100 at a time.
+const list = async (name) => {
+  const out = [];
+  for (let offset = 0; offset < 1000; offset += 100) {
+    const { rows } = await api(`/api/list/${name}?offset=${offset}`);
+    out.push(...rows);
+    if (rows.length < 100) break;
+  }
+  return out;
+};
 
 function field(label, name, { type = 'text', value = '', options, required } = {}) {
   let input;
@@ -130,6 +156,7 @@ async function leadPage(o, id) {
     !lead.customer_id && h('div', { class: 'row' }, act('Re-run auto-quote', () => api(`/api/leads/${id}/quote`, {}), { cls: 'ghost' })),
     !lead.customer_id && h('details', {}, h('summary', {}, 'Set a price by hand'), form([field('Service', 'code', { options: o.services.map((s) => [s.code, `${s.name} (${money(s.min)}–${money(s.max)})`]) }), field('Price in £', 'amount', { required: true })], 'Replace quote', async (v) => { await api(`/api/leads/${id}/quote`, { items: [{ code: v.code, amount: toPence(v.amount) }] }); await render(); })),
     h('h3', {}, 'Proposal text'), h('pre', {}, lead.proposal || 'Run the Research step to draft one.'), lead.proposal && act('Copy', () => copy(lead.proposal), { refresh: false, cls: 'ghost' }),
+    act('Export this person\'s data', async () => download(new Blob([JSON.stringify(await api(`/api/leads/${id}/export`), null, 2)], { type: 'application/json' }), `export-${id.slice(0, 8)}.json`), { refresh: false, cls: 'ghost' }),
     h('h3', {}, 'Project and status link'), h('div', { class: 'row' },
       project ? h('a', { class: 'button', href: `#project/${project.id}` }, `Open ${project.type} project`) : act('Create project', () => api(`/api/leads/${id}/project`, { type: 'website' })),
       act('New client status link', async () => { if (!confirm('This replaces any earlier link for this client. Continue?')) return false; const { token } = await api(`/api/leads/${id}/status-link`, {}); const url = `${(o.settings.site_url || location.origin).replace(/\/$/, '')}/status.html#${token}`; linkBox.replaceChildren(h('pre', {}, url)); }, { refresh: false, cls: 'ghost' })), linkBox,
@@ -146,7 +173,7 @@ async function pipeline() {
 }
 const customers = async () => table([['Business', (c) => h('a', { class: 'button', href: `#lead/${c.lead_id}` }, c.business_name)], ['Contact', (c) => c.contact_name || '–'], ['Email', (c) => c.email || '–'], ['Since', (c) => when(c.created_at)]], await list('customers'), 'Customers appear after you approve an accepted quote.');
 
-const projectTable = (rows) => table([['Project', (p) => h('a', { class: 'button', href: `#project/${p.id}` }, p.title)], ['Type', (p) => p.type], ['Status', (p) => pill(p.status)], ['Customer accepted', (p) => (p.customer_id ? 'Yes' : 'Not yet')], ['Updated', (p) => when(p.updated_at)]], rows, 'No projects yet.');
+const projectTable = (rows) => table([['Project', (p) => h('a', { class: 'button', href: `#project/${p.id}` }, p.title)], ['Type', (p) => p.type], ['Status', (p) => pill(p.status)], ['Customer accepted', (p) => (p.customer_id ? 'Yes' : 'Not yet')], ['Priority', (p) => p.priority || 'normal'], ['Due', (p) => p.due_date || '–'], ['Next action', (p) => p.next_action || '–'], ['Updated', (p) => when(p.updated_at)]], rows, 'No projects yet.');
 const projects = async () => projectTable(await list('projects'));
 const websitePage = async () => [h('p', { class: 'muted' }, 'Build, check and download website projects. Fully paid, delivered websites can be published on Fox Digital free-tier hosting.'), projectTable((await list('projects')).filter((p) => p.type === 'website'))];
 const hostingPage = async (o) => {
@@ -195,6 +222,8 @@ async function projectPage(o, id) {
     report && h('div', { class: 'card' }, h('strong', {}, report.passed ? 'QA passed' : 'QA failed'), [...report.errors.map((e) => h('p', {}, pill('failed'), ' ', e)), ...report.warnings.map((w) => h('p', {}, pill('pending'), ' ', w))]),
     index && [h('h3', {}, 'Preview'), h('iframe', { sandbox: '', title: 'Website preview', srcdoc: index.content.replace('<link rel="stylesheet" href="styles.css">', () => `<style>${css}</style>`) })],
     p.type === 'discord' && discordLive && !locked && [h('h3', {}, 'Live Discord setup'), form([field('Server (guild) ID', 'guildId', { value: p.guild_id || '', required: true }), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'confirm', required: true }), 'The server owner has authorised these changes')], 'Create roles and channels', async (v) => { const r = await api(`/api/projects/${id}/provision`, { guildId: v.guildId.trim(), confirm: v.confirm === 'on' }); toast(`Created ${r.created.length}. Remaining ${r.remaining}.`); })],
+    h('details', {}, h('summary', {}, 'Plan: priority, due date, next action'), form([field('Priority', 'priority', { options: [['low', 'Low'], ['normal', 'Normal'], ['high', 'High']], value: p.priority || 'normal' }), field('Due date', 'dueDate', { type: 'date', value: p.due_date || '' }), field('Next action', 'nextAction', { value: p.next_action || '' })], 'Save plan', async (v) => { await api(`/api/projects/${id}/plan`, v); toast('Saved'); await render(); })),
+    p.type === 'website' && !locked && files.length > 0 && h('details', {}, h('summary', {}, 'Client payment button'), h('p', { class: 'muted' }, 'Paste a payment link from the client\'s own Stripe or PayPal. Money goes straight to them. Leave empty to remove the button.'), form([field('Payment link', 'url', { type: 'url' }), h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'confirm' }), 'This link belongs to the client')], 'Save button', async (v) => { await api(`/api/projects/${id}/payment-link`, { url: v.url.trim(), confirm: v.confirm === 'on' }); toast('Saved. Run QA again.'); await render(); })),
     !locked && versions.length > 0 && h('details', {}, h('summary', {}, `Earlier versions (${versions.length})`), versions.map((v) => h('div', { class: 'row' }, h('span', {}, `${when(v.created_at)} · ${v.reason}`), act('Restore', async () => { if (!confirm('Replace the current files with this version? The current files are saved first.')) return false; await api(`/api/projects/${id}/restore`, { versionId: v.id, confirm: true }); }, { cls: 'ghost', done: 'Restored. Run QA again.' })))),
     h('h3', {}, 'Files'), files.map((f) => { const area = h('textarea', { class: 'code', 'aria-label': f.path, readonly: locked }, f.content); return h('details', {}, h('summary', {}, f.path), area, h('div', { class: 'row' }, !locked && act('Save file', () => api(`/api/projects/${id}/file`, { path: f.path, content: area.value }), { done: 'Saved. Run QA again.' }), act('Copy', () => copy(area.value), { refresh: false, cls: 'ghost' }))); })];
 }
@@ -207,7 +236,8 @@ async function marketing() {
 }
 
 async function support() {
-  return [h('p', { class: 'muted' }, 'Nothing is sent automatically. After approval, send from your own email.'), table([['Client', (m) => m.business_name], ['Direction', (m) => (m.direction === 'in' ? 'Received' : 'Reply')], ['Message', (m) => h('pre', {}, m.body)], ['Status', (m) => pill(m.status)], ['', (m) => m.status === 'approved' && m.email && h('a', { class: 'button', href: `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent('Fox Digital')}&body=${encodeURIComponent(m.body)}` }, 'Open in email')]], await list('messages'))];
+  return [h('h3', {}, 'Customer requests'), table([['When', (s) => when(s.created_at)], ['Client', (s) => `${s.business_name} · ${s.email}`], ['Message', (s) => h('pre', {}, s.message)], ['Status', (s) => pill(s.status)], ['', (s) => s.status === 'open' && h('div', { class: 'row' }, h('a', { class: 'button', href: `mailto:${encodeURIComponent(s.email)}?subject=${encodeURIComponent('Your Fox Digital request')}` }, 'Reply by email'), act('Close', () => api(`/api/support/${s.id}/close`, {}), { cls: 'ghost' }))]], await list('support'), 'No customer requests.'),
+    h('h3', {}, 'Messages'), h('p', { class: 'muted' }, 'Nothing is sent automatically. After approval, send from your own email.'), table([['Client', (m) => m.business_name], ['Direction', (m) => (m.direction === 'in' ? 'Received' : 'Reply')], ['Message', (m) => h('pre', {}, m.body)], ['Status', (m) => pill(m.status)], ['', (m) => m.status === 'approved' && m.email && h('a', { class: 'button', href: `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent('Fox Digital')}&body=${encodeURIComponent(m.body)}` }, 'Open in email')]], await list('messages'))];
 }
 
 async function finance(o) {

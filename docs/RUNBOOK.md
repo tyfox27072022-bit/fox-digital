@@ -42,7 +42,7 @@ Agents run fixed steps on a schedule. They draft quotes, replies, adverts, build
 Cloudflare Workers Builds deploys `main` automatically and **does not run database migrations**.
 1. Approve the release.
 2. Note the current Worker version ID (the rollback point) and a D1 Time Travel bookmark: `npx wrangler d1 time-travel info fox-digital`.
-3. Apply migrations first: `npx wrangler d1 migrations apply fox-digital --remote`. Pending on 8 December: 0013 to 0017. All only add things (check before running).
+3. Apply migrations first: `npx wrangler d1 migrations apply fox-digital --remote`. Pending: 0013 to 0018. All only add things (check before running).
 4. Merge to `main`.
 5. Check `/api/health`, sign in, send a test enquiry, check the logs.
 
@@ -50,7 +50,7 @@ Cloudflare Workers Builds deploys `main` automatically and **does not run databa
 - Code: `npx wrangler rollback <version-id>`.
 - Data: `npx wrangler d1 time-travel restore fox-digital --bookmark=<id>`. This overwrites everything after that point, including real orders. Check Stripe for payments made since.
 - Rehearse on `fox-digital-preview` before relying on it, and check how long Time Travel keeps history on your plan.
-- **Known gap:** production has migrations 0003 to 0007 that are not in `main`. A database built only from this repository would be missing those tables. Recover those files before any rebuild.
+- Migrations 0003 to 0007 were missing from `main`; copies from the Stripe branch are now in this branch.
 
 ## Incident or data breach
 1. Turn on emergency stop. 2. Rotate the affected secret (never `AUTH_PEPPER` without a plan: it breaks sign-in). 3. Write down what happened, when, and whose data. 4. A reportable personal data breach must go to the ICO within 72 hours. 5. Tell affected people if the risk to them is high.
