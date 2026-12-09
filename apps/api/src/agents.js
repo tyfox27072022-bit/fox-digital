@@ -327,7 +327,7 @@ export async function enqueueAgentSteps(env, names, scheduledAt) {
     const createdAt = new Date(Date.parse(at) + index).toISOString();
     await run(env, `INSERT OR IGNORE INTO agent_work_queue
       (id,dedupe_key,step_name,agent_code,status,attempts,max_attempts,available_at,created_at,updated_at,depends_on_id)
-      VALUES (?,?,?,?,'queued',0,3,?,?,?,?,?)`,
+      VALUES (?,?,?,?,'queued',0,3,?,?,?,?)`,
       uid(), dedupeKey, name, agent, at, createdAt, now(), previousId);
     const inserted = await one(env, 'SELECT id FROM agent_work_queue WHERE dedupe_key=?', dedupeKey);
     previousId = inserted?.id || previousId;
