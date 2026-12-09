@@ -54,7 +54,8 @@ test('specialist hand-offs wait for their prerequisite and skip when it fails', 
   await env.DB.prepare("UPDATE agent_work_queue SET status='failed',last_error='test prerequisite failure' WHERE step_name='finance'").run();
   const processed = await processAgentQueue(env, 'test');
   assert.equal(processed.status, 'idle');
-  snapshot = await agentQueueSnapshot(env);
+  const finalSnapshot = await agentQueueSnapshot(env);
+  assert.equal(finalSnapshot.counts.skipped, 1);
   const finalMarketingRow = await env.DB.prepare("SELECT status,last_error FROM agent_work_queue WHERE step_name='marketing'").first();
   assert.equal(finalMarketingRow.status, 'skipped');
   assert.match(finalMarketingRow.last_error, /prerequisite/);
