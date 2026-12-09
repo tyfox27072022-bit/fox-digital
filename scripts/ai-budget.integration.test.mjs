@@ -1,61 +1,102 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {
+  dailyLimit,
+  claimAiSlot,
+  finalizeReservation,
+  abandonReservation,
+} from "../apps/api/src/ai-quota.js";
 
-/**
- * Mirrors apps/api/src/ai-quota.js:
- * UPDATE ai_daily_quota SET used = used + 1 WHERE day=? AND used < limit
- * Success only when the conditional update applies (meta.changes).
- */
-function makeQuotaEnv(limit = 3) {
+function makeD1(limit = 3) {
   const quota = new Map();
-  const logs = [];
-  return {
+  const audit = new Map();
+  const env = {
     AI_DAILY_LIMIT: String(limit),
-    quota,
-    logs,
-    async claimAiSlot() {
-      const day = new Date().toISOString().slice(0, 10);
-      const lim = Number(this.AI_DAILY_LIMIT) || 40;
-      if (!quota.has(day)) quota.set(day, 0);
-      const used = quota.get(day);
-      // Conditional update: only if used < limit
-      if (!(used < lim)) return { ok: false, reservationId: null, changes: 0 };
-      quota.set(day, used + 1);
-      const reservationId = crypto.randomUUID();
-      logs.push({ id: reservationId, action: "ai.reserve", day });
-      return { ok: true, reservationId, changes: 1 };
-    },
-    used() {
-      const day = new Date().toISOString().slice(0, 10);
-      return quota.get(day) || 0;
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                if (sql.startsWith("INSERT OR IGNORE INTO ai_daily_quota")) {
+                  const [day] = args;
+                  if (!quota.has(day)) quota.set(day, 0);
+                  return { meta: { changes: 1 } };
+                }
+                if (sql.startsWith("UPDATE ai_daily_quota SET used = used + 1")) {
+                  const [, day, max] = args;
+                  const used = quota.get(day) || 0;
+                  if (used >= max) return { meta: { changes: 0 } };
+                  quota.set(day, used + 1);
+                  return { meta: { changes: 1 } };
+                }
+                if (sql.startsWith("INSERT INTO audit_logs")) {
+                  const [id, actor, action, detail, createdAt] = args;
+                  audit.set(id, { id, actor, action, detail, createdAt });
+                  return { meta: { changes: 1 } };
+                }
+                if (sql.startsWith("UPDATE audit_logs SET action")) {
+                  const [action, detail, id] = args;
+                  const row = audit.get(id);
+                  if (row?.actor === "ai" && row.action === "ai.reserve") {
+                    Object.assign(row, { action, detail });
+                    return { meta: { changes: 1 } };
+                  }
+                  return { meta: { changes: 0 } };
+                }
+                if (sql.startsWith("UPDATE audit_logs SET detail")) {
+                  const [detail, id] = args;
+                  const row = audit.get(id);
+                  if (row?.actor === "ai" && row.action === "ai.reserve") {
+                    row.detail = detail;
+                    return { meta: { changes: 1 } };
+                  }
+                  return { meta: { changes: 0 } };
+                }
+                throw new Error("Unexpected SQL: " + sql);
+              },
+              async first() {
+                throw new Error("Unexpected first(): " + sql);
+              },
+            };
+          },
+        };
+      },
     },
   };
+  return { env, quota, audit };
 }
 
-test("conditional UPDATE cannot exceed daily limit", async () => {
-  const env = makeQuotaEnv(2);
-  const a = await env.claimAiSlot();
-  const b = await env.claimAiSlot();
-  const c = await env.claimAiSlot();
-  assert.equal(a.ok, true);
-  assert.equal(b.ok, true);
-  assert.equal(c.ok, false);
-  assert.equal(env.used(), 2);
+test("daily limit uses configured cap", () => {
+  assert.equal(dailyLimit({ AI_DAILY_LIMIT: "7" }), 7);
+  assert.equal(dailyLimit({ AI_DAILY_LIMIT: "0" }), 40);
 });
 
-test("sequential burst never exceeds limit", async () => {
-  const env = makeQuotaEnv(10);
-  let ok = 0;
-  for (let i = 0; i < 50; i++) {
-    if ((await env.claimAiSlot()).ok) ok++;
-  }
-  assert.equal(ok, 10);
-  assert.equal(env.used(), 10);
-});
-
-test("interleaved concurrent claims still respect limit", async () => {
-  const env = makeQuotaEnv(5);
-  const results = await Promise.all(Array.from({ length: 20 }, () => env.claimAiSlot()));
+test("actual quota module never reserves more than its daily cap under concurrent claims", async () => {
+  const { env, quota, audit } = makeD1(5);
+  const results = await Promise.all(Array.from({ length: 30 }, () => claimAiSlot(env)));
   assert.equal(results.filter((r) => r.ok).length, 5);
-  assert.equal(env.used(), 5);
+  const day = new Date().toISOString().slice(0, 10);
+  assert.equal(quota.get(day), 5);
+  assert.equal(audit.size, 5);
+});
+
+test("actual quota reservation is finalized with provider details", async () => {
+  const { env, audit } = makeD1(1);
+  const claim = await claimAiSlot(env);
+  assert.equal(claim.ok, true);
+  await finalizeReservation(env, claim.reservationId, "groq", "test-model");
+  assert.equal(audit.get(claim.reservationId).action, "ai.call");
+  assert.equal(audit.get(claim.reservationId).detail, "ok:groq:test-model");
+});
+
+test("failed provider reservation is recorded as abandoned and stays consumed", async () => {
+  const { env, audit, quota } = makeD1(1);
+  const claim = await claimAiSlot(env);
+  await abandonReservation(env, claim.reservationId, "provider unavailable");
+  assert.match(audit.get(claim.reservationId).detail, /^abandoned:/);
+  const second = await claimAiSlot(env);
+  assert.equal(second.ok, false);
+  const day = new Date().toISOString().slice(0, 10);
+  assert.equal(quota.get(day), 1);
 });

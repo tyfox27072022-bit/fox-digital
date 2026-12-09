@@ -1,6 +1,6 @@
 // AI provider router. Every billable provider is opt-in and requires an explicit Worker setting.
 // Keep ALLOW_CLOUDFLARE_AI and ALLOW_PAID_AI unset/0 until the owner authorizes spend.
-import { one, audit } from './lib.js';
+import { one } from './lib.js';
 import {
   dailyLimit,
   claimAiSlot,
@@ -91,42 +91,64 @@ export async function askDetailed(env, task, brief, properties) {
   if ((await one(env, "SELECT value FROM settings WHERE key='emergency_stop'"))?.value === '1') {
     return { output: null, provider: null, reason: 'Emergency stop is on.' };
   }
-  // No provider contact until this returns ok.
-  const claim = await claimAiSlot(env);
-  if (!claim.ok) {
-    return { output: null, provider: null, reason: 'The daily AI call limit has been reached.' };
-  }
+
+  // Check provider availability before reserving quota. A disabled/unconfigured
+  // provider set must not consume the daily allowance without making a request.
   const available = providers(env);
   if (!available.length) {
-    await abandonReservation(env, claim.reservationId, 'no providers');
     return {
       output: null,
       provider: null,
-      reason: paidAiAllowed(env)
-        ? 'No AI provider is configured. Add a Cloudflare AI binding or enable external providers with API secrets.'
-        : 'No free AI provider is configured. Cloudflare Workers AI binding is required unless ALLOW_PAID_AI=1 is set.',
+      reason: 'No AI provider is enabled. Provider calls remain disabled until the owner explicitly authorizes a provider.',
     };
   }
+
   const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: `${task}\n\nBRIEF:\n${JSON.stringify(brief)}` }];
   const failures = [];
+
+  // Each provider attempt gets its own quota reservation. A fallback call is a
+  // separate outbound request and must consume a separate slot.
   for (const provider of available) {
     if ((provider.id === 'cloudflare' && !cloudflareAiAllowed(env)) || (provider.id !== 'cloudflare' && provider.paid && !paidAiAllowed(env))) {
-      failures.push(`${provider.id}: paid provider blocked (ALLOW_PAID_AI is not set)`);
       continue;
     }
+
+    const claim = await claimAiSlot(env);
+    if (!claim.ok) {
+      return { output: null, provider: null, reason: 'The daily AI provider-call limit has been reached.' };
+    }
+
+    let output;
     try {
-      const output = await requestProvider(env, provider, messages, properties);
-      if (!output || typeof output !== 'object' || Array.isArray(output)) throw new Error('Provider returned invalid JSON data');
-      await finalizeReservation(env, claim.reservationId, provider.id, provider.model);
-      return { output, provider: provider.id, model: provider.model };
+      output = await requestProvider(env, provider, messages, properties);
+      if (!output || typeof output !== 'object' || Array.isArray(output)) {
+        throw new Error('Provider returned invalid JSON data');
+      }
     } catch (e) {
       const reason = String(e?.message || 'provider failed').slice(0, 220);
       failures.push(`${provider.id}: ${reason}`);
-      await audit(env, 'ai_provider', 'ai.provider_failed', `${provider.id}: ${reason}`);
+      try {
+        await abandonReservation(env, claim.reservationId, reason);
+      } catch (auditError) {
+        // If reservation accounting fails, stop rather than attempting another
+        // provider without a reliable record of the first outbound request.
+        failures.push(`quota audit failed: ${String(auditError?.message || 'unknown error').slice(0, 120)}`);
+        return { output: null, provider: null, reason: failures.join(' | ') };
+      }
+      continue;
     }
+
+    try {
+      await finalizeReservation(env, claim.reservationId, provider.id, provider.model);
+    } catch (auditError) {
+      // The provider has already returned a result. Never call a fallback just
+      // because its audit update failed; that could create a second billable call.
+      failures.push(`reservation finalization failed: ${String(auditError?.message || 'unknown error').slice(0, 120)}`);
+    }
+    return { output, provider: provider.id, model: provider.model };
   }
-  await abandonReservation(env, claim.reservationId, failures.join(' | ') || 'all providers failed');
-  return { output: null, provider: null, reason: failures.join(' | ') || 'All AI providers failed.' };
+
+  return { output: null, provider: null, reason: failures.join(' | ') || 'All providers failed.' };
 }
 
 export async function ask(env, task, brief, properties) {
