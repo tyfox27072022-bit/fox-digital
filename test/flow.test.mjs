@@ -261,6 +261,8 @@ test('pricing, quotes, ads, QA and cron config agree', () => {
 
 test('free AI writing: used when safe, rejected when it invents, falls back when failing', async () => {
   const env = makeEnv();
+  // Explicitly opt this isolated mock-provider test into the guarded AI path.
+  env.ALLOW_CLOUDFLARE_AI = '1';
   let mode = 'good', calls = 0;
   env.AI = { run: async (model, input) => {
     calls++;
