@@ -2,99 +2,133 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 /**
- * Simulates recoverable accounting refund protocol:
- * claim row (PK) → capacity UPDATE → payment INSERT → ledgered
- * Crash between capacity and payment leaves status=claimed; recovery completes or releases.
+ * Model of the D1 protocol:
+ * claim → atomic [capacity UPDATE + claimed→reserved] → payment row → ledgered.
+ * D1 batch commits both reservation statements or neither.
  */
-function makeStore() {
-  let accounting_refunded = 0;
-  const collected = 1000;
+function makeStore(collected = 1000) {
+  let refunded = 0;
   const claims = new Map();
   const payments = new Map();
   return {
-    collected,
-    get refunded() {
-      return accounting_refunded;
-    },
-    insertClaim(id, amount) {
+    get refunded() { return refunded; },
+    get payments() { return payments; },
+    insertClaim(id, invoiceId, amount) {
       if (claims.has(id)) return false;
-      claims.set(id, { amount, status: "claimed" });
+      claims.set(id, { invoiceId, amount, status: "claimed" });
       return true;
     },
-    claimCapacity(amount) {
-      if (accounting_refunded + amount <= collected) {
-        accounting_refunded += amount;
-        return true;
+    reserveAtomically(id) {
+      const c = claims.get(id);
+      if (!c || c.status !== "claimed") return false;
+      if (refunded + c.amount > collected) {
+        c.status = "released";
+        return false;
       }
-      return false;
+      // Represents the two statements inside one D1 transaction.
+      refunded += c.amount;
+      c.status = "reserved";
+      return true;
     },
-    releaseCapacity(amount) {
-      accounting_refunded = Math.max(0, accounting_refunded - amount);
+    release(id) {
+      const c = claims.get(id);
+      if (!c || c.status !== "reserved") return false;
+      refunded -= c.amount;
+      c.status = "released";
+      return true;
     },
-    insertPayment(id, amount) {
+    insertPayment(id) {
       if (payments.has(id)) throw new Error("duplicate payment id");
-      payments.set(id, -amount);
-    },
-    hasPayment(id) {
-      return payments.has(id);
+      const c = claims.get(id);
+      if (!c || c.status !== "reserved") throw new Error("capacity not reserved");
+      payments.set(id, { amount: -c.amount });
     },
     markLedgered(id) {
       const c = claims.get(id);
       if (c) c.status = "ledgered";
     },
-    markReleased(id) {
-      const c = claims.get(id);
-      if (c) c.status = "released";
-    },
-    claimStatus(id) {
-      return claims.get(id)?.status;
-    },
+    status(id) { return claims.get(id)?.status; },
+    claim(id) { return claims.get(id); },
   };
 }
 
-function recover(store, id, amount) {
-  if (store.hasPayment(id)) {
+function recover(store, id) {
+  const c = store.claim(id);
+  if (!c) throw new Error("missing claim");
+  if (store.payments.has(id)) {
     store.markLedgered(id);
     return "ledgered";
   }
-  try {
-    store.insertPayment(id, amount);
-    store.markLedgered(id);
-    return "completed";
-  } catch {
-    store.releaseCapacity(amount);
-    store.markReleased(id);
-    return "released";
+  if (c.status === "claimed") {
+    if (!store.reserveAtomically(id)) return "released";
   }
+  if (store.status(id) !== "reserved") return store.status(id);
+  store.insertPayment(id);
+  store.markLedgered(id);
+  return "completed";
 }
 
-test("crash after capacity before payment: recovery completes ledger", () => {
+test("crash after claim creation but before reservation: retry reserves before ledgering", () => {
   const s = makeStore();
-  assert.equal(s.insertClaim("refund-a", 400), true);
-  assert.equal(s.claimCapacity(400), true);
-  // crash — no payment yet
-  assert.equal(s.hasPayment("refund-a"), false);
-  assert.equal(recover(s, "refund-a", 400), "completed");
-  assert.equal(s.hasPayment("refund-a"), true);
-  assert.equal(s.claimStatus("refund-a"), "ledgered");
+  s.insertClaim("refund-a", "invoice-a", 400);
+  assert.equal(s.refunded, 0);
+  assert.equal(s.status("refund-a"), "claimed");
+  assert.equal(recover(s, "refund-a"), "completed");
   assert.equal(s.refunded, 400);
+  assert.equal(s.payments.has("refund-a"), true);
+  assert.equal(s.status("refund-a"), "ledgered");
 });
 
-test("capacity denied releases claim without payment", () => {
+test("crash after atomic reservation but before payment: recovery completes without reserving twice", () => {
   const s = makeStore();
-  s.insertClaim("refund-a", 600);
-  s.claimCapacity(600);
-  s.insertPayment("refund-a", 600);
-  s.markLedgered("refund-a");
-  assert.equal(s.insertClaim("refund-b", 600), true);
-  assert.equal(s.claimCapacity(600), false);
-  s.markReleased("refund-b");
-  assert.equal(s.refunded, 600);
-  assert.equal(s.hasPayment("refund-b"), false);
+  s.insertClaim("refund-a", "invoice-a", 400);
+  assert.equal(s.reserveAtomically("refund-a"), true);
+  // Crash here: capacity is reserved, payment row is absent.
+  assert.equal(s.refunded, 400);
+  assert.equal(s.status("refund-a"), "reserved");
+  assert.equal(recover(s, "refund-a"), "completed");
+  assert.equal(s.refunded, 400);
+  assert.equal(s.payments.has("refund-a"), true);
+  assert.equal(s.status("refund-a"), "ledgered");
 });
 
-test("duplicate payment id is rejected (PK uniqueness)", () => {
+test("crash after payment insert but before ledgered marker is idempotently repaired", () => {
   const s = makeStore();
-  s.insertPayment("refund-x", 100);
-  assert.throws(() => s.insertPayment("refund-x", 100));
+  s.insertClaim("refund-a", "invoice-a", 300);
+  s.reserveAtomically("refund-a");
+  s.insertPayment("refund-a");
+  // Retry sees the durable payment marker and must not reserve again.
+  assert.equal(recover(s, "refund-a"), "ledgered");
+  assert.equal(s.refunded, 300);
+  assert.equal(s.payments.size, 1);
+});
+
+test("two different approvals cannot reserve more than the collected balance", () => {
+  const s = makeStore(1000);
+  s.insertClaim("refund-a", "invoice-a", 700);
+  s.insertClaim("refund-b", "invoice-a", 700);
+  assert.equal(s.reserveAtomically("refund-a"), true);
+  assert.equal(s.reserveAtomically("refund-b"), false);
+  assert.equal(s.refunded, 700);
+  assert.equal(s.status("refund-b"), "released");
+  assert.equal(s.payments.size, 0);
+});
+
+test("failed ledger insertion releases reserved capacity exactly once", () => {
+  const s = makeStore();
+  s.insertClaim("refund-a", "invoice-a", 450);
+  s.reserveAtomically("refund-a");
+  assert.equal(s.release("refund-a"), true);
+  assert.equal(s.release("refund-a"), false);
+  assert.equal(s.refunded, 0);
+  assert.equal(s.status("refund-a"), "released");
+});
+
+test("repeated recovery after completion never double-counts", () => {
+  const s = makeStore();
+  s.insertClaim("refund-a", "invoice-a", 200);
+  assert.equal(recover(s, "refund-a"), "completed");
+  assert.equal(recover(s, "refund-a"), "ledgered");
+  assert.equal(s.refunded, 200);
+  assert.equal(s.payments.size, 1);
 });
