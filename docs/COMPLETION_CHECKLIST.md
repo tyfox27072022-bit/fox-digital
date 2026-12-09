@@ -39,7 +39,7 @@ This is the working delivery checklist for Fox Digital. Items are only marked co
 - [ ] Complete full checkout failure, refund, dispute and reconciliation testing.
 
 ## 5. AI builders and service delivery
-- [~] Website, landing, Discord, automation and maintenance project types have builders/scaffolds.
+- [x] Discord has been retired as a service; new projects are limited to active offerings.
 - [x] Automation intake requirements are preserved in a client brief and implementation plan.
 - [x] Automation starter scaffold does not send unapproved outbound email.
 - [x] Website services other than landing pages build separate pages; QA checks every page and page link.
