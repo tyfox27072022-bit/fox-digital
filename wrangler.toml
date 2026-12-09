@@ -36,3 +36,28 @@ crons = ["0,7,14,21,28 */6 * * *"]
 
 [observability]
 enabled = true
+
+
+# Isolated Workers Preview configuration. Never bind Preview requests to production data.
+[previews.vars]
+ENVIRONMENT = "preview"
+ALLOWED_ORIGINS = ""
+PBKDF2_ITERATIONS = "100000"
+AI_DAILY_LIMIT = "40"
+DISCORD_APPLICATION_ID = "1577410415586189462"
+DISCORD_PUBLIC_KEY = "05fda6e3509002d00632e76a736581436c2760f6db893e36ff7257b43688536c"
+ALLOW_PAID_AI = "0"
+EXTERNAL_AI_ENABLED = "0"
+ALLOW_CLOUDFLARE_AI = "0"
+
+[previews.ai]
+binding = "AI"
+
+[[previews.d1_databases]]
+binding = "DB"
+database_name = "fox-digital-preview"
+database_id = "3f649b5b-5967-4184-9268-424b03d4116e"
+migrations_dir = "apps/api/migrations"
+
+[previews.observability]
+enabled = false
