@@ -74,9 +74,6 @@ const EFFECTS = {
     if (!r.meta.changes) fail(409, 'Invoice is not a draft');
   },
 
-  async spend(env, a) {
-    await run(env, "UPDATE expenses SET status='approved' WHERE id=?", a.ref_id);
-  },
 
   async setting_change(env, a) {
     const { changes } = JSON.parse(a.payload);
