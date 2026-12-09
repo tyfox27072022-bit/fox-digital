@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { askDetailed, providers, paidAiAllowed, cloudflareAiAllowed } from "../apps/api/src/ai.js";
+import { askDetailed, providers, paidAiAllowed, cloudflareAiAllowed, dailyLimit } from "../apps/api/src/ai.js";
 
 function makeQuotaEnv({ limit = 3, failFinalize = false } = {}) {
   const quota = new Map();
@@ -200,4 +200,32 @@ test("a successful provider is never retried if its audit finalization fails", a
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test("an explicit zero daily limit disables every provider call", async () => {
+  const { env, quota } = makeQuotaEnv({ limit: 0 });
+  assert.equal(dailyLimit(env), 0);
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    throw new Error("Provider must not be called when the limit is zero");
+  };
+  try {
+    const result = await askDetailed(env, "test", {}, { text: { type: "string" } });
+    assert.equal(result.output, null);
+    assert.match(result.reason, /daily AI provider-call limit/);
+    assert.equal(calls, 0);
+    assert.equal(quota.get(new Date().toISOString().slice(0, 10)), 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("unset and invalid daily limits use the safe default while zero remains valid", () => {
+  assert.equal(dailyLimit({}), 40);
+  assert.equal(dailyLimit({ AI_DAILY_LIMIT: "" }), 40);
+  assert.equal(dailyLimit({ AI_DAILY_LIMIT: "not-a-number" }), 40);
+  assert.equal(dailyLimit({ AI_DAILY_LIMIT: "0" }), 0);
 });
