@@ -376,6 +376,22 @@ test('Stripe webhook: signature verification, timestamp tolerance and idempotent
   assert.equal(unauthorized.status, 401);
   const api = await owner(env);
   assert.equal((await api.rows('stripe_events')).length, 1);
+
+  // Refund webhooks are deliberately ignored: Fox Digital must not create
+  // refund ledger entries or store refund events as accounting activity.
+  const refundEvent = {
+    id: 'evt_fox_refund_ignored', object: 'event', type: 'charge.refunded', livemode: true,
+    data: { object: { id: 'ch_refund_test', object: 'charge', amount: 7500, amount_refunded: 7500, currency: 'gbp' } },
+  };
+  const refundRaw = JSON.stringify(refundEvent);
+  const refundSignature = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${timestamp}.${refundRaw}`)))]
+    .map((b) => b.toString(16).padStart(2, '0')).join('');
+  const ignored = await worker.fetch(new Request('https://api.example/api/stripe/webhook', {
+    method: 'POST', headers: { 'stripe-signature': `t=${timestamp},v1=${refundSignature}`, 'content-type': 'application/json' }, body: refundRaw,
+  }), env);
+  assert.equal(ignored.status, 200);
+  assert.deepEqual(await ignored.json(), { received: true, ignored: true });
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM stripe_webhook_events').first()).n, 1);
 });
 
 import { buildCheckoutParams } from '../apps/api/src/checkout.js';
