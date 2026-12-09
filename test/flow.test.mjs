@@ -121,6 +121,13 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   assert.equal((await api('GET', '/api/overview')).finance.revenue, quote.total, 'refunds are disabled and never change the ledger');
   assert.equal((await api.rows('approvals')).some((a) => a.type === 'refund' && a.status === 'pending'), false);
 
+  // Defense in depth: even a stale or manually inserted refund approval cannot be approved.
+  const blockedRefundApproval = 'blocked-refund-policy-test';
+  await env.DB.prepare("INSERT INTO approvals (id,type,ref_id,title,payload,created_at) VALUES (?,?,?,?,?,?)")
+    .bind(blockedRefundApproval, 'refund', final.id, 'Forbidden refund', JSON.stringify({ amount: 1000 }), new Date().toISOString()).run();
+  await api('POST', `/api/approvals/${blockedRefundApproval}`, { approve: true }, 403);
+  assert.equal((await api.rows('approvals')).find((a) => a.id === blockedRefundApproval).status, 'pending');
+
   const expense = await api('POST', '/api/expenses', { description: 'Autonomy policy test', amount: 1000 });
   assert.ok(expense.id);
   await api.approve('spend', {}, 403);
