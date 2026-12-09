@@ -46,9 +46,9 @@ test('specialist hand-offs wait for their prerequisite and skip when it fails', 
   const env = envWithDb();
   await enqueueAgentSteps(env, ['finance', 'marketing'], '2026-12-09T06:00:00.000Z');
   let snapshot = await agentQueueSnapshot(env);
-  const marketing = snapshot.recent.find((task) => task.step_name === 'marketing');
-  const finance = snapshot.recent.find((task) => task.step_name === 'finance');
-  assert.equal(marketing.depends_on_id, undefined); // queue snapshot is intentionally a public-safe projection
+  const marketingRow = await env.DB.prepare("SELECT depends_on_id FROM agent_work_queue WHERE step_name='marketing'").first();
+  const financeRow = await env.DB.prepare("SELECT id FROM agent_work_queue WHERE step_name='finance'").first();
+  assert.equal(marketingRow.depends_on_id, financeRow.id);
 
   await env.DB.prepare("UPDATE agent_work_queue SET status='failed',last_error='test prerequisite failure' WHERE step_name='finance'").run();
   const processed = await processAgentQueue(env, 'test');
