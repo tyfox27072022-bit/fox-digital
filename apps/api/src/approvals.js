@@ -21,39 +21,70 @@ async function syncInvoiceRefundStatus(env, invoiceId) {
 }
 
 /**
- * Finish a claim that reserved capacity but may be missing the payments row
- * (Worker crash between capacity UPDATE and payment INSERT).
+ * Atomically reserve invoice refund capacity and advance the operation claim.
+ * D1 batch is transactional: a crash cannot leave the invoice incremented while
+ * the claim still says merely "claimed".
  */
-async function completeOrReleaseClaim(env, paymentId, invoiceId, amount, reference) {
+async function reserveRefundClaim(env, paymentId, invoiceId, amount) {
+  const results = await env.DB.batch([
+    q(env,
+      `UPDATE invoices
+       SET accounting_refunded = accounting_refunded + ?
+       WHERE id = ?
+         AND EXISTS (
+           SELECT 1 FROM accounting_refund_claims
+           WHERE payment_id = ? AND invoice_id = ? AND amount = ? AND status = 'claimed'
+         )
+         AND accounting_refunded + ? <= (
+           SELECT COALESCE(SUM(amount), 0) FROM payments WHERE invoice_id = ? AND amount > 0
+         )`,
+      amount, invoiceId, paymentId, invoiceId, amount, amount, invoiceId,
+    ),
+    q(env,
+      `UPDATE accounting_refund_claims
+       SET status = CASE WHEN changes() = 1 THEN 'reserved' ELSE 'released' END
+       WHERE payment_id = ? AND status = 'claimed'`,
+      paymentId,
+    ),
+  ]);
+  return Number(results?.[0]?.meta?.changes || 0) === 1;
+}
+
+/** Complete only claims whose capacity has definitely been reserved. */
+async function completeReservedRefundClaim(env, paymentId, invoiceId, amount, reference) {
   const pay = await one(env, 'SELECT id FROM payments WHERE id=?', paymentId);
   if (pay) {
-    await run(env, "UPDATE accounting_refund_claims SET status='ledgered' WHERE payment_id=? AND status='claimed'", paymentId);
+    await run(env, "UPDATE accounting_refund_claims SET status='ledgered' WHERE payment_id=? AND status IN ('claimed','reserved')", paymentId);
     await syncInvoiceRefundStatus(env, invoiceId);
     return;
   }
-  // Capacity was taken; write ledger row. payments.id is PRIMARY KEY → unique.
+
+  const claim = await one(env, 'SELECT status, invoice_id, amount FROM accounting_refund_claims WHERE payment_id=?', paymentId);
+  if (!claim || claim.status !== 'reserved' || claim.invoice_id !== invoiceId || Number(claim.amount) !== amount) {
+    throw new Error('Refund claim has no matching reserved capacity');
+  }
+
   try {
     await run(
       env,
       "INSERT INTO payments (id, invoice_id, amount, method, reference, created_at) VALUES (?,?,?,'accounting_refund',?,?)",
-      paymentId,
-      invoiceId,
-      -amount,
-      `accounting_only:${String(reference || '').slice(0, 100)}`,
-      now(),
+      paymentId, invoiceId, -amount,
+      `accounting_only:${String(reference || '').slice(0, 100)}`, now(),
     );
-    await run(env, "UPDATE accounting_refund_claims SET status='ledgered' WHERE payment_id=?", paymentId);
+    await run(env, "UPDATE accounting_refund_claims SET status='ledgered' WHERE payment_id=? AND status='reserved'", paymentId);
     await syncInvoiceRefundStatus(env, invoiceId);
   } catch (e) {
-    // Cannot ledger — release capacity and mark claim released so capacity is not stuck forever.
-    await run(
-      env,
-      'UPDATE invoices SET accounting_refunded = accounting_refunded - ? WHERE id = ? AND accounting_refunded >= ?',
-      amount,
-      invoiceId,
-      amount,
-    );
-    await run(env, "UPDATE accounting_refund_claims SET status='released' WHERE payment_id=?", paymentId);
+    // If another retry completed the ledger insert, preserve the reservation.
+    if (await one(env, 'SELECT id FROM payments WHERE id=?', paymentId)) {
+      await run(env, "UPDATE accounting_refund_claims SET status='ledgered' WHERE payment_id=?", paymentId);
+      await syncInvoiceRefundStatus(env, invoiceId);
+      return;
+    }
+    // Release the reservation and claim state in one D1 transaction.
+    await env.DB.batch([
+      q(env, 'UPDATE invoices SET accounting_refunded = accounting_refunded - ? WHERE id = ? AND accounting_refunded >= ? AND EXISTS (SELECT 1 FROM accounting_refund_claims WHERE payment_id=? AND status=\'reserved\')', amount, invoiceId, amount, paymentId),
+      q(env, "UPDATE accounting_refund_claims SET status='released' WHERE payment_id=? AND status='reserved' AND changes()=1", paymentId),
+    ]);
     throw e;
   }
 }
@@ -132,87 +163,67 @@ const EFFECTS = {
     const { amount, reference } = JSON.parse(a.payload);
     if (!Number.isInteger(amount) || amount <= 0) fail(400, 'Refund amount must be a positive integer of pence');
     const paymentId = `refund-${a.id}`;
-    const refNote = `accounting_only:${String(reference || '').slice(0, 100)}`;
 
-    const existingPay = await one(env, 'SELECT id FROM payments WHERE id=?', paymentId);
-    if (existingPay) {
-      await run(env, "UPDATE accounting_refund_claims SET status='ledgered' WHERE payment_id=? AND status='claimed'", paymentId);
+    // A payment row is the durable completion marker, including a crash after
+    // INSERT but before the claim status update.
+    if (await one(env, 'SELECT id FROM payments WHERE id=?', paymentId)) {
+      await run(env, "UPDATE accounting_refund_claims SET status='ledgered' WHERE payment_id=?", paymentId);
       await syncInvoiceRefundStatus(env, a.ref_id);
       return;
     }
 
-    const existingClaim = await one(env, 'SELECT * FROM accounting_refund_claims WHERE payment_id=?', paymentId);
-    if (existingClaim) {
-      if (existingClaim.status === 'ledgered') {
+    let claim = await one(env, 'SELECT * FROM accounting_refund_claims WHERE payment_id=?', paymentId);
+    if (claim && (claim.invoice_id !== a.ref_id || Number(claim.amount) !== amount)) {
+      fail(409, 'This refund approval already has a different recorded amount or invoice');
+    }
+    if (claim?.status === 'ledgered') {
+      await syncInvoiceRefundStatus(env, a.ref_id);
+      return;
+    }
+    if (claim?.status === 'reserved') {
+      await completeReservedRefundClaim(env, paymentId, a.ref_id, amount, reference);
+      return;
+    }
+
+    if (!claim) {
+      await run(
+        env,
+        "INSERT OR IGNORE INTO accounting_refund_claims (payment_id, invoice_id, amount, status, created_at) VALUES (?,?,?,'claimed',?)",
+        paymentId, a.ref_id, amount, now(),
+      );
+      claim = await one(env, 'SELECT * FROM accounting_refund_claims WHERE payment_id=?', paymentId);
+    } else if (claim.status === 'released') {
+      await run(env, "UPDATE accounting_refund_claims SET status='claimed' WHERE payment_id=? AND status='released'", paymentId);
+      claim = await one(env, 'SELECT * FROM accounting_refund_claims WHERE payment_id=?', paymentId);
+    }
+
+    if (!claim) throw new Error('Unable to create refund claim');
+    if (claim.status === 'ledgered') {
+      await syncInvoiceRefundStatus(env, a.ref_id);
+      return;
+    }
+    if (claim.status === 'reserved') {
+      await completeReservedRefundClaim(env, paymentId, a.ref_id, amount, reference);
+      return;
+    }
+    if (claim.status !== 'claimed') fail(409, 'Refund claim is not eligible for reservation');
+
+    // The capacity increment and claimed→reserved transition are one D1 batch.
+    const reserved = await reserveRefundClaim(env, paymentId, a.ref_id, amount);
+    if (!reserved) {
+      const latest = await one(env, 'SELECT status FROM accounting_refund_claims WHERE payment_id=?', paymentId);
+      if (latest?.status === 'reserved') {
+        await completeReservedRefundClaim(env, paymentId, a.ref_id, amount, reference);
+        return;
+      }
+      if (latest?.status === 'ledgered' || await one(env, 'SELECT id FROM payments WHERE id=?', paymentId)) {
         await syncInvoiceRefundStatus(env, a.ref_id);
         return;
       }
-      if (existingClaim.status === 'claimed') {
-        await completeOrReleaseClaim(env, paymentId, a.ref_id, Number(existingClaim.amount), reference);
-        return;
-      }
-      // released — fall through to a fresh attempt only if capacity available
-    }
-
-    // 1) Reserve unique operation id (no capacity yet).
-    const claimIns = await run(
-      env,
-      "INSERT OR IGNORE INTO accounting_refund_claims (payment_id, invoice_id, amount, status, created_at) VALUES (?,?,?,'claimed',?)",
-      paymentId,
-      a.ref_id,
-      amount,
-      now(),
-    );
-    if (!claimIns?.meta?.changes) {
-      // Lost race on same payment_id — recover that claim.
-      const again = await one(env, 'SELECT * FROM accounting_refund_claims WHERE payment_id=?', paymentId);
-      if (again?.status === 'claimed') {
-        await completeOrReleaseClaim(env, paymentId, a.ref_id, Number(again.amount), reference);
-        return;
-      }
-      if (again?.status === 'ledgered' || (await one(env, 'SELECT id FROM payments WHERE id=?', paymentId))) {
-        await syncInvoiceRefundStatus(env, a.ref_id);
-        return;
-      }
-    }
-
-    // 2) Capacity claim (atomic conditional UPDATE).
-    const cap = await run(
-      env,
-      `UPDATE invoices
-       SET accounting_refunded = accounting_refunded + ?
-       WHERE id = ?
-         AND accounting_refunded + ? <= (
-           SELECT COALESCE(SUM(amount), 0) FROM payments WHERE invoice_id = ? AND amount > 0
-         )`,
-      amount,
-      a.ref_id,
-      amount,
-      a.ref_id,
-    );
-    if (!cap?.meta?.changes) {
-      await run(env, "UPDATE accounting_refund_claims SET status='released' WHERE payment_id=? AND status='claimed'", paymentId);
       fail(409, 'Accounting refund exceeds remaining collected balance (or concurrent claim lost)');
     }
 
-    // 3) Ledger payment + mark claim. If process dies here, retry completes via completeOrReleaseClaim.
-    try {
-      await run(
-        env,
-        "INSERT INTO payments (id, invoice_id, amount, method, reference, created_at) VALUES (?,?,?,'accounting_refund',?,?)",
-        paymentId,
-        a.ref_id,
-        -amount,
-        refNote,
-        now(),
-      );
-      await run(env, "UPDATE accounting_refund_claims SET status='ledgered' WHERE payment_id=?", paymentId);
-    } catch (e) {
-      await completeOrReleaseClaim(env, paymentId, a.ref_id, amount, reference);
-      throw e;
-    }
-
-    await syncInvoiceRefundStatus(env, a.ref_id);
+    await completeReservedRefundClaim(env, paymentId, a.ref_id, amount, reference);
     await auditStmt(env, 'owner', 'invoice.accounting_refund', `${a.ref_id}:${amount}:ledger_only_not_stripe`).run();
   },
 
