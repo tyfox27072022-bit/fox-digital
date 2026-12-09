@@ -1,6 +1,6 @@
 // AI provider router. Every billable provider is opt-in and requires an explicit Worker setting.
 // Keep ALLOW_CLOUDFLARE_AI and ALLOW_PAID_AI unset/0 until the owner authorizes spend.
-import { one, audit } from './lib.js';
+import { one } from './lib.js';
 import {
   dailyLimit,
   claimAiSlot,
