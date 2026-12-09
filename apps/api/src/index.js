@@ -950,8 +950,12 @@ export default {
       await retryCheckoutFulfilment(env, ctx);
       const scheduledAt = new Date(event.scheduledTime).toISOString();
       const steps = CRON_GROUPS[new Date(event.scheduledTime).getUTCMinutes()] || [];
-      if (steps.length) await enqueueAgentSteps(env, steps, scheduledAt);
-      await processAgentQueue(env, 'cron');
+      if (steps.length) {
+        await enqueueAgentSteps(env, steps, scheduledAt);
+        await processAgentQueue(env, 'cron', steps.length);
+      } else {
+        await processAgentQueue(env, 'cron');
+      }
     })());
   },
 };
