@@ -475,7 +475,7 @@ route('POST', '/api/leads/:id/status-link', async ({ env, params }) => {
 });
 route('POST', '/api/leads/:id/project', async ({ env, params, body }) => {
   const lead = await getLead(env, params.id);
-  const type = projectType(lead.service_type) || pick(body.type, ['website', 'discord', 'automation', 'maintenance'], null) || fail(400, 'Choose a project type');
+  const type = projectType(lead.service_type) || pick(body.type, ['website', 'automation', 'maintenance'], null) || fail(400, 'Choose a project type');
   await env.DB.batch([projectStmt(env, lead, type), auditStmt(env, 'owner', 'project.created', lead.id)]);
   return { ok: true };
 });
@@ -722,7 +722,7 @@ route('POST', '/api/emergency-stop', async ({ env, body }) => {
   await env.DB.batch([q(env, "UPDATE settings SET value=? WHERE key='emergency_stop'", on ? '1' : '0'), auditStmt(env, 'owner', on ? 'emergency_stop.on' : 'emergency_stop.off')]);
   return { stopped: on };
 });
-route('GET', '/api/settings', async ({ env }) => ({ settings: await L.getSettings(env), services: SERVICES, hostingPlans: HOSTING_PLANS, discordBot: !!env.DISCORD_BOT_TOKEN, ai: { connected: (env.AI && env.ALLOW_CLOUDFLARE_AI === '1') || (env.ALLOW_PAID_AI === '1' && env.EXTERNAL_AI_ENABLED === '1' && (!!env.GROQ_API_KEY || !!env.GEMINI_API_KEY)), usedToday: await callsToday(env), dailyLimit: dailyLimit(env), ...await providerStatus(env) } }));
+route('GET', '/api/settings', async ({ env }) => ({ settings: await L.getSettings(env), services: SERVICES, hostingPlans: HOSTING_PLANS, ai: { connected: (env.AI && env.ALLOW_CLOUDFLARE_AI === '1') || (env.ALLOW_PAID_AI === '1' && env.EXTERNAL_AI_ENABLED === '1' && (!!env.GROQ_API_KEY || !!env.GEMINI_API_KEY)), usedToday: await callsToday(env), dailyLimit: dailyLimit(env), ...await providerStatus(env) } }));
 route('POST', '/api/ai/test', async ({ env }) => {
   await notStopped(env);
   const result = await askDetailed(env, 'Set "text" to the single word: ready', {}, { text: { type: 'string' } });
