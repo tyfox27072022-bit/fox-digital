@@ -69,7 +69,7 @@ function makeD1(limit = 3) {
 
 test("daily limit uses configured cap", () => {
   assert.equal(dailyLimit({ AI_DAILY_LIMIT: "7" }), 7);
-  assert.equal(dailyLimit({ AI_DAILY_LIMIT: "0" }), 40);
+  assert.equal(dailyLimit({ AI_DAILY_LIMIT: "0" }), 0);
 });
 
 test("actual quota module never reserves more than its daily cap under concurrent claims", async () => {
