@@ -41,3 +41,20 @@ test('queue only accepts registered specialist steps', async () => {
   const env = envWithDb();
   await assert.rejects(() => enqueueAgentSteps(env, ['not-a-real-agent-step'], '2026-12-09T00:00:00.000Z'), /Unknown step/);
 });
+
+test('specialist hand-offs wait for their prerequisite and skip when it fails', async () => {
+  const env = envWithDb();
+  await enqueueAgentSteps(env, ['finance', 'marketing'], '2026-12-09T06:00:00.000Z');
+  let snapshot = await agentQueueSnapshot(env);
+  const marketing = snapshot.recent.find((task) => task.step_name === 'marketing');
+  const finance = snapshot.recent.find((task) => task.step_name === 'finance');
+  assert.equal(marketing.depends_on_id, undefined); // queue snapshot is intentionally a public-safe projection
+
+  await env.DB.prepare("UPDATE agent_work_queue SET status='failed',last_error='test prerequisite failure' WHERE step_name='finance'").run();
+  const processed = await processAgentQueue(env, 'test');
+  assert.equal(processed.status, 'idle');
+  snapshot = await agentQueueSnapshot(env);
+  const marketingRow = await env.DB.prepare("SELECT status,last_error FROM agent_work_queue WHERE step_name='marketing'").first();
+  assert.equal(marketingRow.status, 'skipped');
+  assert.match(marketingRow.last_error, /prerequisite/);
+});
