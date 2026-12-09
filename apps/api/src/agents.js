@@ -290,8 +290,8 @@ export const STEPS = {
 export const CRON = '0,7,14,21,28 */6 * * *';
 export const CRON_GROUPS = {
   0: ['research', 'hot_leads'],
-  7: ['build'],
-  14: ['qa', 'invoices', 'issue_invoices'],
+  7: ['build', 'qa'],
+  14: ['invoices', 'issue_invoices'],
   21: ['support', 'marketing'],
   28: ['ads', 'finance'],
 };
