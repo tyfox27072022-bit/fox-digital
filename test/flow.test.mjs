@@ -133,6 +133,13 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   await api.approve('spend', {}, 403);
   assert.equal((await api.rows('expenses')).find((e) => e.id === expense.id).status, 'pending', 'spending approvals must remain blocked');
 
+  // Defense in depth: a stale/manual spend approval must also remain blocked.
+  const blockedSpendApproval = 'blocked-spend-policy-test';
+  await env.DB.prepare("INSERT INTO approvals (id,type,ref_id,title,payload,created_at) VALUES (?,?,?,?,?,?)")
+    .bind(blockedSpendApproval, 'spend', expense.id, 'Forbidden spend', JSON.stringify({ amount: 1000 }), new Date().toISOString()).run();
+  await api('POST', `/api/approvals/${blockedSpendApproval}`, { approve: true }, 403);
+  assert.equal((await api.rows('approvals')).find((a) => a.id === blockedSpendApproval).status, 'pending');
+
   for (const l of ['leads', 'customers', 'projects', 'marketing', 'messages', 'tasks', 'logs', 'payments', 'expenses', 'deployments', 'hosted_sites']) await api.rows(l);
 });
 
