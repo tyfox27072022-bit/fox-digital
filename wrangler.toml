@@ -9,12 +9,15 @@ preview_urls = true
 ALLOWED_ORIGINS = ""
 # Lower only if sign-in fails with Cloudflare error 1102 (see docs/DEPLOY.md).
 PBKDF2_ITERATIONS = "100000"
-# Stops one day's free AI allowance being used up.
+# Hard request-count ceiling only; this is NOT a Workers AI neuron budget.
+# Keep AI provider flags disabled until zero-overage use is verified for this account.
 AI_DAILY_LIMIT = "40"
 DISCORD_APPLICATION_ID = "1577410415586189462"
 DISCORD_PUBLIC_KEY = "05fda6e3509002d00632e76a736581436c2760f6db893e36ff7257b43688536c"
 
-# Free AI writing. Remove these two lines to run on templates only.
+# AI binding is present for development, but provider calls remain disabled unless
+# explicitly enabled with ALLOW_CLOUDFLARE_AI. Do not enable until no-spend
+# operation is verified against this account's actual Workers plan and quota.
 [ai]
 binding = "AI"
 
