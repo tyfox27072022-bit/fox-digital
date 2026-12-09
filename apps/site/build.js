@@ -60,21 +60,21 @@ const opts = (list) => list.map(([v, t]) => `<option value="${v}">${t}</option>`
 const input = (label, nm, attrs = '') => `<label>${label}<input name="${nm}" ${attrs}></label>`;
 const area = (label, nm, attrs = '') => `<label class="full">${label}<textarea name="${nm}" rows="3" ${attrs}></textarea></label>`;
 
-page('index.html', 'Websites, Discord setup and automation for small UK businesses', 'Affordable websites, Discord servers and simple automation for UK small businesses. Written quote first.', `
-<section class="hero"><div class="wrap"><h1>Websites, Discord and automation for small businesses</h1><p>Clear prices in pounds. A written quote before any work starts.</p><a class="button" href="#quote">Get a quote</a></div></section>
-<section><div class="wrap"><h2>What we do</h2>${cards(SERVICES.filter((s) => ['landing', 'business_site', 'discord', 'automation', 'care', 'seo'].includes(s.code)))}<p><a href="pricing.html">See all prices</a></p></div></section>
+page('index.html', 'Websites and automation for small UK businesses', 'Affordable websites and simple automation for UK small businesses. Written quote first.', `
+<section class="hero"><div class="wrap"><h1>Websites and automation for small businesses</h1><p>Clear prices in pounds. A written quote before any work starts.</p><a class="button" href="#quote">Get a quote</a></div></section>
+<section><div class="wrap"><h2>What we do</h2>${cards(SERVICES.filter((s) => ['landing', 'business_site', 'automation', 'care', 'seo'].includes(s.code)))}<p><a href="pricing.html">See all prices</a></p></div></section>
 <section class="alt"><div class="wrap"><h2>How it works</h2><ol><li>Send the form.</li><li>You receive a written quote.</li><li>Accept it. Jobs over ${gbp(DEPOSIT_THRESHOLD)} take a ${DEPOSIT_PERCENT}% deposit.</li><li>We build and check the work.</li><li>Handover, with the balance due on delivery.</li></ol></div></section>
 <section id="quote"><div class="wrap"><h2>Get a quote</h2>
 <form id="intake" novalidate>
 ${input('Business name *', 'businessName', 'required maxlength="100" autocomplete="organization"')}
 ${input('Your name', 'contactName', 'maxlength="100" autocomplete="name"')}
 ${input('Email *', 'email', 'type="email" required maxlength="254" autocomplete="email"')}
-<label>Service *<select name="serviceType">${opts([['website', 'Website'], ['landing', 'Landing page'], ['discord', 'Discord setup'], ['automation', 'Automation'], ['maintenance', 'Site care'], ['other', 'Something else']])}</select></label>
+<label>Service *<select name="serviceType">${opts([['website', 'Website'], ['landing', 'Landing page'], ['automation', 'Automation'], ['maintenance', 'Site care'], ['other', 'Something else']])}</select></label>
 ${area('What do you want to achieve? *', 'goals', 'required maxlength="2000"')}
 ${input('Pages you need (comma separated)', 'pages', 'maxlength="500" placeholder="Home, Services, About, Contact"')}
 ${input('Colours you like', 'colours', 'maxlength="200" placeholder="black, silver and electric green"')}
 ${area('Links to sites you like', 'references', 'maxlength="1000"')}
-${area('Discord needs (if relevant)', 'discordNeeds', 'maxlength="1000"')}
+
 <label>Budget<select name="budget">${opts([['unsure', 'Not sure'], ['under-100', 'Under £100'], ['100-200', '£100–£200'], ['200-350', '£200–£350'], ['350-plus', '£350 or more']])}</select></label>
 <label>Timeline<select name="timeline">${opts([['flexible', 'Flexible'], ['2-4-weeks', '2–4 weeks'], ['urgent', 'Urgent (extra fee)']])}</select></label>
 <label class="trap" aria-hidden="true">Leave this empty<input name="website_url" tabindex="-1" autocomplete="off"></label>
