@@ -287,7 +287,17 @@ async function approvals() {
     h('h3', {}, 'History'), table([['Title', (a) => a.title], ['Status', (a) => pill(a.status)], ['Decided', (a) => when(a.decided_at)]], rows.filter((a) => a.status !== 'pending'))];
 }
 const logs = async () => table([['When', (l) => when(l.created_at)], ['Who', (l) => l.actor], ['Action', (l) => l.action], ['Detail', (l) => l.detail]], await list('logs'));
-const agents = async (o) => [h('div', { class: 'row' }, act('Run full business cycle', runCycle)), h('p', { class: 'muted' }, o.ai.connected && o.settings.ai_enabled === '1' ? 'Free AI writes wording; rules handle prices, money and approvals.' : 'Agents are using free rules and templates.'), agentTable(o.agents, true), h('h3', {}, 'Recent tasks'), table([['When', (t) => when(t.created_at)], ['Agent', (t) => t.agent_code], ['Result', (t) => t.summary], ['Status', (t) => pill(t.status)]], await list('tasks'))];
+const agents = async (o) => {
+  const health = await api('/api/agent-health');
+  const failed = health.agents.reduce((n, a) => n + Number(a.failed_24h || 0), 0);
+  const completed = health.agents.reduce((n, a) => n + Number(a.completed_24h || 0), 0);
+  const skipped = health.agents.reduce((n, a) => n + Number(a.skipped_24h || 0), 0);
+  return [h('div', { class: 'row' }, act('Run full business cycle', runCycle)),
+    h('p', { class: 'muted' }, o.ai.connected && o.settings.ai_enabled === '1' ? 'AI wording is enabled; prices, money and approvals remain rule-based.' : 'Agents are using deterministic rules and templates. External AI calls are disabled by the zero-spend policy.'),
+    h('div', { class: 'cards' }, stat('Completed (24h)', completed), stat('Failed (24h)', failed), stat('Skipped (24h)', skipped), stat('Enabled agents', health.agents.filter((a) => a.enabled).length)),
+    agentTable(health.agents, true), h('h3', {}, 'Recent tasks'),
+    table([['When', (t) => when(t.created_at)], ['Agent', (t) => t.agent_code], ['Result', (t) => t.summary], ['Status', (t) => pill(t.status)]], health.recentTasks)];
+};
 
 const LABELS = { business_name: 'Trading name', legal_name: 'Your legal name (required on invoices and site)', business_address: 'Business address (required on invoices and site)', contact_email: 'Contact email', bank_account_name: 'Bank account name', bank_sort_code: 'Sort code', bank_account_number: 'Account number', paypal_note: 'PayPal note', site_url: 'Public site URL (https)', hot_score: 'Hot lead score (0–100)', ai_enabled: 'AI writing (1 = on, 0 = off)' };
 async function settings(o) {
