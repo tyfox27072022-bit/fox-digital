@@ -1,7 +1,7 @@
 import { SERVICES, HOSTING_PLANS, depositFor, service } from '../../../packages/shared/pricing.js';
 import * as L from './lib.js';
 import { q, all, one, run, uid, now, addDays, fail, text, email, pence, audit, auditStmt, approvalStmt } from './lib.js';
-import { parseLead, autoQuote, proposalText, scoreLead, quoteStmt, projectStmt, draftInvoice, buildProject, qaProject, runStep, financeSnapshot, STEPS, CRON_GROUPS, enqueueAgentSteps, processAgentQueue, agentQueueSnapshot } from './agents.js';
+import { parseLead, autoQuote, proposalText, scoreLead, quoteStmt, projectStmt, draftInvoice, buildProject, qaProject, runStep, financeSnapshot, STEPS, CRON_GROUPS, enqueueAgentSteps, processAgentQueue, agentQueueSnapshot, SCHEDULED_STEPS } from './agents.js';
 import { decide } from './approvals.js';
 import { projectType, discordPlan } from './builders.js';
 import { provision } from './discord.js';
@@ -949,13 +949,9 @@ export default {
       await expireHostingGrace(env);
       await retryCheckoutFulfilment(env, ctx);
       const scheduledAt = new Date(event.scheduledTime).toISOString();
-      const steps = CRON_GROUPS[new Date(event.scheduledTime).getUTCMinutes()] || [];
-      if (steps.length) {
-        await enqueueAgentSteps(env, steps, scheduledAt);
-        await processAgentQueue(env, 'cron', steps.length);
-      } else {
-        await processAgentQueue(env, 'cron');
-      }
+      const minute = new Date(event.scheduledTime).getUTCMinutes();
+      if (minute === 0) await enqueueAgentSteps(env, SCHEDULED_STEPS, scheduledAt);
+      await processAgentQueue(env, 'cron');
     })());
   },
 };
