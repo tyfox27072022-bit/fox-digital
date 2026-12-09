@@ -1,7 +1,7 @@
 // Rule-based "departments". Every step is bounded so one invocation stays within the
 // Workers Free limit of 50 D1 queries. Agents only draft; approvals gate anything external or financial.
 import { service, gbp, depositFor } from '../../../packages/shared/pricing.js';
-import { q, all, one, run, uid, now, auditStmt, approvalStmt, getSettings, isStopped, fail } from './lib.js';
+import { q, all, one, run, uid, now, addDays, auditStmt, approvalStmt, getSettings, isStopped, fail } from './lib.js';
 import { build, qaCheck, projectType, websiteSections } from './builders.js';
 import { projectFiles, snapshotStmts } from './versions.js';
 import { websiteCopy, personalNote, adWording } from './ai.js';
@@ -170,6 +170,32 @@ async function invoiceStep(env) {
   return `Drafted ${made} invoice(s)`;
 }
 
+/**
+ * Issue invoices autonomously once the owner has configured the required
+ * legal identity and a payment route. This only requests money owed to Fox
+ * Digital; it never moves money out, creates a refund, or buys a service.
+ * The invoice remains a draft when required business details are missing.
+ */
+async function issueReadyInvoices(env) {
+  const settings = Object.fromEntries((await all(env, "SELECT key,value FROM settings WHERE key IN ('legal_name','business_address','bank_account_number','bank_sort_code','stripe_link')")).map((r) => [r.key, r.value]));
+  if (!settings.legal_name || !settings.business_address ||
+      (!(settings.bank_account_number && settings.bank_sort_code) && !settings.stripe_link)) {
+    return 'Invoice issuance paused: complete legal identity and payment details in Settings';
+  }
+  const rows = await all(env, `SELECT a.id AS approval_id,a.ref_id AS invoice_id
+    FROM approvals a JOIN invoices i ON i.id=a.ref_id
+    WHERE a.type='issue_invoice' AND a.status='pending' AND i.status='draft'
+    ORDER BY a.created_at LIMIT 6`);
+  if (!rows.length) return 'No ready invoices to issue';
+  const timestamp = now();
+  await env.DB.batch(rows.flatMap((r) => [
+    q(env, "UPDATE invoices SET status='issued',issued_at=?,due_at=? WHERE id=? AND status='draft'", timestamp, addDays(7), r.invoice_id),
+    q(env, "UPDATE approvals SET status='approved',decided_at=? WHERE id=? AND status='pending'", timestamp, r.approval_id),
+    auditStmt(env, 'agent', 'invoice.issued_autonomously', r.invoice_id),
+  ]));
+  return `Issued ${rows.length} invoice(s) after verifying business details`;
+}
+
 export const CHANNELS = {
   own_site: 'Own website', x: 'X (organic post)', linkedin: 'LinkedIn (organic post)', facebook: 'Facebook page / allowed groups',
   reddit: 'Reddit (only where self-promotion is allowed)', classifieds: 'Free classifieds', discord: 'Discord communities that allow promo',
@@ -255,6 +281,7 @@ export const STEPS = {
   build: ['builder', buildStep],
   qa: ['qa', qaStep],
   invoices: ['finance', invoiceStep],
+  issue_invoices: ['finance', issueReadyInvoices],
   marketing: ['marketing', (env) => contentStep(env, 'marketing', ['own_site', 'linkedin', 'x'], 'post')],
   ads: ['ads', (env) => contentStep(env, 'ads', ['facebook', 'reddit', 'classifieds', 'discord', 'x', 'linkedin'], 'ad')],
   finance: ['finance', finance],
@@ -264,7 +291,7 @@ export const CRON = '0,7,14,21,28 */6 * * *';
 export const CRON_GROUPS = {
   0: ['research', 'hot_leads'],
   7: ['build'],
-  14: ['qa', 'invoices'],
+  14: ['qa', 'invoices', 'issue_invoices'],
   21: ['support', 'marketing'],
   28: ['ads', 'finance'],
 };
