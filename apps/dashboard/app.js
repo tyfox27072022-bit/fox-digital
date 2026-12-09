@@ -288,14 +288,18 @@ async function approvals() {
 }
 const logs = async () => table([['When', (l) => when(l.created_at)], ['Who', (l) => l.actor], ['Action', (l) => l.action], ['Detail', (l) => l.detail]], await list('logs'));
 const agents = async (o) => {
-  const health = await api('/api/agent-health');
+  const [health, queue] = await Promise.all([api('/api/agent-health'), api('/api/agent-queue')]);
   const failed = health.agents.reduce((n, a) => n + Number(a.failed_24h || 0), 0);
   const completed = health.agents.reduce((n, a) => n + Number(a.completed_24h || 0), 0);
   const skipped = health.agents.reduce((n, a) => n + Number(a.skipped_24h || 0), 0);
-  return [h('div', { class: 'row' }, act('Run full business cycle', runCycle)),
-    h('p', { class: 'muted' }, o.ai.connected && o.settings.ai_enabled === '1' ? 'AI wording is enabled; prices, money and approvals remain rule-based.' : 'Agents are using deterministic rules and templates. External AI calls are disabled by the zero-spend policy.'),
+  const counts = queue.counts || {};
+  return [h('div', { class: 'row' }, act('Run full business cycle', runCycle), act('Process next queued task', async () => { const r = await api('/api/agent-queue/process', {}); toast(r.summary || r.status); })),
+    h('p', { class: 'muted' }, o.ai.connected && o.settings.ai_enabled === '1' ? 'AI wording is enabled; prices, money and approvals remain rule-based.' : 'Agents use deterministic rules and templates. External AI calls are disabled by the zero-spend policy.'),
     h('div', { class: 'cards' }, stat('Completed (24h)', completed), stat('Failed (24h)', failed), stat('Skipped (24h)', skipped), stat('Enabled agents', health.agents.filter((a) => a.enabled).length)),
-    agentTable(health.agents, true), h('h3', {}, 'Recent tasks'),
+    h('h3', {}, 'Durable work queue'),
+    h('div', { class: 'cards' }, stat('Queued', counts.queued || 0), stat('Running', counts.running || 0), stat('Completed', counts.done || 0), stat('Failed', counts.failed || 0)),
+    table([['Step', (t) => t.step_name], ['Agent', (t) => t.agent_code], ['Status', (t) => pill(t.status)], ['Attempts', (t) => `${t.attempts}/${t.max_attempts}`], ['Next run', (t) => when(t.available_at)], ['Error / result', (t) => t.last_error || t.result_summary || '—']], queue.recent),
+    agentTable(health.agents, true), h('h3', {}, 'Recent execution history'),
     table([['When', (t) => when(t.created_at)], ['Agent', (t) => t.agent_code], ['Result', (t) => t.summary], ['Status', (t) => pill(t.status)]], health.recentTasks)];
 };
 
