@@ -646,7 +646,7 @@ route('POST', '/api/projects/:id/host', async ({ env, params, body, request }) =
   const id = existing?.id || uid();
   const timestamp = now();
   const origin = L.publicOrigin(request);
-  const url = new URL(request.url).origin + '/hosted/' + slug + '/';
+  const url = origin + '/hosted/' + slug + '/';
   const manageToken = L.randomToken(32);
   const manageTokenHash = await L.sha256(manageToken);
   const planCode = existingSub?.plan_code || (existing?.plan_code === 'free' ? 'free' : 'pending');
