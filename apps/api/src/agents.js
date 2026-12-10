@@ -333,9 +333,9 @@ async function processOneAgentTask(env, actor = 'cron') {
   if (await isStopped(env)) return { status: 'paused', summary: 'Emergency stop is on' };
   const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
   await env.DB.batch([
-    q(env, `UPDATE agent_work_queue SET status='queued',locked_at=NULL,available_at=?,updated_at=?
+    q(env, `UPDATE agent_work_queue SET status='queued',locked_at=NULL,claim_token=NULL,available_at=?,updated_at=?
       WHERE status='running' AND locked_at < ? AND attempts < max_attempts`, now(), now(), staleBefore),
-    q(env, `UPDATE agent_work_queue SET status='failed',locked_at=NULL,last_error='Worker lease expired after final attempt',updated_at=?
+    q(env, `UPDATE agent_work_queue SET status='failed',locked_at=NULL,claim_token=NULL,last_error='Worker lease expired after final attempt',updated_at=?
       WHERE status='running' AND locked_at < ? AND attempts >= max_attempts`, now(), staleBefore),
     q(env, `UPDATE agent_work_queue SET status='skipped',last_error='A prerequisite specialist task did not complete',result_summary='Skipped because a prerequisite task failed or was skipped',updated_at=?
       WHERE status='queued' AND depends_on_id IN (SELECT id FROM agent_work_queue WHERE status='failed' OR (status='skipped' AND last_error IS NOT NULL))`, now()),
@@ -347,8 +347,9 @@ async function processOneAgentTask(env, actor = 'cron') {
     ORDER BY task.created_at LIMIT 1`, now());
   if (!candidate) return { status: 'idle', summary: 'No queued work is ready' };
   const claimedAt = now();
-  const claim = await run(env, `UPDATE agent_work_queue SET status='running',attempts=attempts+1,locked_at=?,updated_at=?
-    WHERE id=? AND status='queued' AND available_at <= ?`, claimedAt, claimedAt, candidate.id, claimedAt);
+  const claimToken = uid(); // Fencing token: only this exact claim may finish the task.
+  const claim = await run(env, `UPDATE agent_work_queue SET status='running',attempts=attempts+1,locked_at=?,claim_token=?,updated_at=?
+    WHERE id=? AND status='queued' AND available_at <= ?`, claimedAt, claimToken, claimedAt, candidate.id, claimedAt);
   if (!claim.meta.changes) return { status: 'busy', summary: 'Another invocation claimed the next task' };
   let result;
   try {
@@ -359,16 +360,19 @@ async function processOneAgentTask(env, actor = 'cron') {
   }
   const finishedAt = now();
   if (result.status === 'done') {
-    await run(env, `UPDATE agent_work_queue SET status='done',locked_at=NULL,result_summary=?,last_error=NULL,updated_at=? WHERE id=? AND status='running'`, result.summary, finishedAt, candidate.id);
+    const completion = await run(env, `UPDATE agent_work_queue SET status='done',locked_at=NULL,claim_token=NULL,result_summary=?,last_error=NULL,updated_at=? WHERE id=? AND status='running' AND claim_token=?`, result.summary, finishedAt, candidate.id, claimToken);
+    if (completion.meta.changes !== 1) return { status: 'lease_lost', summary: 'Task finished after its lease was reclaimed; stale completion ignored', queueId: candidate.id };
   } else if (result.status === 'skipped') {
-    await run(env, `UPDATE agent_work_queue SET status='skipped',locked_at=NULL,result_summary=?,last_error=NULL,updated_at=? WHERE id=? AND status='running'`, result.summary, finishedAt, candidate.id);
+    const completion = await run(env, `UPDATE agent_work_queue SET status='skipped',locked_at=NULL,claim_token=NULL,result_summary=?,last_error=NULL,updated_at=? WHERE id=? AND status='running' AND claim_token=?`, result.summary, finishedAt, candidate.id, claimToken);
+    if (completion.meta.changes !== 1) return { status: 'lease_lost', summary: 'Task finished after its lease was reclaimed; stale completion ignored', queueId: candidate.id };
   } else {
     const attempts = Number(candidate.attempts) + 1;
     const exhausted = attempts >= Number(candidate.max_attempts);
     const delaySeconds = Math.min(3600, 60 * (2 ** Math.max(0, attempts - 1)));
     const retryAt = new Date(Date.now() + delaySeconds * 1000).toISOString();
-    await run(env, `UPDATE agent_work_queue SET status=?,locked_at=NULL,available_at=?,last_error=?,result_summary=?,updated_at=? WHERE id=? AND status='running'`,
-      exhausted ? 'failed' : 'queued', retryAt, result.summary, result.summary, finishedAt, candidate.id);
+    const completion = await run(env, `UPDATE agent_work_queue SET status=?,locked_at=NULL,claim_token=NULL,available_at=?,last_error=?,result_summary=?,updated_at=? WHERE id=? AND status='running' AND claim_token=?`,
+      exhausted ? 'failed' : 'queued', retryAt, result.summary, result.summary, finishedAt, candidate.id, claimToken);
+    if (completion.meta.changes !== 1) return { status: 'lease_lost', summary: 'Task lost its lease; stale retry ignored', queueId: candidate.id };
   }
   return { ...result, queueId: candidate.id, attempt: Number(candidate.attempts) + 1 };
 }
