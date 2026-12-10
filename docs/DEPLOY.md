@@ -128,3 +128,8 @@ The webhook inbox is an audit/reconciliation signal for supported events. An inb
 - Check Worker metrics for CPU usage; the free plan has strict per-invocation limits.
 - Review activity/audit logs and pending approvals regularly.
 - Do not enable automatic customer messaging, public marketing, or money movement without explicit owner review and approval.
+
+
+## Production smoke checks
+
+The daily uptime workflow checks the public Pages homepage, the API health endpoint through `foxdigital.pages.dev`, and a safe unknown-slug `/hosted/*` request. The hosted-site probe expects the Worker-generated plain-text 404 response, which verifies the Pages Function forwards hosted paths without needing a real customer site or touching customer data.
