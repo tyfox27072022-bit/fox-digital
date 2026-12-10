@@ -10,7 +10,7 @@ The existing Worker cron schedule runs five bounded groups every six hours:
 
 1. Sales: score and qualify real enquiries, prepare quotes and proposals.
 2. Delivery: build project deliverables for accepted work and run QA.
-3. Finance: prepare invoices and issue them only when the configured legal identity and payment route are present.
+3. Finance: prepare invoice drafts and request owner approval. Invoice issuance occurs only through the explicit `issue_invoice` approval action.
 4. Support and marketing: draft customer replies and marketing copy for owner review.
 5. Reporting: produce a finance snapshot and operational task/audit records.
 
@@ -29,7 +29,7 @@ The Workers AI binding may remain configured for development, but the applicatio
 
 ## Human approval boundaries
 
-Customer acceptance, customer sign-off, outbound messages, external publishing, website deployment and any action that could create a financial liability remain gated. Expenses may be recorded for bookkeeping, but the agent must never approve or pay them. Refunds are prohibited.
+Customer acceptance, customer sign-off, outbound messages, external publishing, website deployment, invoice issuance and any action that could create a financial liability remain gated. Expenses may be recorded for bookkeeping, but the agent must never approve or pay them. Refunds are prohibited.
 
 ## Verification still required before calling this a fully autonomous AI team
 
