@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { askDetailed, providers, paidAiAllowed, cloudflareAiAllowed, dailyLimit } from "../apps/api/src/ai.js";
+import { askDetailed, providers, paidAiAllowed, cloudflareAiAllowed, dailyLimit, DEFAULT_MODEL } from "../apps/api/src/ai.js";
 
 function makeQuotaEnv({ limit = 3, failFinalize = false } = {}) {
   const quota = new Map();
