@@ -169,6 +169,7 @@ test('security: auth, HttpOnly sessions, CSRF, rate limits, headers, validation,
   for (let i = 0; i < 5; i++) assert.equal((await call(env, 'POST', '/api/auth/login', { email: 'owner@example.com', password: 'wrong' })).status, 401);
   assert.equal((await call(env, 'POST', '/api/auth/login', { email: 'owner@example.com', password: 'correct horse battery' })).status, 401, 'locked');
   assert.equal((await call(env, 'POST', '/api/public/intake', enquiry({ privacyAccepted: false }))).status, 400);
+  assert.equal((await call(env, 'POST', '/api/public/intake', enquiry({ serviceType: 'discord' }))).status, 400, 'new public Discord enquiries are retired');
   assert.equal((await call(env, 'POST', '/api/public/intake', enquiry({ email: 'bad' }))).status, 400);
   assert.equal((await call(env, 'GET', '/api/health', null, null, { origin: 'https://evil.example' })).headers.get('access-control-allow-origin'), null);
   const health = await call(env, 'GET', '/api/health', null, null, { origin: 'https://dash.example' });
@@ -424,6 +425,17 @@ test('embedded Stripe checkout uses server catalogue prices and monthly mode', (
   assert.equal(monthly.get('mode'), 'subscription');
   assert.equal(monthly.get('line_items[0][price_data][recurring][interval]'), 'month');
   assert.equal(monthly.get('subscription_data[metadata][order_id]'), 'order_test_2');
+});
+
+test('new embedded checkout rejects retired Discord service codes before creating an order', async () => {
+  const env = { DB: createD1().migrate(), STRIPE_SECRET_KEY: 'not-called', STRIPE_PUBLISHABLE_KEY: 'pk_test_not_called' };
+  const { createEmbeddedCheckout } = await import('../apps/api/src/checkout.js');
+  for (const code of ['discord', 'discord_flows']) {
+    const response = await createEmbeddedCheckout(env, { items: [code] }, new Request('https://fox.example/api/public/checkout/session', { method: 'POST' }));
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /no longer available/);
+  }
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM checkout_orders').first()).n, 0);
 });
 
 test('public embedded checkout rate-limits repeated attempts for one email', async () => {
