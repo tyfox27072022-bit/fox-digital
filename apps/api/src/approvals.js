@@ -66,6 +66,13 @@ const EFFECTS = {
     await draftInvoice(env, p.id, 'final');
   },
 
+  // Approving an expense only marks a manually recorded ledger entry as reviewed.
+  // It never initiates a payment, purchase, transfer or other movement of money.
+  async spend(env, a) {
+    const result = await run(env, "UPDATE expenses SET status='approved' WHERE id=? AND status='pending'", a.ref_id);
+    if (!result.meta.changes) fail(409, 'Expense is no longer pending or does not exist');
+  },
+
   async issue_invoice(env, a) {
     const s = Object.fromEntries((await all(env, "SELECT key, value FROM settings")).map((r) => [r.key, r.value]));
     if (!s.legal_name || !s.business_address) fail(409, 'Add your legal name and business address in Settings before issuing invoices');
@@ -91,9 +98,9 @@ const REJECT = {
 export async function decide(env, id, approve, input = {}, actor = 'owner') {
   const a = await one(env, 'SELECT * FROM approvals WHERE id=?', id);
   if (!a) fail(404, 'Approval not found');
-  // Absolute operating policy: never issue refunds or approve spending.
+  // Refunds and money movement are disabled. Approving a spend approval only reviews
+  // an expense already entered in the ledger; it does not initiate or authorise payment.
   if (approve && a.type === 'refund') fail(403, 'Refunds are permanently disabled by the Fox Digital operating policy');
-  if (approve && a.type === 'spend') fail(403, 'Spending is permanently disabled by the Fox Digital operating policy');
   if (approve && (await isStopped(env)) && a.type !== 'setting_change') fail(423, 'Emergency stop is on. Turn it off before approving actions.');
   // Claim first so a double tap cannot run the effect twice.
   const claim = await run(env, "UPDATE approvals SET status=?, decided_at=? WHERE id=? AND status='pending'", approve ? 'approved' : 'rejected', now(), id);
