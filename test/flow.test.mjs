@@ -133,17 +133,23 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   await api('POST', `/api/approvals/${blockedRefundApproval}`, { approve: true }, 403);
   assert.equal((await api.rows('approvals')).find((a) => a.id === blockedRefundApproval).status, 'pending');
 
-  const expense = await api('POST', '/api/expenses', { description: 'Autonomy policy test', amount: 1000 });
+  const expense = await api('POST', '/api/expenses', { description: 'Owner-reviewed software expense', amount: 1000 });
   assert.ok(expense.id);
-  await api.approve('spend', {}, 403);
-  assert.equal((await api.rows('expenses')).find((e) => e.id === expense.id).status, 'pending', 'spending approvals must remain blocked');
+  assert.equal((await api.rows('expenses')).find((e) => e.id === expense.id).status, 'pending');
+  await api.approve('spend');
+  assert.equal((await api.rows('expenses')).find((e) => e.id === expense.id).status, 'approved');
+  assert.equal((await api('GET', '/api/overview')).finance.expenses, 1000,
+    'owner-approved expense records are included in the finance ledger');
 
-  // Defense in depth: a stale/manual spend approval must also remain blocked.
-  const blockedSpendApproval = 'blocked-spend-policy-test';
+  // Approval is only a ledger review: it must not create a payment or move money.
+  assert.equal((await api.rows('payments')).length, 1, 'only the existing customer invoice payment remains');
+
+  // Defense in depth: an orphaned/manual expense approval cannot be approved.
+  const orphanSpendApproval = 'orphan-spend-policy-test';
   await env.DB.prepare("INSERT INTO approvals (id,type,ref_id,title,payload,created_at) VALUES (?,?,?,?,?,?)")
-    .bind(blockedSpendApproval, 'spend', 'manual-spend-policy-reference', 'Forbidden spend', JSON.stringify({ amount: 500 }), new Date().toISOString()).run();
-  await api('POST', `/api/approvals/${blockedSpendApproval}`, { approve: true }, 403);
-  assert.equal((await api.rows('approvals')).find((a) => a.id === blockedSpendApproval).status, 'pending');
+    .bind(orphanSpendApproval, 'spend', 'missing-expense-reference', 'Missing expense', JSON.stringify({ amount: 500 }), new Date().toISOString()).run();
+  await api('POST', `/api/approvals/${orphanSpendApproval}`, { approve: true }, 409);
+  assert.equal((await api.rows('approvals')).find((a) => a.id === orphanSpendApproval).status, 'pending');
 
   for (const l of ['leads', 'customers', 'projects', 'marketing', 'messages', 'tasks', 'logs', 'payments', 'expenses', 'deployments', 'hosted_sites']) await api.rows(l);
 });
