@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1 } from '../scripts/d1-shim.mjs';
-import { enqueueAgentSteps, processAgentQueue, agentQueueSnapshot } from '../apps/api/src/agents.js';
+import { enqueueAgentSteps, processAgentQueue, agentQueueSnapshot, STEPS, SCHEDULED_STEPS } from '../apps/api/src/agents.js';
 
 function envWithDb() {
   return { DB: createD1().migrate() };
@@ -59,4 +59,12 @@ test('specialist hand-offs wait for their prerequisite and skip when it fails', 
   const finalMarketingRow = await env.DB.prepare("SELECT status,last_error FROM agent_work_queue WHERE step_name='marketing'").first();
   assert.equal(finalMarketingRow.status, 'skipped');
   assert.match(finalMarketingRow.last_error, /prerequisite/);
+});
+
+
+test('scheduled invoice specialist cannot issue invoices without owner approval', async () => {
+  const env = envWithDb();
+  const result = await STEPS.issue_invoices[1](env);
+  assert.match(result, /explicit owner approval/);
+  assert.equal(SCHEDULED_STEPS.includes('issue_invoices'), false);
 });
