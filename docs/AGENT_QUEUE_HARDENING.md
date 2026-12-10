@@ -1,103 +1,64 @@
 # Agent queue hardening — implementation record
 
-## Scope
+## Scope and release boundary
 
-This document records a targeted hardening pass for the existing Fox Digital queue. It is not a replacement queue and does not authorise production changes, AI activation, paid services, external messages, payments, refunds, publishing, or deployment.
+This change hardens the existing Fox Digital agent queue. It does not introduce a second queue and does not authorise production migrations, deployment, AI activation, paid services, external messages, payments, refunds, publishing, or customer-site deployment.
 
-The current implementation lives in `apps/api/src/agents.js` and uses `agent_work_queue`, `agent_tasks`, `agents`, `audit_logs`, and `approvals`. Migration `0021_agent_queue_dependencies.sql` adds `depends_on_id`.
+The implementation is on the draft PR branch in `apps/api/src/agents.js`, with schema change `apps/api/migrations/0022_agent_queue_claim_tokens.sql`. The public site hostname remains `https://foxdigital.pages.dev`.
 
-## Existing behaviour confirmed from main
+## Existing queue behaviour retained
 
-- Queue insertion is deduplicated with `dedupe_key` and `INSERT OR IGNORE`.
-- A task is selected only when queued, available, and its dependency is done (or a skipped dependency without an error).
-- Claiming uses a conditional update: `WHERE id=? AND status='queued'`.
+- Queue insertion continues to use the existing deduplication mechanism.
+- A task is selected only when queued, available, and its dependency is satisfied.
+- Claiming remains a conditional update from `queued` to `running`, so competing invocations cannot both claim the same row.
 - Running leases are recovered after ten minutes.
-- Attempts are bounded by `max_attempts`; retry delay uses capped exponential backoff.
+- Attempts remain bounded by `max_attempts`; retry delay uses capped exponential backoff.
 - The emergency stop is checked before processing.
-- Each specialist step is recorded in `agent_tasks` and `audit_logs`.
-- External and financial effects are represented by owner approvals in the existing workflow.
-- AI inference remains disabled by production flags and zero daily quota.
+- Specialist work continues through the existing task and audit infrastructure.
+- Existing owner approvals remain the gate for external and financial actions.
+- Production AI/provider gates and zero-quota settings are not changed by this PR.
 
-## High-priority concurrency issue: stale worker completion
+## Implemented: stale-worker fencing
 
-The current lease recovery changes an expired row from `running` back to `queued`, and a later invocation may claim it. However, the original invocation can still finish after its lease expired. Its completion update currently matches only `id` and `status='running'`. If another invocation has reclaimed the same row, the stale invocation can mark the newer invocation's task as done, skipped, or queued.
+Previously, an invocation could continue running after its ten-minute lease expired. If another invocation reclaimed the same queue row, the old invocation's completion update could still match only the row ID and running status, potentially overwriting the newer attempt's state.
 
-A timestamp-only lease check is not sufficient unless completion proves that it still owns the exact claim. Use a fencing token.
+This PR adds a fencing token to the existing queue:
 
-### Required migration
+- Migration `0022_agent_queue_claim_tokens.sql` adds nullable `claim_token` and a unique partial index for non-null tokens.
+- Every successful claim generates a fresh `uid()` token. In `apps/api/src/lib.js`, `uid()` delegates to `crypto.randomUUID()`.
+- The claim update stores the token together with the running status and lease timestamp.
+- Lease recovery clears the old token when it requeues or permanently fails an expired task.
+- Done, skipped, retry, and failure updates all require the exact token as well as the row ID and `status='running'`; they clear the token when relinquishing the claim.
+- If the conditional completion update changes anything other than exactly one row, the invocation returns `lease_lost` and does not overwrite the queue row.
 
-Add a nullable random claim token to the existing queue table; do not create a second queue:
+This fences queue-state transitions. It does **not** by itself undo or prevent a side effect that a stale worker already performed before it discovered that its lease had been lost. Side-effecting steps still need their own idempotency keys/transactional guards and must retain the existing approval checks.
 
-```sql
-ALTER TABLE agent_work_queue ADD COLUMN claim_token TEXT;
-CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_queue_claim_token
-  ON agent_work_queue(claim_token)
-  WHERE claim_token IS NOT NULL;
-```
+## Validation status
 
-### Required claim protocol
+GitHub Actions run `48471061540` for commit `3af21eabeb7ebba46fa46363d68ced5157e6af9f` completed successfully:
 
-1. Generate a cryptographically random token for each claim (for example `uid()`).
-2. In the conditional claim update, set `status='running'`, increment attempts, set `locked_at`, and set `claim_token=?`.
-3. Check `meta.changes === 1`; otherwise do not execute the task.
-4. Lease recovery must clear `claim_token` when requeuing or permanently failing an expired task.
-5. Every completion, retry, skip, and failure update must include both `id=?` and `claim_token=?` and `status='running'`.
-6. A completion update with zero changed rows means the worker lost its lease. It must not modify the queue row or report ownership of the result.
-7. A new claim always receives a different token. Never reuse a token across attempts.
+- Ubuntu: `npm test` and `npm run build` passed.
+- Windows: `npm test` and `npm run build` passed.
+- Browser job: Playwright setup and `python scripts/browser-check.py` passed.
 
-### Expected code shape
+A dedicated deterministic regression test that simulates Worker A losing its lease, Worker B reclaiming it, and Worker A attempting a late completion has **not yet been added**. The CI results above therefore confirm the existing test/build/browser suites, not that specific concurrency scenario.
 
-```js
-const claimToken = uid();
-const claim = await run(env, `UPDATE agent_work_queue
-  SET status='running', attempts=attempts+1, locked_at=?, claim_token=?, updated_at=?
-  WHERE id=? AND status='queued' AND available_at <= ?`,
-  claimedAt, claimToken, claimedAt, candidate.id, claimedAt);
+## Remaining hardening work
 
-if (claim.meta.changes !== 1) {
-  return { status: 'busy', summary: 'Another invocation claimed the next task' };
-}
+1. Add a deterministic regression test for stale completion after lease reclamation, plus a positive test that the current token can complete.
+2. Test the migration against a disposable D1 database and verify the unique partial index and token clearing paths.
+3. Review idempotency of every step that can create or mutate data outside the queue row. A fencing token only protects queue-state writes.
+4. Review enqueue-time dependency validation for self-dependencies and cycles.
+5. Confirm audit coverage for claim, lease recovery, retry, lease loss, completion, and dependency skip.
+6. Verify owner approval binding to the exact action, payload, resource/tenant, expiry, and human owner identity.
+7. Keep invocations bounded within Workers Free limits and check the emergency stop immediately before consequential effects.
+8. Expose queue age, lease age, attempts, last error, and last successful run in the owner dashboard if not already present.
 
-// After execution:
-const completion = await run(env, `UPDATE agent_work_queue
-  SET status='done', locked_at=NULL, claim_token=NULL,
-      result_summary=?, last_error=NULL, updated_at=?
-  WHERE id=? AND status='running' AND claim_token=?`,
-  result.summary, finishedAt, candidate.id, claimToken);
+## Production safeguards
 
-if (completion.meta.changes !== 1) {
-  return { status: 'lease_lost', summary: 'Task finished after its lease was reclaimed' };
-}
-```
-
-Apply the same fencing predicate to the skipped and retry/failure branches. In the retry branch, clear the token while moving back to `queued`.
-
-## Other hardening requirements
-
-- Keep the existing `agent_work_queue`; do not add a parallel orchestration queue.
-- Validate the dependency graph at enqueue time. Reject self-dependencies and cycles.
-- Preserve the existing dedupe key semantics so repeated cron deliveries do not create duplicate work.
-- Make all step effects idempotent. Queue idempotency alone does not prevent duplicate side effects if a worker crashes after an effect but before recording completion.
-- Record claim, lease recovery, retry, lease-lost, completion, and dependency-skip events in the audit trail.
-- Keep each invocation within the Workers Free D1 query budget. Avoid unbounded loops and large batch sizes.
-- Keep the emergency stop check before claiming and immediately before any externally consequential effect.
-- Do not let an agent approve its own approval record. Approval must be tied to the exact action and payload, tenant/resource, expiry, and a human owner identity.
-- AI provider calls must remain behind the existing provider gates and a quota reservation performed atomically before inference.
-- The owner dashboard should expose queue age, lease age, attempt count, last error, and last successful run.
-
-## Acceptance tests
-
-1. Two concurrent claims for one queued task: exactly one claim succeeds.
-2. Worker A's lease expires; Worker B reclaims the task; Worker A completes late: A's update changes zero rows and cannot overwrite B.
-3. Worker B completes with its own token: exactly one row changes to done.
-4. Expired final attempt: row becomes failed and claim token is cleared.
-5. Retryable failure: row returns to queued, token is cleared, and backoff is applied.
-6. Duplicate cron event: existing dedupe key prevents a second queue row.
-7. Dependency failure: dependent work is skipped and unrelated work still runs.
-8. Emergency stop: no new task is claimed or external effect started.
-9. AI daily limit zero: no provider binding is called.
-10. External or financial action without a valid owner approval: denied.
-
-## Release boundary
-
-This is a code-review finding and implementation specification only. The migration and source changes must be implemented, tested locally and in CI, reviewed, and separately approved before production migration or deployment. Keep `https://foxdigital.pages.dev` unchanged and leave all AI/provider flags disabled.
+- Migration `0022` is committed but has not been applied to production.
+- This PR has not been merged or deployed.
+- Do not enable AI or provider bindings as part of this change.
+- Do not add paid services or spend money.
+- Keep `https://foxdigital.pages.dev` unchanged.
+- Production rollout requires separate review and explicit approval.
