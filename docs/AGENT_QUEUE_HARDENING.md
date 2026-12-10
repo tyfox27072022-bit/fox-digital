@@ -41,16 +41,18 @@ GitHub Actions run `48471061540` for commit `3af21eabeb7ebba46fa46363d68ced5157e
 - Windows: `npm test` and `npm run build` passed.
 - Browser job: Playwright setup and `python scripts/browser-check.py` passed.
 
-A deterministic regression test has now been added to `test/agent-queue.test.mjs`. It holds Worker A inside the specialist step, expires its lease, lets Worker B reclaim and complete the same queue row, then releases Worker A and verifies it returns `lease_lost` while Worker B's result remains intact. The test also checks that the attempt count is two and the claim token is cleared. This new test still needs a fresh CI run on the commit containing it.
+A deterministic regression test in `test/agent-queue.test.mjs` holds Worker A inside the specialist step, expires its lease, lets Worker B reclaim and complete the same queue row, then releases Worker A and verifies it returns `lease_lost` while Worker B's result remains intact. It checks that the attempt count is two and the claim token is cleared.
+
+GitHub Actions run `48471691608` on commit `82446c919da631cfc39e950ee5c84cbcbf232742` passed all three jobs (Ubuntu tests/build, Windows tests/build, and Playwright browser check). A further migration-constraint test has since been added in commit `90237053336f02086a303e651e3c7be97422c665`; its CI run is pending. The test exercises the migration through the repository's disposable SQLite-backed D1 shim, confirms duplicate non-null claim tokens are rejected, and confirms multiple null tokens are allowed. This is not a remote Cloudflare D1 migration test.
 
 ## Remaining hardening work
 
 1. Run the new deterministic stale-worker regression test in CI on the latest branch head; retain the existing positive completion test as the successful-token case.
 2. Test the migration against a disposable D1 database and verify the unique partial index and token clearing paths.
-3. Review idempotency of every step that can create or mutate data outside the queue row. A fencing token only protects queue-state writes.
+3. Review idempotency of every step that can create or mutate data outside the queue row. A fencing token only protects queue-state writes. In particular, a stale worker can still perform an operation before it discovers lease loss; current candidates for focused review include proposal/quote creation, support-reply drafts, marketing drafts, project rebuild snapshots, and handover/invoice follow-up.
 4. Review enqueue-time dependency validation for self-dependencies and cycles.
 5. Confirm audit coverage for claim, lease recovery, retry, lease loss, completion, and dependency skip.
-6. Verify owner approval binding to the exact action, payload, resource/tenant, expiry, and human owner identity.
+6. Verify owner approval binding to the exact action, payload, resource/tenant, expiry, and human owner identity. The current `decide()` path claims an approval row before running its effect and restores it to pending if the effect throws, but the complete approval identity/expiry binding still needs review.
 7. Keep invocations bounded within Workers Free limits and check the emergency stop immediately before consequential effects.
 8. Expose queue age, lease age, attempts, last error, and last successful run in the owner dashboard if not already present.
 
