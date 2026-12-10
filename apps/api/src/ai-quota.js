@@ -1,6 +1,6 @@
 import { one, run, uid, now } from './lib.js';
 
-const DEFAULT_DAILY_LIMIT = 40;
+const DEFAULT_DAILY_LIMIT = 0;
 
 // An explicit zero is the owner's hard stop for provider calls. Only an
 // unset/empty or invalid value falls back to the safe default.
