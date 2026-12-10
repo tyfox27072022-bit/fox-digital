@@ -95,6 +95,7 @@ export async function createEmbeddedCheckout(env, body, request) {
   const selected = [];
   const seen = new Set();
   for (const code of body.items) {
+    if (['discord', 'discord_flows'].includes(code)) return json({ error: 'This service is no longer available for new orders.' }, 400);
     const service = SERVICES.find((s) => s.code === code);
     if (!service || seen.has(code)) return json({ error: 'One of the selected services is unavailable.' }, 400);
     seen.add(code); selected.push(service);
