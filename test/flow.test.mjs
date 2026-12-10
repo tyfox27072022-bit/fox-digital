@@ -136,13 +136,15 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   const expense = await api('POST', '/api/expenses', { description: 'Owner-reviewed software expense', amount: 1000 });
   assert.ok(expense.id);
   assert.equal((await api.rows('expenses')).find((e) => e.id === expense.id).status, 'pending');
+  const paymentCountBeforeExpenseApproval = (await api.rows('payments')).length;
   await api.approve('spend');
   assert.equal((await api.rows('expenses')).find((e) => e.id === expense.id).status, 'approved');
   assert.equal((await api('GET', '/api/overview')).finance.expenses, 1000,
     'owner-approved expense records are included in the finance ledger');
 
   // Approval is only a ledger review: it must not create a payment or move money.
-  assert.equal((await api.rows('payments')).length, 1, 'only the existing customer invoice payment remains');
+  assert.equal((await api.rows('payments')).length, paymentCountBeforeExpenseApproval,
+    'approving an expense must not create a payment');
 
   // Defense in depth: an orphaned/manual expense approval cannot be approved.
   const orphanSpendApproval = 'orphan-spend-policy-test';
