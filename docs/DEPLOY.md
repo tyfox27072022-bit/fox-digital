@@ -1,13 +1,14 @@
 # Deploy to Cloudflare
 
-One Worker serves the public site at `/`, the owner dashboard at `/app/`, and API routes at `/api/`.
+The public website and owner dashboard are served from Cloudflare Pages. The API and hosted-customer runtime are served by the separate `fox-digital` Cloudflare Worker.
 
 ## Current production state
 
-- Public Worker: https://fox-digital.quinnlanfox20.workers.dev/
-- Owner dashboard: https://fox-digital.quinnlanfox20.workers.dev/app/
+- Public website and owner dashboard: https://foxdigital.pages.dev/ and https://foxdigital.pages.dev/app/
+- API Worker: https://fox-digital.quinnlanfox20.workers.dev/
 - Latest site configuration and legal trader details are committed in `site.config.json`.
-- The latest Workers Build for commit `a2f7dac4e12e43ce69907acd2bfd9b27f8514e66` completed successfully, and Cloudflare reports a 100%-traffic deployment.
+- Cloudflare Pages production deployment for main commit `f37e750336fddcea0f2f9de92dffdeb35a9ee745` completed successfully on 2026-12-10.
+- Pages deployment and Worker deployment are separate. A successful Pages build does not prove that the API Worker is running the same source commit or has the required bindings.
 - Deployment success is not the same as a browser-level or end-to-end verification. See [STATUS.md](STATUS.md).
 
 ## Before accepting customers
@@ -16,7 +17,7 @@ One Worker serves the public site at `/`, the owner dashboard at `/app/`, and AP
 - Complete a browser-level check of the public site, enquiry form and dashboard.
 - Review the consumer cancellation process, refund policy and service delivery terms before taking consumer orders.
 - Complete the ICO fee self-assessment and HMRC/self-employment checks where applicable.
-- Review Groq and Gemini privacy/data-processing terms, retention settings, quotas and billing. The public privacy notice states that relevant enquiry/project details may be routed to these providers. Keep it accurate if provider configuration changes.
+- AI inference is currently disabled in production. The public privacy notice says enquiry content is not sent to an AI model under the current configuration. If a provider is enabled in a future release, review its pricing and data-processing terms and update the notice before sending any customer information.
 - Add edge-level rate limiting and monitoring for public endpoints.
 - Keep all public marketing, customer messages, approvals and money movement subject to owner review.
 
@@ -27,7 +28,7 @@ The repository is connected to Cloudflare Workers Builds on branch `main`.
 - Build command: `npm run build`
 - Deploy command: `npx wrangler deploy`
 - The D1 database ID in `wrangler.toml` must remain the production database ID.
-- Production migrations 0001–0009 have been recorded. New migrations must use the next number and be committed under `apps/api/migrations/`.
+- Production D1 was checked read-only on 2026-12-10: migrations `0001_init.sql` through `0021_agent_queue_dependencies.sql` are recorded in `d1_migrations`. New migrations must use the next number and be committed under `apps/api/migrations/`. Re-check the target database before applying anything; local and production migration state can differ.
 - Cloudflare Workers Builds deploys Worker code and assets; do not assume it automatically applies D1 migrations. Apply a reviewed migration explicitly with `npx wrangler d1 migrations apply fox-digital --remote` before deploying code that depends on it.
 
 ## Windows 11 deployment
