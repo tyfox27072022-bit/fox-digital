@@ -7,5 +7,8 @@ jobs:
   health:
     runs-on: ubuntu-latest
     steps:
-      - run: curl --fail --silent --show-error --max-time 30 --retry 2 https://fox-digital.quinnlanfox20.workers.dev/api/health
-      - run: curl --fail --silent --show-error --max-time 30 --retry 2 -o /dev/null https://foxdigital.pages.dev/
+      # Check the API through the same public Pages hostname customers use.
+      - name: Check API through Pages
+        run: curl --fail --silent --show-error --max-time 30 --retry 2 https://foxdigital.pages.dev/api/health
+      - name: Check public Pages homepage
+        run: curl --fail --silent --show-error --max-time 30 --retry 2 -o /dev/null https://foxdigital.pages.dev/
