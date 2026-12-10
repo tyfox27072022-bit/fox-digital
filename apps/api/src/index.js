@@ -18,7 +18,7 @@ const routes = [];
 const route = (method, path, handler, { open = false } = {}) =>
   routes.push({ method, re: new RegExp('^' + path.replace(/:(\w+)/g, '(?<$1>[\\w-]+)') + '$'), handler, open });
 
-const SERVICE_TYPES = ['website', 'landing', 'discord', 'automation', 'maintenance', 'other'];
+const SERVICE_TYPES = ['website', 'landing', 'automation', 'maintenance', 'other'];
 const pick = (v, allowed, fallback) => (allowed.includes(v) ? v : fallback);
 
 function readLead(body) {
@@ -31,7 +31,6 @@ function readLead(body) {
       pages: text(body.pages, 'Pages', { max: 500 }),
       colours: text(body.colours, 'Colours', { max: 200 }),
       references: text(body.references, 'Reference links', { max: 1000, multiline: true }),
-      discordNeeds: text(body.discordNeeds, 'Discord needs', { max: 1000, multiline: true }),
       budget: pick(body.budget, ['under-100', '100-200', '200-350', '350-plus', 'unsure'], 'unsure'),
       timeline: pick(body.timeline, ['urgent', '2-4-weeks', 'flexible'], 'flexible'),
     },
