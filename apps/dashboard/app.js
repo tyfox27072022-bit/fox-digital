@@ -244,7 +244,8 @@ async function finance(o) {
   const f = o.finance;
   const stripeEvents = await list('stripe_events');
   const orders = await list('orders');
-  return [h('div', { class: 'cards' }, stat('Received', money(f.revenue)), stat('Outstanding', money(f.outstanding)), stat('Approved spend', money(f.expenses)), stat('Net', money(f.revenue - f.expenses))),
+  return [h('div', { class: 'cards' }, stat('Received', money(f.revenue)), stat('Outstanding', money(f.outstanding)), stat('Approved expenses', money(f.expenses)), stat('Net', money(f.revenue - f.expenses))),
+    h('p', { class: 'muted' }, 'Record expenses here for bookkeeping. Approval marks an expense as reviewed in the ledger only; it never pays anyone or moves money.'),
     h('h3', {}, 'Online orders'),
     table([['Date', (o) => when(o.created_at)], ['Order', (o) => o.id.slice(0,8).toUpperCase()], ['Customer', (o) => o.business_name + ' · ' + o.email], ['Items', (o) => { try { return JSON.parse(o.items).map(x => x.name).join(', '); } catch { return '–'; } }], ['Project brief', (o) => { try { const items=JSON.parse(o.items); const entries=items.flatMap(x=>Object.entries(x.requirements||{}).map(([k,v])=>`${k}: ${v}`)); return entries.length ? h('details', {}, h('summary', {}, 'View answers'), h('pre', {}, entries.join('\\n'))) : 'No brief'; } catch { return '–'; } }], ['Due now', (o) => money(o.total)], ['Project total', (o) => money(o.contract_total)], ['Status', (o) => pill(o.status)]], orders, 'No online orders yet.'),
     h('h3', {}, 'Stripe event inbox'),
@@ -252,7 +253,7 @@ async function finance(o) {
     table([['Received', (e) => when(e.received_at)], ['Event', (e) => e.event_type], ['Payment / object', (e) => e.object_id || '–'], ['Amount', (e) => e.amount == null ? '–' : money(e.amount)], ['Currency', (e) => (e.currency || '–').toUpperCase()], ['Customer', (e) => e.customer_email || e.customer_id || '–'], ['Payment link', (e) => e.payment_link_id || '–'], ['Status', (e) => pill(e.status)]], stripeEvents, 'No Stripe events received. Configure a Stripe webhook endpoint to send events to this Worker.'),
     h('h3', {}, 'Payments'), table([['When', (p) => when(p.created_at)], ['Invoice', (p) => p.number], ['Method', (p) => p.method], ['Amount', (p) => money(p.amount)], ['Reference', (p) => p.reference || '–']], await list('payments'), 'No payments recorded.'),
     h('h3', {}, 'Expenses'), table([['Description', (e) => e.description], ['Amount', (e) => money(e.amount)], ['Status', (e) => pill(e.status)]], await list('expenses'), 'No expenses.'),
-    form([field('Description', 'description', { required: true }), field('Amount in £', 'amount', { required: true })], 'Request spend', async (v) => { await api('/api/expenses', { description: v.description, amount: toPence(v.amount) }); await render(); })];
+    form([field('Description', 'description', { required: true }), field('Amount in £', 'amount', { required: true })], 'Record expense', async (v) => { await api('/api/expenses', { description: v.description, amount: toPence(v.amount) }); await render(); })];
 }
 
 async function invoices() {
@@ -269,6 +270,7 @@ async function approvals() {
     if (a.type === 'publish_content') { const m = (await list('marketing')).find((x) => x.id === a.ref_id); box.replaceChildren(h('pre', {}, m?.body || 'Not found')); }
     else if (a.type === 'external_message') { const m = (await list('messages')).find((x) => x.id === a.ref_id); box.replaceChildren(h('pre', {}, m?.body || 'Not found')); }
     else if (a.type === 'issue_invoice') box.replaceChildren(h('iframe', { sandbox: '', title: 'Invoice preview', srcdoc: (await api(`/api/invoices/${a.ref_id}/html`)).html }));
+    else if (a.type === 'spend') { const e = (await list('expenses')).find((x) => x.id === a.ref_id); box.replaceChildren(h('p', {}, e ? `${e.description} — ${money(e.amount)}` : 'Expense record not found.'), h('p', { class: 'muted' }, 'Approving this item records the expense in the ledger only. No payment or transfer is made.')); }
     else if (a.type === 'deploy_handover') box.replaceChildren(h('a', { class: 'button', href: `#project/${a.ref_id}` }, 'Review project'));
     else box.replaceChildren(h('pre', {}, JSON.stringify(JSON.parse(a.payload), null, 2)));
   };

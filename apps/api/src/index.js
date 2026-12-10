@@ -744,7 +744,7 @@ route('POST', '/api/invoices/:id/refund', async () => {
 route('POST', '/api/expenses', async ({ env, body }) => {
   const id = uid(), description = text(body.description, 'Description', { max: 200, required: true }), amount = pence(body.amount);
   await env.DB.batch([q(env, 'INSERT INTO expenses (id, description, amount, created_at) VALUES (?,?,?,?)', id, description, amount, now()),
-    approvalStmt(env, 'spend', id, `Spend £${(amount / 100).toFixed(2)}: ${description}`)]);
+    approvalStmt(env, 'spend', id, `Review expense £${(amount / 100).toFixed(2)}: ${description}`)]);
   return { id };
 });
 
