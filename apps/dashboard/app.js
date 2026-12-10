@@ -122,7 +122,10 @@ async function runCycle() {
 }
 
 const stat = (label, value) => h('div', { class: 'card' }, h('span', { class: 'muted' }, label), h('b', {}, String(value)));
-const agentTable = (agents, toggles) => table([['Agent', (a) => a.name], ['Status', (a) => pill(a.enabled ? 'on' : 'off')], ['Last run', (a) => when(a.last_run_at)], ['Last result', (a) => a.last_result || '–'],
+const SCHEDULED_AGENT_CODES = new Set(['sales', 'runner', 'builder', 'qa', 'finance', 'support', 'marketing', 'ads']);
+const PROJECT_TYPE_GATES = new Set(['website', 'discord']);
+const AGENT_PURPOSES = { sales: 'Scores leads and drafts proposals', runner: 'Creates draft projects from hot leads', builder: 'Builds project deliverables', qa: 'Checks deliverables and requests handover approval', finance: 'Drafts invoices and reports finance', support: 'Drafts replies for owner review', marketing: 'Drafts organic content', ads: 'Drafts advertising copy', website: 'Controls automatic website builds', discord: 'Controls automatic Discord builds' };
+const agentTable = (agents, toggles) => table([['Agent', (a) => a.name], ['Purpose', (a) => AGENT_PURPOSES[a.code] || 'Unassigned'], ['Mode', (a) => SCHEDULED_AGENT_CODES.has(a.code) ? 'Scheduled specialist' : PROJECT_TYPE_GATES.has(a.code) ? 'Project-type gate' : 'Unassigned'], ['Status', (a) => pill(a.enabled ? 'on' : 'off')], ['Last run', (a) => when(a.last_run_at)], ['Last result', (a) => a.last_result || '–'],
   ...(toggles ? [['', (a) => act(a.enabled ? 'Disable' : 'Enable', () => api(`/api/agents/${a.code}`, { enabled: !a.enabled }), { cls: 'ghost' })]] : [])], agents);
 
 async function overview(o) {
@@ -294,10 +297,13 @@ const agents = async (o) => {
   const failed = health.agents.reduce((n, a) => n + Number(a.failed_24h || 0), 0);
   const completed = health.agents.reduce((n, a) => n + Number(a.completed_24h || 0), 0);
   const skipped = health.agents.reduce((n, a) => n + Number(a.skipped_24h || 0), 0);
+  const enabledScheduled = health.agents.filter((a) => SCHEDULED_AGENT_CODES.has(a.code) && a.enabled).length;
+  const enabledGates = health.agents.filter((a) => PROJECT_TYPE_GATES.has(a.code) && a.enabled).length;
   const counts = queue.counts || {};
   return [h('div', { class: 'row' }, act('Run full business cycle', runCycle), act('Process next queued task', async () => { const r = await api('/api/agent-queue/process', {}); toast(r.summary || r.status); })),
-    h('p', { class: 'muted' }, o.ai.connected && o.settings.ai_enabled === '1' ? 'AI wording is enabled; prices, money and approvals remain rule-based.' : 'Agents use deterministic rules and templates. External AI calls are disabled by the zero-spend policy.'),
-    h('div', { class: 'cards' }, stat('Completed (24h)', completed), stat('Failed (24h)', failed), stat('Skipped (24h)', skipped), stat('Enabled agents', health.agents.filter((a) => a.enabled).length)),
+    h('p', { class: 'muted' }, o.ai.connected && o.settings.ai_enabled === '1' ? 'AI wording is enabled; prices, money and approvals remain rule-based.' : 'Scheduled specialists use deterministic rules and templates. External AI calls are disabled by the zero-spend policy.'),
+    h('p', { class: 'muted' }, 'Website and Discord are project-type gates: they control whether the Builder may build those project types. They are not separate scheduled specialists.'),
+    h('div', { class: 'cards' }, stat('Completed (24h)', completed), stat('Failed (24h)', failed), stat('Skipped (24h)', skipped), stat('Enabled scheduled specialists', enabledScheduled), stat('Enabled project-type gates', enabledGates)),
     h('h3', {}, 'Durable work queue'),
     h('div', { class: 'cards' }, stat('Queued', counts.queued || 0), stat('Running', counts.running || 0), stat('Completed', counts.done || 0), stat('Failed', counts.failed || 0)),
     table([['Step', (t) => t.step_name], ['Agent', (t) => t.agent_code], ['Status', (t) => pill(t.status)], ['Attempts', (t) => `${t.attempts}/${t.max_attempts}`], ['Next run', (t) => when(t.available_at)], ['Error / result', (t) => t.last_error || t.result_summary || '—']], queue.recent),

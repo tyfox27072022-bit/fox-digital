@@ -95,6 +95,10 @@ try:
         app.wait_for_selector('text=customer approved')
         app.goto(B + '/app/#support')
         app.wait_for_selector('text=When will it be ready?')
+        app.goto(B + '/app/#agents')
+        app.get_by_text('Enabled scheduled specialists').wait_for()
+        app.get_by_text('Enabled project-type gates').wait_for()
+        app.get_by_role('cell', name='Project-type gate').first.wait_for()
 
         # Expense approval is a bookkeeping review only; it must not create a payment.
         app.goto(B + '/app/#finance')
