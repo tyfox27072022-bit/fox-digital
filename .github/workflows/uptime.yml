@@ -12,3 +12,11 @@ jobs:
         run: curl --fail --silent --show-error --max-time 30 --retry 2 https://foxdigital.pages.dev/api/health
       - name: Check public Pages homepage
         run: curl --fail --silent --show-error --max-time 30 --retry 2 -o /dev/null https://foxdigital.pages.dev/
+      - name: Verify hosted-site route reaches the Worker
+        shell: bash
+        run: |
+          headers_file="$(mktemp)"
+          trap 'rm -f "$headers_file"' EXIT
+          status="$(curl --silent --show-error --max-time 30 --retry 2 -D "$headers_file" -o /dev/null -w '%{http_code}' https://foxdigital.pages.dev/hosted/__health_probe__/ )"
+          test "$status" = "404"
+          grep -qi '^content-type: text/plain' "$headers_file"
