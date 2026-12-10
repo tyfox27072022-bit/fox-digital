@@ -6,7 +6,7 @@ import { STEPS, CRON, CRON_GROUPS, runStep, adCopy, autoQuote, CHANNELS } from '
 import { qaCheck, buildWebsite, buildAutomation } from '../apps/api/src/builders.js';
 import { SERVICES, depositFor } from '../packages/shared/pricing.js';
 import { createD1 } from '../scripts/d1-shim.mjs';
-import { DEFAULT_MODEL, safeText } from '../apps/api/src/ai.js';
+import { DEFAULT_MODEL, safeText, dailyLimit, claimAiSlot, providerStatus } from '../apps/api/src/ai.js';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { verifyStripeSignature } from '../apps/api/src/stripe.js';
@@ -294,9 +294,25 @@ test('pricing, quotes, ads, QA and cron config agree', () => {
   assert.deepEqual(Object.values(CRON_GROUPS).flat().sort(), Object.keys(STEPS).sort());
 });
 
+test('AI quota fails closed when its daily limit is missing or invalid', async () => {
+  const env = makeEnv();
+  env.ALLOW_CLOUDFLARE_AI = '1';
+  let calls = 0;
+  env.AI = { run: async () => { calls++; return { response: '{}' }; } };
+  assert.equal(dailyLimit(env), 0);
+  assert.equal((await claimAiSlot(env)).ok, false);
+  const status = await providerStatus(env);
+  assert.equal(status.dailyLimit, 0);
+  assert.equal(status.providers.find((p) => p.id === 'cloudflare').enabled, false);
+  env.AI_DAILY_LIMIT = 'not-a-number';
+  assert.equal(dailyLimit(env), 0);
+  assert.equal(calls, 0);
+});
+
 test('free AI writing: used when safe, rejected when it invents, falls back when failing', async () => {
   const env = makeEnv();
   // Explicitly opt this isolated mock-provider test into the guarded AI path.
+  env.AI_DAILY_LIMIT = '40';
   env.ALLOW_CLOUDFLARE_AI = '1';
   let mode = 'good', calls = 0;
   env.AI = { run: async (model, input) => {

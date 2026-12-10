@@ -155,14 +155,17 @@ export async function ask(env, task, brief, properties) {
   return (await askDetailed(env, task, brief, properties)).output;
 }
 export async function providerStatus(env) {
+  const limit = dailyLimit(env);
+  const quotaEnabled = limit > 0;
   return {
+    dailyLimit: limit,
     externalEnabled: env.EXTERNAL_AI_ENABLED === '1',
     allowPaidAi: paidAiAllowed(env),
     allowCloudflareAi: cloudflareAiAllowed(env),
     providers: [
-      { id: 'groq', configured: !!env.GROQ_API_KEY, enabled: paidAiAllowed(env) && env.EXTERNAL_AI_ENABLED === '1' && !!env.GROQ_API_KEY, model: env.GROQ_MODEL || 'openai/gpt-oss-120b', paid: true },
-      { id: 'gemini', configured: !!env.GEMINI_API_KEY, enabled: paidAiAllowed(env) && env.EXTERNAL_AI_ENABLED === '1' && !!env.GEMINI_API_KEY, model: env.GEMINI_MODEL || 'gemini-2.5-flash', paid: true },
-      { id: 'cloudflare', configured: !!env.AI, enabled: cloudflareAiAllowed(env) && !!env.AI, model: env.AI_MODEL || DEFAULT_MODEL, paid: true },
+      { id: 'groq', configured: !!env.GROQ_API_KEY, enabled: quotaEnabled && paidAiAllowed(env) && env.EXTERNAL_AI_ENABLED === '1' && !!env.GROQ_API_KEY, model: env.GROQ_MODEL || 'openai/gpt-oss-120b', paid: true },
+      { id: 'gemini', configured: !!env.GEMINI_API_KEY, enabled: quotaEnabled && paidAiAllowed(env) && env.EXTERNAL_AI_ENABLED === '1' && !!env.GEMINI_API_KEY, model: env.GEMINI_MODEL || 'gemini-2.5-flash', paid: true },
+      { id: 'cloudflare', configured: !!env.AI, enabled: quotaEnabled && cloudflareAiAllowed(env) && !!env.AI, model: env.AI_MODEL || DEFAULT_MODEL, paid: true },
     ],
   };
 }

@@ -223,9 +223,10 @@ test("an explicit zero daily limit disables every provider call", async () => {
   }
 });
 
-test("unset and invalid daily limits use the safe default while zero remains valid", () => {
-  assert.equal(dailyLimit({}), 40);
-  assert.equal(dailyLimit({ AI_DAILY_LIMIT: "" }), 40);
-  assert.equal(dailyLimit({ AI_DAILY_LIMIT: "not-a-number" }), 40);
+test("unset, empty and invalid daily limits fail closed while explicit limits remain valid", () => {
+  assert.equal(dailyLimit({}), 0);
+  assert.equal(dailyLimit({ AI_DAILY_LIMIT: "" }), 0);
+  assert.equal(dailyLimit({ AI_DAILY_LIMIT: "not-a-number" }), 0);
+  assert.equal(dailyLimit({ AI_DAILY_LIMIT: "40" }), 40);
   assert.equal(dailyLimit({ AI_DAILY_LIMIT: "0" }), 0);
 });
