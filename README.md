@@ -2,7 +2,7 @@
 
 A zero-cost business system for a one-person UK digital services agency: enquiry form, quote, approval, deliverable packs, QA, invoice, client status page and free-channel ad drafts.
 
-**AI writing** uses Cloudflare Workers AI within the free daily allowance (no API key) once deployed. On your computer, or if AI fails or the allowance runs out, rules and templates are used. See [AI](docs/AI.md).
+**AI writing is disabled in production by default.** The current production configuration sets the AI daily limit to zero and keeps Cloudflare AI and external/paid providers off. Rules and templates handle operations without model calls. Do not enable a provider or raise a limit without reviewing its billing, quota and data terms and obtaining explicit owner approval. See [AI](docs/AI.md) and [autonomous operations](docs/AUTONOMOUS_OPERATIONS.md).
 
 ## Try it on your computer (Windows 11 or Linux)
 
