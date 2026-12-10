@@ -73,6 +73,12 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   assert.equal((await api.rows('invoices')).find((i) => i.kind === 'deposit').status, 'issued');
 
   await api.cycle(); // creates the handover request for the accepted customer
+  const pendingHandoverBeforeRerun = (await api.rows('approvals')).filter((a) => a.type === 'deploy_handover' && a.ref_id === project.id && a.status === 'pending').length;
+  assert.equal(pendingHandoverBeforeRerun, 1);
+  const repeatedQa = await api('POST', `/api/projects/${project.id}/qa`, {});
+  assert.equal(repeatedQa.passed, true, 're-running QA for an already-ready project should be safe');
+  assert.equal((await api.rows('approvals')).filter((a) => a.type === 'deploy_handover' && a.ref_id === project.id && a.status === 'pending').length, 1,
+    're-running QA must not create a duplicate handover approval');
   await api.approve('deploy_handover', { liveUrl: 'https://bakery.pages.dev' }, 409); // warnings
   await api.approve('deploy_handover', { liveUrl: 'https://bakery.pages.dev', acknowledgeWarnings: true }, 409); // deposit unpaid
   let invoices = await api.rows('invoices');
