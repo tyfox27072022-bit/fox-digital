@@ -94,3 +94,50 @@ test('a failed sales step holds back only the work that depends on it', async ()
   for (const name of ['hot_leads', 'build', 'qa', 'invoices']) assert.equal(status[name], 'skipped', name);
   for (const name of ['support', 'marketing', 'ads', 'finance']) assert.equal(status[name], 'done', name);
 });
+
+test('a stale worker cannot overwrite a task reclaimed by a newer worker', async () => {
+  const env = envWithDb();
+  await enqueueAgentSteps(env, ['finance'], '2026-12-10T00:00:00.000Z');
+
+  const original = STEPS.finance[1];
+  let releaseFirst;
+  let firstStarted;
+  const firstStartedPromise = new Promise((resolve) => { firstStarted = resolve; });
+  const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+  let calls = 0;
+  STEPS.finance[1] = async () => {
+    calls++;
+    if (calls === 1) {
+      firstStarted();
+      return firstGate;
+    }
+    return 'completed by replacement worker';
+  };
+
+  try {
+    const staleWorker = processAgentQueue(env, 'worker-a');
+    await firstStartedPromise;
+
+    // Simulate the original ten-minute lease expiring while Worker A is still executing.
+    await env.DB.prepare("UPDATE agent_work_queue SET locked_at='2000-01-01T00:00:00.000Z' WHERE step_name='finance'").run();
+
+    const replacementWorker = await processAgentQueue(env, 'worker-b');
+    assert.equal(replacementWorker.status, 'done');
+    assert.equal(replacementWorker.summary, 'completed by replacement worker');
+
+    // Worker A returns after Worker B has reclaimed and completed the same queue row.
+    releaseFirst('late result from stale worker');
+    const staleResult = await staleWorker;
+    assert.equal(staleResult.status, 'lease_lost');
+
+    const row = await env.DB.prepare("SELECT status,result_summary,attempts,claim_token FROM agent_work_queue WHERE step_name='finance'").first();
+    assert.equal(row.status, 'done');
+    assert.equal(row.result_summary, 'completed by replacement worker');
+    assert.equal(row.attempts, 2);
+    assert.equal(row.claim_token, null);
+    assert.equal(calls, 2);
+  } finally {
+    STEPS.finance[1] = original;
+  }
+});
+
