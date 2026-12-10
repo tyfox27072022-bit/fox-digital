@@ -27,7 +27,7 @@ async function owner(env) {
   const cookie = r.headers.get('set-cookie')?.split(';')[0];
   assert.ok(cookie?.startsWith('__Host-fox_session='), 'setup must set the session cookie');
   assert.match(r.headers.get('set-cookie') || '', /HttpOnly; Secure; SameSite=Strict/);
-  const api = async (method, path, body, expected = 200) => { const x = await call(env, method, path, body, null, { cookie }); assert.equal(x.status, expected, `${path}: ${JSON.stringify(x.data)}`); return x.data; };
+  const api = async (method, path, body, expected = 200, headers = {}) => { const x = await call(env, method, path, body, null, { cookie, ...headers }); assert.equal(x.status, expected, `${path}: ${JSON.stringify(x.data)}`); return x.data; };
   api.cookie = cookie;
   api.rows = async (n) => (await api('GET', `/api/list/${n}`)).rows;
   api.approve = async (type, input = {}, expected = 200) => { const a = (await api.rows('approvals')).find((x) => x.type === type && x.status === 'pending'); assert.ok(a, `no pending ${type}`); return api('POST', `/api/approvals/${a.id}`, { approve: true, ...input }, expected); };
@@ -104,9 +104,9 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   await api('POST', `/api/invoices/${final.id}/payment`, { amount: final.amount + 1 }, 400);
   await api('POST', `/api/invoices/${final.id}/payment`, { amount: final.amount, method: 'stripe' });
   assert.equal((await api('GET', '/api/overview')).finance.revenue, quote.total);
-  const hosted = await api('POST', `/api/projects/${project.id}/host`, { confirm: true });
+  const hosted = await api('POST', `/api/projects/${project.id}/host`, { confirm: true }, 200, { origin: 'https://foxdigital.pages.dev', 'x-fox-digital-public-origin': 'https://foxdigital.pages.dev' });
   assert.equal(hosted.plan, 'pending');
-  assert.ok(hosted.url.includes('/hosted/'));
+  assert.equal(hosted.url, `https://foxdigital.pages.dev/hosted/${hosted.slug}/`, 'shared hosted sites should use the permanent Pages hostname');
   assert.ok(hosted.customerUrl.includes('/hosting.html#'));
   await env.DB.prepare("UPDATE hosted_sites SET plan_code='free' WHERE project_id=?").bind(project.id).run(); // legacy free-plan site for public delivery regression
   const live = await worker.fetch(new Request(hosted.url), env);
