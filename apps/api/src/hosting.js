@@ -143,7 +143,7 @@ export async function applyHostingStripeEvent(env, event) {
     const results = await env.DB.batch([
       subscriptionWrite,
       q(env, "UPDATE hosted_sites SET plan_code=?,status='active',updated_at=? WHERE id=?", plan.code, timestamp, site.id),
-      q(env, 'INSERT OR IGNORE INTO website_deployments (id,project_id,url,host,created_at) VALUES (?,?,?,?,?)', 'hosting-' + site.id, site.project_id, 'https://fox-digital.quinnlanfox20.workers.dev/hosted/' + site.slug + '/', 'fox-digital.quinnlanfox20.workers.dev', timestamp),
+      q(env, 'INSERT OR IGNORE INTO website_deployments (id,project_id,url,host,created_at) VALUES (?,?,?,?,?)', 'hosting-' + site.id, site.project_id, 'https://foxdigital.pages.dev/hosted/' + site.slug + '/', 'foxdigital.pages.dev', timestamp),
     ]);
     if (!results[0]?.meta?.changes) return false;
     return true;
