@@ -6,8 +6,8 @@ Last checked: 10 December 2026.
 
 - Required public site URL: https://foxdigital.pages.dev (must remain unchanged).
 - Latest recorded Pages production deployment: `ed56affb-c158-47eb-ae88-67b68f221f82`, built from commit `a007551` (Discord removed from new public offers). The permanent `https://foxdigital.pages.dev` address is unchanged.
-- Latest recorded Worker deployment: version `97bbcef6-f4e3-4c93-93a9-508b502eefe8`, deployment `98cc2842-bec0-4945-be1a-5fe02d81d8d9`, version 89, 100% traffic.
-- The standalone `fox-digital` API Worker has not yet been redeployed with the latest Discord retirement API guards; the Pages site is deployed, but the API proxy still targets that existing Worker. Do not claim server-side Discord checkout/intake retirement is live until the Worker is rebuilt and deployed.
+- Latest recorded Worker deployment: version `f828b173-5cf0-4427-a7e1-13cb4021109a`, deployment `ad066fca-ea3e-48d5-9739-bf9a6094b127`, version 90, 100% traffic (created 10 December 2026 at 00:32:37 UTC).
+- The version 90 production deployment was created 41 seconds after PR #47 was merged. Cloudflare confirms 100% traffic on version 90; the version metadata does not expose a Git commit SHA, so the exact source-to-deployment commit association has not been independently proven.
 - Production AI configuration is disabled: `AI_DAILY_LIMIT=0`, `ALLOW_CLOUDFLARE_AI=0`, `ALLOW_PAID_AI=0`, and `EXTERNAL_AI_ENABLED=0`.
 - Scheduled operations use bounded rules-based tasks and templates. This is not an unrestricted reasoning AI workforce.
 - No agent purchases, expenses, payments, refunds, or other spending are authorised. Customer-facing messages, publishing, invoice issuance, and deployment handovers remain approval-gated.
@@ -23,7 +23,7 @@ Last checked: 10 December 2026.
 - Cloudflare Pages production deployment `ed56affb-c158-47eb-ae88-67b68f221f82` completed successfully from main commit `a007551`.
 - The Worker deployment and 100% traffic allocation were confirmed through Cloudflare.
 - Production AI-off settings and the scheduled cron configuration were checked.
-- The queue was queried read-only; work was present in queued and completed states. Queue activity alone does not prove every customer journey works.
+- Production D1 was queried read-only on 10 December: all 10 durable queue rows were `done`, with 0 queued, 0 running, 0 failed and 0 skipped. The latest queue update at the time of the query was `2026-12-10T00:27:20.880Z`. Historical `agent_tasks` contained 334 completed tasks. Queue activity alone does not prove every customer journey works.
 - No production secrets were read or disclosed.
 
 ## Still outstanding
