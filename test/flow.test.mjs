@@ -111,6 +111,8 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   await env.DB.prepare("UPDATE hosted_sites SET plan_code='free' WHERE project_id=?").bind(project.id).run(); // legacy free-plan site for public delivery regression
   const live = await worker.fetch(new Request(hosted.url), env);
   assert.equal(live.status, 200);
+  assert.match(live.headers.get('content-security-policy') || '', /sandbox allow-scripts allow-forms allow-popups/, 'shared hosted customer HTML must use an opaque sandboxed origin');
+  assert.equal(live.headers.get('x-frame-options'), 'DENY');
   assert.match(await live.text(), /Test Bakery/);
   for (const path of ['menu.html', 'styles.css']) assert.equal((await worker.fetch(new Request(hosted.url + path), env)).status, 200, path);
   for (const path of ['README.md', 'ACCESS.txt', 'SEO-CHECKLIST.md']) assert.equal((await worker.fetch(new Request(hosted.url + path), env)).status, 404, `${path} must stay private`);
