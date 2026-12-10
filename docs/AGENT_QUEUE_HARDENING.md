@@ -41,11 +41,11 @@ GitHub Actions run `48471061540` for commit `3af21eabeb7ebba46fa46363d68ced5157e
 - Windows: `npm test` and `npm run build` passed.
 - Browser job: Playwright setup and `python scripts/browser-check.py` passed.
 
-A dedicated deterministic regression test that simulates Worker A losing its lease, Worker B reclaiming it, and Worker A attempting a late completion has **not yet been added**. The CI results above therefore confirm the existing test/build/browser suites, not that specific concurrency scenario.
+A deterministic regression test has now been added to `test/agent-queue.test.mjs`. It holds Worker A inside the specialist step, expires its lease, lets Worker B reclaim and complete the same queue row, then releases Worker A and verifies it returns `lease_lost` while Worker B's result remains intact. The test also checks that the attempt count is two and the claim token is cleared. This new test still needs a fresh CI run on the commit containing it.
 
 ## Remaining hardening work
 
-1. Add a deterministic regression test for stale completion after lease reclamation, plus a positive test that the current token can complete.
+1. Run the new deterministic stale-worker regression test in CI on the latest branch head; retain the existing positive completion test as the successful-token case.
 2. Test the migration against a disposable D1 database and verify the unique partial index and token clearing paths.
 3. Review idempotency of every step that can create or mutate data outside the queue row. A fencing token only protects queue-state writes.
 4. Review enqueue-time dependency validation for self-dependencies and cycles.
