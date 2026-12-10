@@ -31,6 +31,11 @@ The repository is connected to Cloudflare Workers Builds on branch `main`.
 - Production D1 was checked read-only on 2026-12-10: migrations `0001_init.sql` through `0021_agent_queue_dependencies.sql` are recorded in `d1_migrations`. New migrations must use the next number and be committed under `apps/api/migrations/`. Re-check the target database before applying anything; local and production migration state can differ.
 - Cloudflare Workers Builds deploys Worker code and assets; do not assume it automatically applies D1 migrations. Apply a reviewed migration explicitly with `npx wrangler d1 migrations apply fox-digital --remote` before deploying code that depends on it.
 
+
+## Pages Functions bindings
+
+The production Pages project has a Service binding named `API` pointing to the `fox-digital` Worker in its `production` environment. The API proxy uses this binding to preserve the visitor address for rate limiting. Keep this binding production-only: Pages preview deployments must not connect to the live API or D1 data. The separate `functions/hosted/[[path]].js` Function forwards public `/hosted/*` customer-site requests to the Worker; it allows only GET and HEAD.
+
 ## Windows 11 deployment
 
 From PowerShell in the repository folder:

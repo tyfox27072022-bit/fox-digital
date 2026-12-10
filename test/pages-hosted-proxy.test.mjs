@@ -46,3 +46,16 @@ test('hosted customer paths remain disabled on Pages preview hostnames', async (
   assert.equal(response.status, 503);
   assert.equal(called, false);
 });
+
+test('hosted proxy rejects non-read methods without forwarding a body', async () => {
+  let called = false;
+  const response = await withFetch(async () => {
+    called = true;
+    return new Response('unexpected');
+  }, () => hostedProxy({
+    request: new Request(SITE + '/hosted/example-shop/', { method: 'POST', body: 'not allowed' }),
+  }));
+  assert.equal(response.status, 405);
+  assert.equal(response.headers.get('allow'), 'GET, HEAD');
+  assert.equal(called, false);
+});
