@@ -5,7 +5,7 @@ Last checked: 10 December 2026, 03:50 UTC.
 ## Production snapshot
 
 - Public website and dashboard: https://foxdigital.pages.dev and https://foxdigital.pages.dev/app/. The public hostname has not changed.
-- Latest successful Pages production deployment verified before this status update: `01ca4d84-8ac9-432c-b31d-af2dda59c026`, commit `d86b285d9e5a0c93520f35af2d445e283adb8198`. Main has since advanced to `ae325e9c7c1046314438f26079394f139cf0a996`; the Pages deployment for `8b94899` was building and the `ae325e9` deployment was queued at the time of this check. Do not assume those newer Pages commits are live until Cloudflare reports success.
+- Latest verified Pages production deployment: `1ce30789-7f44-4998-892f-6de1f8bc4dcb`, commit `ae325e9c7c1046314438f26079394f139cf0a996`; Cloudflare reports deployment success. This includes the agent dashboard role labels and the updated daily uptime workflow. This status-document change may trigger a further documentation-only Pages deployment.
 - API Worker production deployment: `1b369971-e188-474b-b246-4145b74f6e6e`, version `33c57959-2ec7-49da-a236-e7b83b2919dd` (version 104), 100% traffic. The Cloudflare deployment record does not expose the source commit SHA, so the exact Worker source-to-deployment association is not independently proven.
 - Pages production Service binding: `API` points to Worker `fox-digital` in its `production` environment. Preview has no API service binding.
 - Production D1 migrations `0001_init.sql` through `0021_agent_queue_dependencies.sql` are recorded in `d1_migrations`.
