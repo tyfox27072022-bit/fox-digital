@@ -110,7 +110,7 @@ try:
         expense_card.get_by_role('button', name='Approve').click()
         app.goto(B + '/app/#finance')
         app.get_by_text('Approved expenses').wait_for()
-        app.get_by_text('£12.34').wait_for()
+        app.locator('b').filter(has_text='£12.34').wait_for()
         browser.close()
 finally:
     server.terminate()
