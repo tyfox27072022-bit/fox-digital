@@ -18,7 +18,7 @@ const routes = [];
 const route = (method, path, handler, { open = false } = {}) =>
   routes.push({ method, re: new RegExp('^' + path.replace(/:(\w+)/g, '(?<$1>[\\w-]+)') + '$'), handler, open });
 
-const SERVICE_TYPES = ['website', 'landing', 'automation', 'maintenance', 'other'];
+const SERVICE_TYPES = ['website', 'landing', 'discord', 'automation', 'maintenance', 'other'];
 const pick = (v, allowed, fallback) => (allowed.includes(v) ? v : fallback);
 
 function readLead(body) {
@@ -31,6 +31,7 @@ function readLead(body) {
       pages: text(body.pages, 'Pages', { max: 500 }),
       colours: text(body.colours, 'Colours', { max: 200 }),
       references: text(body.references, 'Reference links', { max: 1000, multiline: true }),
+      discordNeeds: text(body.discordNeeds, 'Discord needs', { max: 1000, multiline: true }),
       budget: pick(body.budget, ['under-100', '100-200', '200-350', '350-plus', 'unsure'], 'unsure'),
       timeline: pick(body.timeline, ['urgent', '2-4-weeks', 'flexible'], 'flexible'),
     },
@@ -96,6 +97,7 @@ route('GET', '/api/health', async ({ env }) => ({ ok: true, mode: env.AI && env.
 
 route('POST', '/api/public/intake', async ({ env, body, request }) => {
   if (body.website_url) return { ok: true }; // honeypot: silently drop bots
+  if (body.serviceType === 'discord') fail(400, 'Discord setup is no longer available for new enquiries.');
   if (body.privacyAccepted !== true) fail(400, 'Please confirm you have read the privacy notice');
   const ipHash = await L.sha256(`${env.AUTH_PEPPER || 'fox'}:${request.headers.get('cf-connecting-ip') || 'local'}`);
   const recent = await one(env, 'SELECT SUM(ip_hash=?1) AS mine, COUNT(*) AS total FROM leads WHERE source=\'intake\' AND created_at > ?2', ipHash, addDays(-1 / 24));
