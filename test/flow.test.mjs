@@ -136,6 +136,7 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   const expense = await api('POST', '/api/expenses', { description: 'Owner-reviewed software expense', amount: 1000 });
   assert.ok(expense.id);
   assert.equal((await api.rows('expenses')).find((e) => e.id === expense.id).status, 'pending');
+  assert.match((await api.rows('approvals')).find((a) => a.type === 'spend' && a.ref_id === expense.id).title, /^Review expense/);
   const paymentCountBeforeExpenseApproval = (await api.rows('payments')).length;
   await api.approve('spend');
   assert.equal((await api.rows('expenses')).find((e) => e.id === expense.id).status, 'approved');
