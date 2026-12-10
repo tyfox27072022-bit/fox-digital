@@ -10,6 +10,9 @@ export async function onRequest({ request }) {
   if (!incoming.pathname.startsWith('/hosted/')) {
     return Response.json({ error: 'Not found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } });
   }
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD', 'Cache-Control': 'no-store' } });
+  }
   const target = new URL(incoming.pathname + incoming.search, API_ORIGIN);
   const headers = new Headers(request.headers);
   headers.set('X-Fox-Digital-Public-Origin', 'https://foxdigital.pages.dev');
