@@ -32,6 +32,9 @@ The repository is connected to Cloudflare Workers Builds on branch `main`.
 - Cloudflare Workers Builds deploys Worker code and assets; do not assume it automatically applies D1 migrations. Apply a reviewed migration explicitly with `npx wrangler d1 migrations apply fox-digital --remote` before deploying code that depends on it.
 
 
+
+Shared customer-hosting links are generated on the trusted public origin. Requests through the production Pages proxy therefore return `https://foxdigital.pages.dev/hosted/<slug>/`; the Pages `hosted` Function forwards those requests to the Worker. Direct Worker API requests retain the Worker origin.
+
 ## Pages Functions bindings
 
 The production Pages project has a Service binding named `API` pointing to the `fox-digital` Worker in its `production` environment. The API proxy uses this binding to preserve the visitor address for rate limiting. Keep this binding production-only: Pages preview deployments must not connect to the live API or D1 data. The separate `functions/hosted/[[path]].js` Function forwards public `/hosted/*` customer-site requests to the Worker; it allows only GET and HEAD.
