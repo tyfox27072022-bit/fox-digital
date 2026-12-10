@@ -273,7 +273,9 @@ function authSessionResponse(env, request, token) {
 
 function assertSameOrigin(request) {
   const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin) fail(403, "Request origin is not allowed");
+  // Behind the Pages proxy the browser's Origin is the public site, not this Worker's address.
+  // publicOrigin() only ever returns that one fixed site or the Worker's own origin.
+  if (origin && origin !== new URL(request.url).origin && origin !== L.publicOrigin(request)) fail(403, "Request origin is not allowed");
   if (request.headers.get("sec-fetch-site") === "cross-site") fail(403, "Cross-site requests are not allowed");
 }
 
