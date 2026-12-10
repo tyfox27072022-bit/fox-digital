@@ -12,6 +12,8 @@ const cfgPath = join(root, 'site.config.json');
 const cfg = existsSync(cfgPath) ? JSON.parse(readFileSync(cfgPath, 'utf8')) : {};
 const apiUrl = (process.env.API_URL ?? cfg.apiUrl ?? '').replace(/\/$/, '');
 const paymentLinks = cfg.paymentLinks || {};
+// Public catalogue only. Legacy Discord projects remain supported in the owner dashboard/API.
+const PUBLIC_SERVICES = SERVICES.filter((s) => !['discord', 'discord_flows'].includes(s.code));
 const name = cfg.businessName || 'Fox Digital';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const missing = ['legalName', 'businessAddress', 'contactEmail'].filter((k) => !cfg[k]);
@@ -52,7 +54,7 @@ mkdirSync(out, { recursive: true });
 for (const f of ['styles.css', 'intake.js', 'status.js', 'checkout.js', 'checkout.html', 'checkout.css', 'hosting.html', 'hosting.css', 'hosting.js']) copyFileSync(join(here, 'assets', f), join(out, f));
 copyFileSync(join(root, 'apps/dashboard/icons/fox-mark.svg'), join(out, 'favicon.svg'));
 copyFileSync(join(root, 'apps/dashboard/icons/fox-logo.svg'), join(out, 'fox-logo.svg'));
-writeFileSync(join(out, 'config.js'), `window.FOX_API = ${JSON.stringify(apiUrl)};\nwindow.FOX_SERVICES = ${JSON.stringify(SERVICES.map(({code,name,min,monthly,blurb})=>({code,name,min,monthly:!!monthly,blurb})))};\nwindow.FOX_HOSTING_PLANS = ${JSON.stringify(HOSTING_PLANS)};\n`);
+writeFileSync(join(out, 'config.js'), `window.FOX_API = ${JSON.stringify(apiUrl)};\nwindow.FOX_SERVICES = ${JSON.stringify(PUBLIC_SERVICES.map(({code,name,min,monthly,blurb})=>({code,name,min,monthly:!!monthly,blurb})))};\nwindow.FOX_HOSTING_PLANS = ${JSON.stringify(HOSTING_PLANS)};\n`);
 writeFileSync(join(out, '_headers'), `/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${apiUrl} https://cloudflareinsights.com https://api.stripe.com; frame-src https://*.stripe.com; base-uri 'none'; frame-ancestors 'none'\n`);
 
 const cards = (items) => '<div class="grid">' + items.map((s) => '<article class="card"><h3>' + esc(s.name) + '</h3><p class="price">' + priceRange(s) + '</p><p>' + esc(s.blurb) + '</p><a class="button" href="checkout.html?service=' + encodeURIComponent(s.code) + '">Choose service</a></article>').join('') + '</div>';
@@ -60,21 +62,20 @@ const opts = (list) => list.map(([v, t]) => `<option value="${v}">${t}</option>`
 const input = (label, nm, attrs = '') => `<label>${label}<input name="${nm}" ${attrs}></label>`;
 const area = (label, nm, attrs = '') => `<label class="full">${label}<textarea name="${nm}" rows="3" ${attrs}></textarea></label>`;
 
-page('index.html', 'Websites, Discord setup and automation for small UK businesses', 'Affordable websites, Discord servers and simple automation for UK small businesses. Written quote first.', `
-<section class="hero"><div class="wrap"><h1>Websites, Discord and automation for small businesses</h1><p>Clear prices in pounds. A written quote before any work starts.</p><a class="button" href="#quote">Get a quote</a></div></section>
-<section><div class="wrap"><h2>What we do</h2>${cards(SERVICES.filter((s) => ['landing', 'business_site', 'discord', 'automation', 'care', 'seo'].includes(s.code)))}<p><a href="pricing.html">See all prices</a></p></div></section>
+page('index.html', 'Websites and automation for small UK businesses', 'Affordable websites and simple automation for UK small businesses. Written quote first.', `
+<section class="hero"><div class="wrap"><h1>Websites and automation for small businesses</h1><p>Clear prices in pounds. A written quote before any work starts.</p><a class="button" href="#quote">Get a quote</a></div></section>
+<section><div class="wrap"><h2>What we do</h2>${cards(PUBLIC_SERVICES.filter((s) => ['landing', 'business_site', 'automation', 'care', 'seo'].includes(s.code)))}<p><a href="pricing.html">See all prices</a></p></div></section>
 <section class="alt"><div class="wrap"><h2>How it works</h2><ol><li>Send the form.</li><li>You receive a written quote.</li><li>Accept it. Jobs over ${gbp(DEPOSIT_THRESHOLD)} take a ${DEPOSIT_PERCENT}% deposit.</li><li>We build and check the work.</li><li>Handover, with the balance due on delivery.</li></ol></div></section>
 <section id="quote"><div class="wrap"><h2>Get a quote</h2>
 <form id="intake" novalidate>
 ${input('Business name *', 'businessName', 'required maxlength="100" autocomplete="organization"')}
 ${input('Your name', 'contactName', 'maxlength="100" autocomplete="name"')}
 ${input('Email *', 'email', 'type="email" required maxlength="254" autocomplete="email"')}
-<label>Service *<select name="serviceType">${opts([['website', 'Website'], ['landing', 'Landing page'], ['discord', 'Discord setup'], ['automation', 'Automation'], ['maintenance', 'Site care'], ['other', 'Something else']])}</select></label>
+<label>Service *<select name="serviceType">${opts([['website', 'Website'], ['landing', 'Landing page'], ['automation', 'Automation'], ['maintenance', 'Site care'], ['other', 'Something else']])}</select></label>
 ${area('What do you want to achieve? *', 'goals', 'required maxlength="2000"')}
 ${input('Pages you need (comma separated)', 'pages', 'maxlength="500" placeholder="Home, Services, About, Contact"')}
 ${input('Colours you like', 'colours', 'maxlength="200" placeholder="black, silver and electric green"')}
 ${area('Links to sites you like', 'references', 'maxlength="1000"')}
-${area('Discord needs (if relevant)', 'discordNeeds', 'maxlength="1000"')}
 <label>Budget<select name="budget">${opts([['unsure', 'Not sure'], ['under-100', 'Under £100'], ['100-200', '£100–£200'], ['200-350', '£200–£350'], ['350-plus', '£350 or more']])}</select></label>
 <label>Timeline<select name="timeline">${opts([['flexible', 'Flexible'], ['2-4-weeks', '2–4 weeks'], ['urgent', 'Urgent (extra fee)']])}</select></label>
 <label class="trap" aria-hidden="true">Leave this empty<input name="website_url" tabindex="-1" autocomplete="off"></label>
@@ -84,9 +85,9 @@ ${area('Discord needs (if relevant)', 'discordNeeds', 'maxlength="1000"')}
 <div id="result" class="full" role="status" aria-live="polite"></div>
 </form></div></section>`, 'intake.js');
 
-page('pricing.html', 'Pricing', 'Prices in GBP for websites, Discord setup, automation, care and hosting.', `<section><div class="wrap"><h1>Pricing</h1><p>Each service has a fixed price. What it covers and the expected delivery date are confirmed in your written quote.</p>${cards(SERVICES)}<h2>Managed website hosting</h2><p>Monthly hosting is available once your website has been built and approved. Your private customer link lets you activate billing and manage your subscription.</p><div class="grid">${HOSTING_PLANS.map((p) => '<article class="card"><h3>' + esc(p.name) + '</h3><p class="price">' + gbp(p.monthly) + '/month</p><p>' + esc(p.description) + '</p><p class="small">One website · billed monthly · cancel through Stripe</p></article>').join('')}</div></div></section>`);
+page('pricing.html', 'Pricing', 'Prices in GBP for websites, automation, care and hosting.', `<section><div class="wrap"><h1>Pricing</h1><p>Each service has a fixed price. What it covers and the expected delivery date are confirmed in your written quote.</p>${cards(PUBLIC_SERVICES)}<h2>Managed website hosting</h2><p>Monthly hosting is available once your website has been built and approved. Your private customer link lets you activate billing and manage your subscription.</p><div class="grid">${HOSTING_PLANS.map((p) => '<article class="card"><h3>' + esc(p.name) + '</h3><p class="price">' + gbp(p.monthly) + '/month</p><p>' + esc(p.description) + '</p><p class="small">One website · billed monthly · cancel through Stripe</p></article>').join('')}</div></div></section>`);
 page('payment.html', 'Payment', 'Secure payment for Fox Digital services.', '<section><div class="wrap narrow"><h1>Pay securely</h1><p>Choose the services you need, review your order and pay in the secure checkout embedded on this website.</p><a class="button" href="checkout.html">Continue to checkout</a></div></section>');
-page('portfolio.html', 'Sample work types', 'Examples of the kinds of work offered.', `<section><div class="wrap"><h1>Sample work types</h1><p>These describe the kinds of project on offer. They are examples, not past clients.</p><div class="grid">${[['One-page launch site', 'Offer, key details and a contact route.'], ['Small business website', 'Services, about and contact, readable on phones.'], ['Community Discord', 'Welcome area, support channels, roles and permissions.'], ['Form-to-sheet automation', 'Enquiries logged and flagged for follow-up.'], ['Website refresh', 'Clearer content and layout for an existing site.'], ['Monthly care', 'Checks, backups and small edits.']].map(([t, d]) => `<article class="card"><p class="tag">Sample type</p><h3>${t}</h3><p>${d}</p></article>`).join('')}</div></div></section>`);
+page('portfolio.html', 'Sample work types', 'Examples of the kinds of work offered.', `<section><div class="wrap"><h1>Sample work types</h1><p>These describe the kinds of project on offer. They are examples, not past clients.</p><div class="grid">${[['One-page launch site', 'Offer, key details and a contact route.'], ['Small business website', 'Services, about and contact, readable on phones.'], ['Form-to-sheet automation', 'Enquiries logged and flagged for follow-up.'], ['Website refresh', 'Clearer content and layout for an existing site.'], ['Monthly care', 'Checks, backups and small edits.']].map(([t, d]) => `<article class="card"><p class="tag">Sample type</p><h3>${t}</h3><p>${d}</p></article>`).join('')}</div></div></section>`);
 page('status.html', 'Your project status', 'Private status page.', `<section><div class="wrap narrow"><h1>Your status</h1><div id="status" aria-live="polite">Loading…</div></div></section>`, 'status.js');
 
 page('faq.html', 'Help and support', 'Common questions about quotes, payment, changes, delivery, cancellation and support.', `<section><div class="wrap narrow"><h1>Help and support</h1>
