@@ -17,7 +17,7 @@ An unset, empty or invalid `AI_DAILY_LIMIT` fails closed to zero. The dashboard 
 
 Cloudflare currently lists a free allocation of 10,000 Neurons per day on both Workers Free and Workers Paid. On Workers Free, requests fail after the daily allocation; on Workers Paid, usage above the allocation is billed at $0.011 per 1,000 Neurons. Some frontier models require a paid billing method. See the [official Workers AI pricing page](https://developers.cloudflare.com/workers-ai/platform/pricing/).
 
-The connected Cloudflare account could not be checked for its Workers plan or spend policies because this connection lacks Billing Read permission. Therefore the free-plan no-overage behaviour is not verified for this account. Keep inference disabled until the plan and billing controls are confirmed. The current 70B default model consumes substantially more Neurons than smaller models, and the application's request-count quota is not itself a Neuron spending cap.
+The connected Cloudflare account could not be checked for its Workers plan or spend policies because this connection lacks Billing Read permission. Therefore the free-plan no-overage behaviour is not verified for this account. Keep inference disabled until the plan and billing controls are confirmed. The default model is now the lower-neuron Llama 3.1 8B option. Cloudflare lists 34,868 output Neurons per million tokens for this model versus 204,805 for the 70B option (about 5.9 times higher). Larger models must be selected explicitly through `AI_MODEL` after a cost review. The application's request-count quota is not itself a Neuron spending cap.
 
 ## Before enabling any provider
 
