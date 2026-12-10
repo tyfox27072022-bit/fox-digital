@@ -95,6 +95,22 @@ try:
         app.wait_for_selector('text=customer approved')
         app.goto(B + '/app/#support')
         app.wait_for_selector('text=When will it be ready?')
+
+        # Expense approval is a bookkeeping review only; it must not create a payment.
+        app.goto(B + '/app/#finance')
+        app.get_by_label('Description').fill('Browser-test expense')
+        app.get_by_label('Amount in £').fill('12.34')
+        app.get_by_role('button', name='Record expense').click()
+        app.wait_for_selector('text=Browser-test expense')
+        app.goto(B + '/app/#approvals')
+        expense_card = app.locator('.card').filter(has_text='Review expense £12.34: Browser-test expense')
+        expense_card.wait_for()
+        expense_card.get_by_role('button', name='View details').click()
+        expense_card.get_by_text('Approving this item records the expense in the ledger only. No payment or transfer is made.').wait_for()
+        expense_card.get_by_role('button', name='Approve').click()
+        app.goto(B + '/app/#finance')
+        app.get_by_text('Approved expenses').wait_for()
+        app.get_by_text('£12.34').wait_for()
         browser.close()
 finally:
     server.terminate()
