@@ -279,6 +279,7 @@ export const CRON_GROUPS = {
   6: ['build'],
   9: ['qa'],
   12: ['invoices'],
+  15: ['issue_invoices'], // legacy/manual step; excluded from SCHEDULED_STEPS
   18: ['support'],
   21: ['marketing'],
   24: ['ads'],
