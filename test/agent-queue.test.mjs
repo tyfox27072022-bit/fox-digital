@@ -94,3 +94,66 @@ test('a failed sales step holds back only the work that depends on it', async ()
   for (const name of ['hot_leads', 'build', 'qa', 'invoices']) assert.equal(status[name], 'skipped', name);
   for (const name of ['support', 'marketing', 'ads', 'finance']) assert.equal(status[name], 'done', name);
 });
+
+test('a stale worker cannot overwrite a task reclaimed by a newer worker', async () => {
+  const env = envWithDb();
+  await enqueueAgentSteps(env, ['finance'], '2026-12-10T00:00:00.000Z');
+
+  const original = STEPS.finance[1];
+  let releaseFirst;
+  let firstStarted;
+  const firstStartedPromise = new Promise((resolve) => { firstStarted = resolve; });
+  const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+  let calls = 0;
+  STEPS.finance[1] = async () => {
+    calls++;
+    if (calls === 1) {
+      firstStarted();
+      return firstGate;
+    }
+    return 'completed by replacement worker';
+  };
+
+  try {
+    const staleWorker = processAgentQueue(env, 'worker-a');
+    await firstStartedPromise;
+
+    // Simulate the original ten-minute lease expiring while Worker A is still executing.
+    await env.DB.prepare("UPDATE agent_work_queue SET locked_at='2000-01-01T00:00:00.000Z' WHERE step_name='finance'").run();
+
+    const replacementWorker = await processAgentQueue(env, 'worker-b');
+    assert.equal(replacementWorker.status, 'done');
+    assert.equal(replacementWorker.summary, 'completed by replacement worker');
+
+    // Worker A returns after Worker B has reclaimed and completed the same queue row.
+    releaseFirst('late result from stale worker');
+    const staleResult = await staleWorker;
+    assert.equal(staleResult.status, 'lease_lost');
+
+    const row = await env.DB.prepare("SELECT status,result_summary,attempts,claim_token FROM agent_work_queue WHERE step_name='finance'").first();
+    assert.equal(row.status, 'done');
+    assert.equal(row.result_summary, 'completed by replacement worker');
+    assert.equal(row.attempts, 2);
+    assert.equal(row.claim_token, null);
+    assert.equal(calls, 2);
+  } finally {
+    STEPS.finance[1] = original;
+  }
+});
+
+test('claim-token migration enforces uniqueness while allowing unclaimed rows', async () => {
+  const env = envWithDb();
+  const insert = (id, token) => env.DB.prepare(`
+    INSERT INTO agent_work_queue
+      (id,dedupe_key,step_name,agent_code,status,attempts,max_attempts,available_at,created_at,updated_at,claim_token)
+    VALUES (?,?,'finance','finance','running',1,3,?,?,?,?)
+  `).bind(id, `migration-test:${id}`, '2026-12-10T00:00:00.000Z', '2026-12-10T00:00:00.000Z', '2026-12-10T00:00:00.000Z', token).run();
+
+  await insert('migration-a', 'claim-token-shared');
+  await assert.rejects(() => insert('migration-b', 'claim-token-shared'), /UNIQUE constraint failed/);
+  await insert('migration-b', null);
+  await insert('migration-c', null);
+
+  const rows = await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_work_queue WHERE claim_token IS NULL").first();
+  assert.equal(rows.total, 2);
+});
