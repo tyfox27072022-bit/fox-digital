@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { askDetailed, providers, paidAiAllowed, cloudflareAiAllowed, dailyLimit } from "../apps/api/src/ai.js";
+import { askDetailed, providers, paidAiAllowed, cloudflareAiAllowed, dailyLimit, DEFAULT_MODEL } from "../apps/api/src/ai.js";
 
 function makeQuotaEnv({ limit = 3, failFinalize = false } = {}) {
   const quota = new Map();
@@ -221,6 +221,10 @@ test("an explicit zero daily limit disables every provider call", async () => {
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("default Cloudflare AI model is the lower-neuron 8B option", () => {
+  assert.equal(DEFAULT_MODEL, '@cf/meta/llama-3.1-8b-instruct-fp8-fast');
 });
 
 test("unset, empty and invalid daily limits fail closed while explicit limits remain valid", () => {
