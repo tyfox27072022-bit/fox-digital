@@ -138,7 +138,7 @@ export async function qaProject(env, projectId) {
   // Handover is only requested once the customer has been accepted.
   if (report.passed && p.customer_id) {
     const existingHandover = await one(env, "SELECT id FROM approvals WHERE type='deploy_handover' AND ref_id=? AND status IN ('pending','rejected')", p.id);
-    if (!existingHandover) stmts.push(approvalStmt(env, 'deploy_handover', p.id, `Deploy / hand over: ${p.title}`, { warnings: report.warnings }));
+    if (!existingHandover) stmts.push(q(env, "INSERT OR IGNORE INTO approvals (id,type,ref_id,title,payload,created_at) VALUES (?,?,?,?,?,?)", uid(), 'deploy_handover', p.id, `Deploy / hand over: ${p.title}`, JSON.stringify({ warnings: report.warnings }), now()));
   }
   await env.DB.batch(stmts);
   return report;
