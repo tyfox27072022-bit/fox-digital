@@ -98,7 +98,7 @@ try:
         app.goto(B + '/app/#agents')
         app.get_by_text('Enabled scheduled specialists').wait_for()
         app.get_by_text('Enabled project-type gates').wait_for()
-        app.get_by_text('Project-type gate').wait_for()
+        app.get_by_role('cell', name='Project-type gate').first.wait_for()
 
         # Expense approval is a bookkeeping review only; it must not create a payment.
         app.goto(B + '/app/#finance')
