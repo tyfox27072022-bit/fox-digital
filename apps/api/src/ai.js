@@ -10,7 +10,8 @@ import {
 } from './ai-quota.js';
 
 export { dailyLimit, claimAiSlot, finalizeReservation, abandonReservation, quotaUsed };
-export const DEFAULT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+export // Lower-neuron default for future opt-in wording tasks; larger models require explicit review.
+const DEFAULT_MODEL = '@cf/meta/llama-3.1-8b-instruct-fp8-fast';
 
 export const callsToday = quotaUsed;
 
