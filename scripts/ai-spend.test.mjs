@@ -223,6 +223,10 @@ test("an explicit zero daily limit disables every provider call", async () => {
   }
 });
 
+test("default Cloudflare AI model is the lower-neuron 8B option", () => {
+  assert.equal(DEFAULT_MODEL, '@cf/meta/llama-3.1-8b-instruct-fp8-fast');
+});
+
 test("unset, empty and invalid daily limits fail closed while explicit limits remain valid", () => {
   assert.equal(dailyLimit({}), 0);
   assert.equal(dailyLimit({ AI_DAILY_LIMIT: "" }), 0);
