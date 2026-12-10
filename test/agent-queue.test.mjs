@@ -141,3 +141,19 @@ test('a stale worker cannot overwrite a task reclaimed by a newer worker', async
   }
 });
 
+test('claim-token migration enforces uniqueness while allowing unclaimed rows', async () => {
+  const env = envWithDb();
+  const insert = (id, token) => env.DB.prepare(`
+    INSERT INTO agent_work_queue
+      (id,dedupe_key,step_name,agent_code,status,attempts,max_attempts,available_at,created_at,updated_at,claim_token)
+    VALUES (?,?,'finance','finance','running',1,3,?,?,?,?)
+  `).bind(id, `migration-test:${id}`, '2026-12-10T00:00:00.000Z', '2026-12-10T00:00:00.000Z', '2026-12-10T00:00:00.000Z', token).run();
+
+  await insert('migration-a', 'claim-token-shared');
+  await assert.rejects(() => insert('migration-b', 'claim-token-shared'), /UNIQUE constraint failed/);
+  await insert('migration-b', null);
+  await insert('migration-c', null);
+
+  const rows = await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_work_queue WHERE claim_token IS NULL").first();
+  assert.equal(rows.total, 2);
+});
