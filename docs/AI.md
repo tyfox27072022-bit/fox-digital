@@ -11,6 +11,8 @@ AI inference is **disabled in production**. The deployed configuration keeps:
 
 The application therefore uses deterministic rules and templates for its routine workflows. A configured AI binding or stored provider key does not mean that provider is enabled or approved for use.
 
+An unset, empty or invalid `AI_DAILY_LIMIT` fails closed to zero. The dashboard also reports providers as disabled when this limit is zero.
+
 ## Before enabling any provider
 
 Do not enable Cloudflare Workers AI, Groq, Gemini, or another provider until the owner has explicitly approved the change after reviewing:
