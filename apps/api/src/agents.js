@@ -302,10 +302,13 @@ export async function runStep(env, name, actor = 'cron') {
   return { step: name, status, summary };
 }
 
+// Real hand-offs: each of these works on what the one before it produced. Every other step is independent.
+const PIPELINE = ['research', 'hot_leads', 'build', 'qa', 'invoices'];
+
 /** Add scheduled specialist work once per cron occurrence. The dedupe key makes retries safe. */
 export async function enqueueAgentSteps(env, names, scheduledAt) {
   const at = new Date(scheduledAt).toISOString();
-  let previousId = null;
+  const queued = {};
   for (let index = 0; index < names.length; index++) {
     const name = names[index];
     const step = STEPS[name];
@@ -316,9 +319,8 @@ export async function enqueueAgentSteps(env, names, scheduledAt) {
     await run(env, `INSERT OR IGNORE INTO agent_work_queue
       (id,dedupe_key,step_name,agent_code,status,attempts,max_attempts,available_at,created_at,updated_at,depends_on_id)
       VALUES (?,?,?,?,'queued',0,3,?,?,?,?)`,
-      uid(), dedupeKey, name, agent, at, createdAt, now(), previousId);
-    const inserted = await one(env, 'SELECT id FROM agent_work_queue WHERE dedupe_key=?', dedupeKey);
-    previousId = inserted?.id || previousId;
+      uid(), dedupeKey, name, agent, at, createdAt, now(), queued[PIPELINE[PIPELINE.indexOf(name) - 1]] || null);
+    queued[name] = (await one(env, 'SELECT id FROM agent_work_queue WHERE dedupe_key=?', dedupeKey))?.id;
   }
   return names.length;
 }
@@ -333,11 +335,12 @@ async function processOneAgentTask(env, actor = 'cron') {
     q(env, `UPDATE agent_work_queue SET status='failed',locked_at=NULL,last_error='Worker lease expired after final attempt',updated_at=?
       WHERE status='running' AND locked_at < ? AND attempts >= max_attempts`, now(), staleBefore),
     q(env, `UPDATE agent_work_queue SET status='skipped',last_error='A prerequisite specialist task did not complete',result_summary='Skipped because a prerequisite task failed or was skipped',updated_at=?
-      WHERE status='queued' AND depends_on_id IN (SELECT id FROM agent_work_queue WHERE status IN ('failed','skipped'))`, now()),
+      WHERE status='queued' AND depends_on_id IN (SELECT id FROM agent_work_queue WHERE status='failed' OR (status='skipped' AND last_error IS NOT NULL))`, now()),
   ]);
   const candidate = await one(env, `SELECT task.id,task.step_name,task.attempts,task.max_attempts FROM agent_work_queue task
     WHERE task.status='queued' AND task.available_at <= ?
-      AND (task.depends_on_id IS NULL OR EXISTS (SELECT 1 FROM agent_work_queue prerequisite WHERE prerequisite.id=task.depends_on_id AND prerequisite.status='done'))
+      AND (task.depends_on_id IS NULL OR EXISTS (SELECT 1 FROM agent_work_queue prerequisite WHERE prerequisite.id=task.depends_on_id
+        AND (prerequisite.status='done' OR (prerequisite.status='skipped' AND prerequisite.last_error IS NULL))))
     ORDER BY task.created_at LIMIT 1`, now());
   if (!candidate) return { status: 'idle', summary: 'No queued work is ready' };
   const claimedAt = now();
@@ -355,7 +358,7 @@ async function processOneAgentTask(env, actor = 'cron') {
   if (result.status === 'done') {
     await run(env, `UPDATE agent_work_queue SET status='done',locked_at=NULL,result_summary=?,last_error=NULL,updated_at=? WHERE id=? AND status='running'`, result.summary, finishedAt, candidate.id);
   } else if (result.status === 'skipped') {
-    await run(env, `UPDATE agent_work_queue SET status='skipped',locked_at=NULL,result_summary=?,updated_at=? WHERE id=? AND status='running'`, result.summary, finishedAt, candidate.id);
+    await run(env, `UPDATE agent_work_queue SET status='skipped',locked_at=NULL,result_summary=?,last_error=NULL,updated_at=? WHERE id=? AND status='running'`, result.summary, finishedAt, candidate.id);
   } else {
     const attempts = Number(candidate.attempts) + 1;
     const exhausted = attempts >= Number(candidate.max_attempts);
