@@ -171,29 +171,12 @@ async function invoiceStep(env) {
 }
 
 /**
- * Issue invoices autonomously once the owner has configured the required
- * legal identity and a payment route. This only requests money owed to Fox
- * Digital; it never moves money out, creates a refund, or buys a service.
- * The invoice remains a draft when required business details are missing.
+ * Invoice issuance is deliberately owner-approved. This scheduled specialist
+ * remains as a visible no-op for compatibility with older queue entries;
+ * only the issue_invoice approval effect may issue an invoice.
  */
-async function issueReadyInvoices(env) {
-  const settings = Object.fromEntries((await all(env, "SELECT key,value FROM settings WHERE key IN ('legal_name','business_address','bank_account_number','bank_sort_code','stripe_link')")).map((r) => [r.key, r.value]));
-  if (!settings.legal_name || !settings.business_address ||
-      (!(settings.bank_account_number && settings.bank_sort_code) && !settings.stripe_link)) {
-    return 'Invoice issuance paused: complete legal identity and payment details in Settings';
-  }
-  const rows = await all(env, `SELECT a.id AS approval_id,a.ref_id AS invoice_id
-    FROM approvals a JOIN invoices i ON i.id=a.ref_id
-    WHERE a.type='issue_invoice' AND a.status='pending' AND i.status='draft'
-    ORDER BY a.created_at LIMIT 6`);
-  if (!rows.length) return 'No ready invoices to issue';
-  const timestamp = now();
-  await env.DB.batch(rows.flatMap((r) => [
-    q(env, "UPDATE invoices SET status='issued',issued_at=?,due_at=? WHERE id=? AND status='draft'", timestamp, addDays(7), r.invoice_id),
-    q(env, "UPDATE approvals SET status='approved',decided_at=? WHERE id=? AND status='pending'", timestamp, r.approval_id),
-    auditStmt(env, 'agent', 'invoice.issued_autonomously', r.invoice_id),
-  ]));
-  return `Issued ${rows.length} invoice(s) after verifying business details`;
+async function issueReadyInvoices() {
+  return 'Invoice issuance requires explicit owner approval; drafts are unchanged';
 }
 
 export const CHANNELS = {
@@ -288,7 +271,7 @@ export const STEPS = {
 };
 // One cron trigger (see wrangler.toml). The minute chooses the group, so each runs in its own invocation.
 export const CRON = '0,3,6,9,12,15,18,21,24,27 */6 * * *';
-export const SCHEDULED_STEPS = ['research', 'hot_leads', 'build', 'qa', 'invoices', 'issue_invoices', 'support', 'marketing', 'ads', 'finance'];
+export const SCHEDULED_STEPS = ['research', 'hot_leads', 'build', 'qa', 'invoices', 'support', 'marketing', 'ads', 'finance'];
 // Each scheduled invocation runs one specialist step to stay below the D1 query budget.
 export const CRON_GROUPS = {
   0: ['research'],
@@ -296,7 +279,7 @@ export const CRON_GROUPS = {
   6: ['build'],
   9: ['qa'],
   12: ['invoices'],
-  15: ['issue_invoices'],
+  15: ['issue_invoices'], // legacy/manual step; excluded from SCHEDULED_STEPS
   18: ['support'],
   21: ['marketing'],
   24: ['ads'],
