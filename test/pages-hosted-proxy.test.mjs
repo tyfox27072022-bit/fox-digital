@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { onRequest } from '../functions/api/[[path]].js';
+import { onRequest as apiProxy } from '../functions/api/[[path]].js';
+import { onRequest as hostedProxy } from '../functions/hosted/[[path]].js';
 
 const SITE = 'https://foxdigital.pages.dev';
 
@@ -15,7 +16,7 @@ test('hosted customer website paths are forwarded to the existing Worker', async
   const response = await withFetch(async (request) => {
     forwarded = request;
     return new Response('customer website', { status: 200 });
-  }, () => onRequest({
+  }, () => hostedProxy({
     request: new Request(SITE + '/hosted/example-shop/about/index.html?from=pages'),
   }));
 
@@ -30,7 +31,7 @@ test('API paths continue to be forwarded to the existing Worker', async () => {
   const response = await withFetch(async (request) => {
     forwarded = request;
     return Response.json({ ok: true });
-  }, () => onRequest({ request: new Request(SITE + '/api/health') }));
+  }, () => apiProxy({ request: new Request(SITE + '/api/health') }));
 
   assert.equal(response.status, 200);
   assert.equal(new URL(forwarded.url).pathname, '/api/health');
@@ -41,7 +42,7 @@ test('unrelated paths are not forwarded through the Pages proxy', async () => {
   const response = await withFetch(async () => {
     called = true;
     return new Response('unexpected');
-  }, () => onRequest({ request: new Request(SITE + '/private/internal') }));
+  }, () => hostedProxy({ request: new Request(SITE + '/private/internal') }));
 
   assert.equal(response.status, 404);
   assert.equal(called, false);
@@ -52,7 +53,7 @@ test('hosted customer paths remain disabled on Pages preview hostnames', async (
   const response = await withFetch(async () => {
     called = true;
     return new Response('unexpected');
-  }, () => onRequest({ request: new Request('https://preview.pages.dev/hosted/example-shop/') }));
+  }, () => hostedProxy({ request: new Request('https://preview.pages.dev/hosted/example-shop/') }));
 
   assert.equal(response.status, 503);
   assert.equal(called, false);
