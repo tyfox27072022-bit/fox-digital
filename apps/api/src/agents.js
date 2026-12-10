@@ -136,7 +136,10 @@ export async function qaProject(env, projectId) {
   const report = qaCheck(p.type, await all(env, 'SELECT path, content FROM deliverables WHERE project_id=?', projectId));
   const stmts = [q(env, 'UPDATE projects SET status=?, qa_report=?, updated_at=? WHERE id=?', report.passed ? 'ready' : 'qa_failed', JSON.stringify(report), now(), projectId)];
   // Handover is only requested once the customer has been accepted.
-  if (report.passed && p.customer_id) stmts.push(approvalStmt(env, 'deploy_handover', p.id, `Deploy / hand over: ${p.title}`, { warnings: report.warnings }));
+  if (report.passed && p.customer_id) {
+    const existingHandover = await one(env, "SELECT id FROM approvals WHERE type='deploy_handover' AND ref_id=? AND status IN ('pending','rejected')", p.id);
+    if (!existingHandover) stmts.push(approvalStmt(env, 'deploy_handover', p.id, `Deploy / hand over: ${p.title}`, { warnings: report.warnings }));
+  }
   await env.DB.batch(stmts);
   return report;
 }
