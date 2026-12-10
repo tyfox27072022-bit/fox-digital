@@ -11,7 +11,9 @@ jobs:
       - run: npm test
       - run: npm run build
   browser:
-    runs-on: ubuntu-latest
+    # Pin a supported runner image: ubuntu-latest has moved to 26.04,
+    # where Playwright's --with-deps package list currently contains removed packages.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
