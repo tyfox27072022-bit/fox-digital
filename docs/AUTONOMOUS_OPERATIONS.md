@@ -16,6 +16,10 @@ The existing Worker cron schedule runs five bounded groups every six hours:
 
 These workflows use deterministic rules and templates when model inference is unavailable. They do not invent prospects, scrape contacts, send email, publish social posts, deploy customer websites, initiate refunds, or make purchases.
 
+## How steps depend on each other
+
+Sales scoring, hot leads, build, QA and invoice drafting run as one ordered chain: if one fails after its retries, the later ones in that cycle are skipped. Support, marketing, ads and the finance report are independent and still run. Switching an agent off skips only that agent's steps.
+
 ## AI provider policy
 
 Production and preview configuration explicitly sets:
