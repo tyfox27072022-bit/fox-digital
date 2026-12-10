@@ -16,3 +16,8 @@ It does **not** find new businesses, send messages, post, take or move money, or
 
 ## Emergency stop
 Security page. Pauses agents, builds, Discord setup and approvals. The enquiry form still saves leads. Settings changes can still be approved.
+
+
+## Expense approval and money movement
+
+Expenses entered in the owner dashboard remain pending until the owner approves or rejects the record. Approving an expense marks that existing ledger entry as reviewed so it is included in finance totals. This approval does **not** initiate a purchase, transfer, card charge, supplier payment or any other movement of money. Actual spending still requires a separate explicit owner decision and a separately implemented payment workflow. Refunds remain disabled.
