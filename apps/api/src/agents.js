@@ -181,12 +181,11 @@ async function issueReadyInvoices() {
 
 export const CHANNELS = {
   own_site: 'Own website', x: 'X (organic post)', linkedin: 'LinkedIn (organic post)', facebook: 'Facebook page / allowed groups',
-  reddit: 'Reddit (only where self-promotion is allowed)', classifieds: 'Free classifieds', discord: 'Discord communities that allow promo',
+  reddit: 'Reddit (only where self-promotion is allowed)', classifieds: 'Free classifieds',
 };
 const ANGLES = [
   ['landing', 'Need one clear page that explains what you do?'],
   ['starter_site', 'New business without a website yet?'],
-  ['discord', 'Is your Discord server a bit of a maze?'],
   ['automation', 'Still copying the same details between apps by hand?'],
   ['care', 'Who is looking after your website each month?'],
   ['refresh', 'Does your website still match your business?'],
@@ -202,7 +201,6 @@ export function adCopy(channel, n, siteUrl) {
     facebook: `${hook}\n${s.blurb} ${price}.\nSend a message or use the enquiry form for a quote.${link}`,
     reddit: `[Offer] ${s.name} for small UK businesses\n\nI run a small digital service. ${s.blurb} ${price}. Happy to answer questions here. Check the community rules before posting.${link}`,
     classifieds: `${s.name.toUpperCase()}: UK small businesses\n${s.blurb}\n${price}. Written quote first.${link}`,
-    discord: `${hook} I offer: ${s.name.toLowerCase()} from ${gbp(s.min)}. ${s.blurb}${link}`,
     own_site: `${hook}\n\n${s.blurb} ${price}. Tell us what you need and receive a written quote.`,
   }[channel];
   return { title: `${s.name}: ${CHANNELS[channel]}`, body };
@@ -266,7 +264,7 @@ export const STEPS = {
   invoices: ['finance', invoiceStep],
   issue_invoices: ['finance', issueReadyInvoices],
   marketing: ['marketing', (env) => contentStep(env, 'marketing', ['own_site', 'linkedin', 'x'], 'post')],
-  ads: ['ads', (env) => contentStep(env, 'ads', ['facebook', 'reddit', 'classifieds', 'discord', 'x', 'linkedin'], 'ad')],
+  ads: ['ads', (env) => contentStep(env, 'ads', ['facebook', 'reddit', 'classifieds', 'x', 'linkedin'], 'ad')],
   finance: ['finance', finance],
 };
 // One cron trigger (see wrangler.toml). The minute chooses the group, so each runs in its own invocation.

@@ -97,6 +97,7 @@ route('GET', '/api/health', async ({ env }) => ({ ok: true, mode: env.AI && env.
 
 route('POST', '/api/public/intake', async ({ env, body, request }) => {
   if (body.website_url) return { ok: true }; // honeypot: silently drop bots
+  if (body.serviceType === 'discord') fail(400, 'Discord setup is no longer available for new enquiries.');
   if (body.privacyAccepted !== true) fail(400, 'Please confirm you have read the privacy notice');
   const ipHash = await L.sha256(`${env.AUTH_PEPPER || 'fox'}:${request.headers.get('cf-connecting-ip') || 'local'}`);
   const recent = await one(env, 'SELECT SUM(ip_hash=?1) AS mine, COUNT(*) AS total FROM leads WHERE source=\'intake\' AND created_at > ?2', ipHash, addDays(-1 / 24));
