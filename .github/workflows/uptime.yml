@@ -17,6 +17,6 @@ jobs:
         run: |
           headers_file="$(mktemp)"
           trap 'rm -f "$headers_file"' EXIT
-          status="$(curl --silent --show-error --max-time 30 --retry 2 -D "$headers_file" -o /dev/null -w '%{http_code}' https://foxdigital.pages.dev/hosted/__health_probe__/ )"
+          status="$(curl --silent --show-error --max-time 30 --retry 2 -D "$headers_file" -o /dev/null -w '%{http_code}' https://foxdigital.pages.dev/hosted/__health_probe__/)"
           test "$status" = "404"
           grep -qi '^content-type: text/plain' "$headers_file"
