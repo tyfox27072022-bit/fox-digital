@@ -38,7 +38,7 @@ textarea{min-height:110px;resize:vertical}input:focus,select:focus,textarea:focu
 footer{padding:2.2rem 0;background:var(--night);color:#cbd6ce;font-size:.86rem;border-top:2px solid var(--green-dark)}
 footer p{color:inherit;margin:.4rem 0}footer a{color:var(--green);text-decoration:none}footer a:hover{text-decoration:underline}
 table{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden}td{padding:.8rem;border-bottom:1px solid var(--line)}td:last-child{text-align:right;font-weight:800}
-a{color:var(--green-dark)}header a,footer a,.button{color:inherit}header .brand{color:#fff}.button{color:#071007}
+a{color:var(--green-dark)}.brand{color:#fff;text-decoration:none}.button{color:#071007}
 :focus-visible{outline:3px solid var(--green);outline-offset:3px}
 .skip{position:absolute;left:-9999px}.skip:focus{left:1rem;top:1rem;z-index:30;background:#fff;color:#071007;padding:.6rem .9rem;border-radius:8px}
 @media(max-width:760px){.wrap{width:min(100% - 1.5rem,1160px)}.bar{align-items:flex-start;flex-direction:column;gap:.55rem;padding-block:.65rem}.brand img{width:178px;max-height:53px}nav{width:100%;justify-content:flex-start;overflow-x:auto;gap:1.05rem;padding:.2rem 0 .35rem}nav a{font-size:.82rem}section{padding:3.3rem 0}form{grid-template-columns:1fr}.full{grid-column:1}.hero{padding:4.4rem 0}.grid{grid-template-columns:1fr}}

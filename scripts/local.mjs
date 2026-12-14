@@ -22,7 +22,7 @@ if (process.env.DISCORD_BOT_TOKEN) env.DISCORD_BOT_TOKEN = process.env.DISCORD_B
 process.env.API_URL = '';
 await import('./build.mjs');
 
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 const port = Number(process.env.PORT) || 8787;
 createServer(async (req, res) => {
   try {
