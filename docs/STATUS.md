@@ -1,6 +1,6 @@
 # Verification status
 
-Last checked: 14 December 2026, 23:16 UTC.
+Last checked: 14 December 2026, 23:40 UTC.
 
 ## Production snapshot
 
@@ -26,6 +26,9 @@ Last checked: 14 December 2026, 23:16 UTC.
 - No checkout orders, projects or hosted customer sites are currently recorded in production D1. All 21 migrations are applied.
 
 ## Work merged and tested
+
+- The public site, checkout, hosting portal and owner dashboard now use the supplied business-card branding: outlined fox mark, silver/lime wordmark, charcoal surfaces and lime accents. Public contact email and phone match the supplied card. The public Pages hostname remains `foxdigital.pages.dev`.
+- Final local review on 14 December confirmed the redesigned homepage, checkout and hosting page render at the narrow mobile viewport. `npm run build`, all 69 tests and `npm audit --audit-level=high` passed; no dependency vulnerabilities were reported.
 
 - PRs #48, #49, #50, #51, #53, #54, #55, #56, #57, #58, #59, #60, #61, #62 and #63 are merged.
 - PR #52 was closed as superseded by the dedicated hosted Pages Function in PR #53.

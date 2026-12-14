@@ -17,10 +17,11 @@ const PUBLIC_SERVICES = SERVICES.filter((s) => !['discord', 'discord_flows'].inc
 const name = cfg.businessName || 'Fox Digital';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const missing = ['legalName', 'businessAddress', 'contactEmail'].filter((k) => !cfg[k]);
+const phone = cfg.contactPhone ? ` Phone: <a href="tel:${esc(String(cfg.contactPhone).replace(/[^+\d]/g, ''))}">${esc(cfg.contactPhone)}</a>.` : '';
 
 const trader = missing.length
   ? '<p class="warning">Trader details not yet configured. Do not publish this site until they are.</p>'
-  : `<p>${esc(name)} is a trading name of ${esc(cfg.legalName)}, ${esc(cfg.businessAddress)}. Email: <a href="mailto:${esc(cfg.contactEmail)}">${esc(cfg.contactEmail)}</a></p>`;
+  : `<p>${esc(name)} is a trading name of ${esc(cfg.legalName)}, ${esc(cfg.businessAddress)}. Email: <a href="mailto:${esc(cfg.contactEmail)}">${esc(cfg.contactEmail)}</a>.${phone}</p>`;
 const contact = cfg.contactEmail ? `<a href="mailto:${esc(cfg.contactEmail)}">${esc(cfg.contactEmail)}</a>` : 'the enquiry form';
 const analytics = cfg.cloudflareAnalyticsToken ? `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='${esc(JSON.stringify({ token: cfg.cloudflareAnalyticsToken })).replace(/&#34;/g, '"')}'></script>` : '';
 
@@ -32,6 +33,7 @@ const page = (file, title, description, body, script = '') => writeFileSync(join
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} | ${esc(name)}</title>
 <meta name="description" content="${esc(description)}">
+<meta name="theme-color" content="#080b09">
 ${['status.html', '404.html'].includes(file) ? '<meta name="robots" content="noindex">' : ''}
 <meta property="og:type" content="website">
 <meta property="og:title" content="${esc(title)} | ${esc(name)}">

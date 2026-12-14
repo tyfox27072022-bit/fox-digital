@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Fox Digital AI: zero-cost business operating system (Cloudflare Workers, D1, Pages)",
+  "description": "Fox Digital: websites and automation for UK small businesses",
   "engines": { "node": ">=22.13" },
   "scripts": {
     "setup": "node scripts/setup.mjs",

@@ -1,4 +1,4 @@
-# Fox Digital AI
+# Fox Digital
 
 A zero-cost business system for a one-person UK digital services agency: enquiry form, quote, approval, deliverable packs, QA, invoice, client status page and free-channel ad drafts.
 

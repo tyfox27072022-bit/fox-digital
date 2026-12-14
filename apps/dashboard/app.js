@@ -330,7 +330,7 @@ const PAGES = { overview: ['Overview', overview], agents: ['AI agents', agents],
 
 async function loginPage() {
   const { needsSetup } = await api('/api/auth/state');
-  root.replaceChildren(h('div', { class: 'login' }, h('h2', {}, 'Fox Digital AI'), h('p', { class: 'muted' }, needsSetup ? 'Create the owner account.' : 'Owner sign in.'),
+  root.replaceChildren(h('div', { class: 'login' }, h('h2', {}, 'Fox Digital'), h('p', { class: 'muted' }, needsSetup ? 'Create the owner account.' : 'Owner sign in.'),
     form([needsSetup && field('Setup token', 'setupToken', { type: 'password', required: true }), field('Email', 'email', { type: 'email', required: true }), field(needsSetup ? 'Password (12+ characters)' : 'Password', 'password', { type: 'password', required: true })], needsSetup ? 'Create account' : 'Sign in',
       async (v) => { await api(needsSetup ? '/api/auth/setup' : '/api/auth/login', v); store.set(null); await render(); })));
 }
@@ -346,7 +346,7 @@ async function render() {
     if (mine !== renderId) return;
     const nav = h('nav', { 'aria-label': 'Sections' }, Object.entries(PAGES).filter(([, v]) => !v[2]).map(([k, [t]]) => h('a', { href: `#${k}`, 'aria-current': (parent || key) === k ? 'page' : false }, t, k === 'approvals' && o.finance.pending_approvals > 0 && h('span', { class: 'badge' }, String(o.finance.pending_approvals)))));
     const y = scrollY;
-    root.replaceChildren(h('div', { class: 'layout' }, h('aside', {}, h('h1', {}, 'Fox Digital AI'), nav), h('main', {}, o.stopped && h('div', { class: 'alert' }, 'Emergency stop is on.'), h('h2', {}, title), [content].flat(Infinity).filter(Boolean))));
+    root.replaceChildren(h('div', { class: 'layout' }, h('aside', {}, h('h1', {}, 'Fox Digital'), nav), h('main', {}, o.stopped && h('div', { class: 'alert' }, 'Emergency stop is on.'), h('h2', {}, title), [content].flat(Infinity).filter(Boolean))));
     root.querySelector('[aria-current=page]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
     scrollTo(0, lastRoute === location.hash ? y : 0); lastRoute = location.hash;
   } catch (e) {

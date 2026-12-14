@@ -1,21 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 250" role="img" aria-labelledby="t d">
-<title id="t">Fox Digital</title><desc id="d">A sharp neon green and silver fox emblem with the Fox Digital wordmark.</desc>
-<defs>
- <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#b7ff35"/><stop offset=".5" stop-color="#42f51f"/><stop offset="1" stop-color="#0b9e34"/></linearGradient>
- <linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#9ca8a2"/></linearGradient>
- <filter id="glow"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-</defs>
-<g transform="translate(12 5) scale(.92)">
-<path d="M28 202C38 139 57 91 91 45l42 33 57-49-5 75c25 24 36 55 30 93-7 41-39 58-78 58H74c-26 0-43-17-46-53z" fill="#030806" stroke="#21ed35" stroke-width="5"/>
-<path d="M48 174C63 116 92 75 132 47l-6 58c-20 14-37 34-48 62z" fill="url(#g)"/><path d="M125 104c31-26 55-53 70-75l-4 75c-18 13-34 30-48 50z" fill="url(#g)"/>
-<path d="M75 150c30-25 60-35 91-29-20 21-37 42-53 66-17-7-29-19-38-37z" fill="#111a15"/>
-<path d="M104 143c24-13 48-16 70-8-18 8-33 21-47 38-10-6-17-16-23-30z" fill="url(#g)" filter="url(#glow)"/>
-<path d="M136 174c21-21 42-34 65-39-8 35-28 56-61 62-14 2-28-2-42-13z" fill="url(#s)"/><path d="M144 181c20-11 38-18 54-21-10 19-25 30-45 33-11 1-21-2-31-8z" fill="#050907"/>
-<path d="M90 111c18-9 36-11 54-6-14 7-26 17-36 29-8-6-14-13-18-23z" fill="#b8ff39" filter="url(#glow)"/>
-<path d="M18 180C3 117 29 52 83 19M174 18c38 20 57 52 62 95" fill="none" stroke="#39f52b" stroke-width="5" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 230" role="img" aria-labelledby="title desc">
+<title id="title">Fox Digital</title><desc id="desc">Outlined lime green fox head beside the silver and lime Fox Digital wordmark.</desc>
+<g fill="none" stroke-linejoin="round" stroke-linecap="round">
+ <path d="M24 52 63 20l30 32 30-32 39 32-14 67-25 48-30 25-30-25-25-48z" stroke="#68c938" stroke-width="6"/>
+ <path d="m48 78 32 32 13-25 13 25 32-32" stroke="#c9d0cb" stroke-width="5"/>
+ <circle cx="69" cy="75" r="3.5" fill="#68c938" stroke="none"/><circle cx="117" cy="75" r="3.5" fill="#68c938" stroke="none"/>
+ <path d="m80 112 13 14 13-14" stroke="#c9d0cb" stroke-width="4"/>
 </g>
-<g font-family="Arial,Helvetica,sans-serif" font-weight="900" font-style="italic" letter-spacing="-8">
-<text x="255" y="126" font-size="112" fill="url(#s)">FOX</text><text x="255" y="226" font-size="112" fill="url(#g)">DIGITAL</text>
-</g>
-<path d="M260 238h605" stroke="url(#g)" stroke-width="6" stroke-linecap="round"/>
+<g font-family="Arial,Helvetica,sans-serif" font-weight="700" letter-spacing="3">
+ <text x="190" y="104" font-size="75" fill="#c9d0cb">FOX</text><text x="190" y="179" font-size="75" fill="#68c938">DIGITAL</text>
+</g><path d="M190 193h684" stroke="#68c938" stroke-width="2"/>
 </svg>
