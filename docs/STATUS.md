@@ -46,7 +46,7 @@ Last checked: 15 December 2026, 02:35 UTC.
 ## Verification
 
 - `npm test`: 93 passed on the current review branch. `npm run build`: passed. `npm audit --audit-level=high`: zero vulnerabilities. `git diff --check`: passed.
-- Wrangler deployment dry run passed. The latest PR #79 follow-up CI is queued; the prior PR #79 run passed Windows, Ubuntu and Chromium browser jobs. PowerShell backup/restore scripts passed validation; isolated restore matched the expected 55 tables, 34 indexes, and migration/data counts.
+- Wrangler deployment dry run passed. PR #79 follow-up commit `9233bd4` passed Windows, Ubuntu and Chromium browser CI. The later `0b74162` commit only updates this status record. PowerShell backup/restore scripts passed validation; isolated restore matched the expected 55 tables, 34 indexes, and migration/data counts.
 - Production homepage, dashboard, checkout, and hosting pages returned HTTP 200; health returned 200; unauthenticated owner alerts and Google Search Console API returned 401. D1 reports no migrations to apply.
 
 ## Remaining blockers
