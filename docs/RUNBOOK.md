@@ -39,18 +39,17 @@ If an email bounces: check the address, try one other route the customer gave yo
 Agents run fixed steps on a schedule. They can research leads, prepare quotes and customer replies, create builds, run QA, draft marketing content and issue invoices once legal identity and payment details are configured. Issuing an invoice records an amount owed; it does not collect or transfer money and does not send an email. External messages and social posts are not sent or published by the current integrations. Customer acceptance and handover still require the relevant customer/owner sign-off. Refunds and spending are permanently blocked. Emergency stop pauses agent operations. AI wording is filtered and customer text is treated as data. Check Activity logs for failures.
 
 ## Release (order matters)
-Cloudflare Workers Builds deploys `main` automatically and **does not run database migrations**.
-1. Approve the release.
-2. Note the current Worker version ID (the rollback point) and a D1 Time Travel bookmark: `npx wrangler d1 time-travel info fox-digital`.
-3. Review the branch's migration list before applying anything. This draft adds only `0019_ai_daily_quota.sql`; production D1 was last confirmed through `0018_tracking_and_support.sql`. Do not apply the migration until the owner explicitly approves release and a fresh Time Travel bookmark is recorded.
-4. Merge to `main`.
-5. Check `/api/health`, sign in, send a test enquiry, check the logs.
 
-## Rollback and restore (untested)
-- Code: `npx wrangler rollback <version-id>`.
-- Data: `npx wrangler d1 time-travel restore fox-digital --bookmark=<id>`. This overwrites everything after that point, including real orders. Check Stripe for payments made since.
-- Rehearse on `fox-digital-preview` before relying on it, and check how long Time Travel keeps history on your plan.
-- Migrations 0003 to 0007 are present in this branch; verify the production migration history before any release.
+Cloudflare Workers Builds deploys `main` automatically. A successful code deployment does **not** apply D1 migrations.
+
+1. Before preparing a release, inspect the current production Worker version and confirm the rollback target. Record a fresh D1 Time Travel bookmark with `npx wrangler d1 time-travel info fox-digital`.
+2. Compare the migration files in the proposed change with the live production migration history. Use `npx wrangler d1 migrations list fox-digital --remote` and inspect the exact SQL for every pending migration. Do not rely on migration numbers or statements copied from an older runbook; production may have advanced.
+3. Confirm the preview database is separate and that preview configuration does not point at production. Test migrations and application behavior against preview first wherever possible.
+4. Do not apply production migrations, change production secrets/bindings, or run destructive data operations without explicit owner approval. A backup bookmark is a recovery aid, not proof that restore has been tested.
+5. Merge only after the required CI checks pass. Then verify the Pages deployment, Worker version/traffic, `/api/health`, sign-in, a safe test enquiry, and relevant logs.
+6. If a check fails, stop further rollout and investigate. Do not assume a successful unit/build job means the browser journey or production integration passed.
+
+Never infer the live migration position from this document. The current production migration state must be checked directly before each release.
 
 ## Incident or data breach
 1. Turn on emergency stop. 2. Rotate the affected secret (never `AUTH_PEPPER` without a plan: it breaks sign-in). 3. Write down what happened, when, and whose data. 4. A reportable personal data breach must go to the ICO within 72 hours. 5. Tell affected people if the risk to them is high.
