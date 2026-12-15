@@ -19,6 +19,16 @@ test('daily business report snapshots aggregates once per UTC date and never rec
   assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM daily_business_reports').first()).n, 1);
 });
 
+test('marketing draft retries with the same execution key do not duplicate content, assets, or approvals', async () => {
+  const env = envWithDb();
+  await STEPS.marketing[1](env, 'queue:test-marketing-task');
+  await STEPS.marketing[1](env, 'queue:test-marketing-task');
+
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM marketing_content WHERE id='agent:queue:test-marketing-task:marketing:post'").first()).n, 1);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM marketing_assets WHERE content_id='agent:queue:test-marketing-task:marketing:post'").first()).n, 1);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM approvals WHERE type='publish_content' AND ref_id='agent:queue:test-marketing-task:marketing:post'").first()).n, 1);
+});
+
 test('scheduled specialist work is durably queued once per cron occurrence', async () => {
   const env = envWithDb();
   const scheduledAt = '2026-12-09T00:00:00.000Z';
