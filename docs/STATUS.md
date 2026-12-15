@@ -16,7 +16,7 @@ Last checked: 15 December 2026, 02:35 UTC.
 
 - PR #77 changes the public contact email in site configuration. It remains open and has not been merged or deployed.
 - PR #78 updates the release runbook. It remains an open draft and is documentation only.
-- PR #79 started with queue claim-token fencing. Its current follow-up also adds side-effect idempotency, build leases, retry backoff, dependency ordering/cycle handling, and migration `0026_agent_effect_idempotency.sql`. It remains a draft; its new commits must pass CI before review.
+- PR #79 started with queue claim-token fencing. Its current follow-up also adds side-effect idempotency, build leases, retry backoff, dependency ordering/cycle handling, and migration `0026_agent_effect_idempotency.sql`. The reconciled follow-up is pushed at `9233bd4`; PR CI is queued and the PR remains a draft.
 - Production D1 is still at `0024_operational_alerts.sql`. Migrations `0025` and `0026` are pending in this branch only; no production migration or Worker deployment was performed.
 - Preview D1 is stale and not a safe migration target: it has only 10 migration records through `0020_accounting_refund_claims.sql` and lacks the current `agent_work_queue` schema. Preview verification is blocked until that environment is safely rebuilt/rebased without losing its data.
 
@@ -45,8 +45,8 @@ Last checked: 15 December 2026, 02:35 UTC.
 
 ## Verification
 
-- `npm test`: 90 passed on the current review branch. `npm run build`: passed. `npm audit --audit-level=high`: zero vulnerabilities.
-- Wrangler deployment dry run passed. GitHub Windows, Ubuntu and Chromium browser CI passed on the latest merged site changes; the current PR #79 follow-up is awaiting its own CI run. PowerShell backup/restore scripts passed validation; isolated restore matched the expected 55 tables, 34 indexes, and migration/data counts.
+- `npm test`: 93 passed on the current review branch. `npm run build`: passed. `npm audit --audit-level=high`: zero vulnerabilities. `git diff --check`: passed.
+- Wrangler deployment dry run passed. The latest PR #79 follow-up CI is queued; the prior PR #79 run passed Windows, Ubuntu and Chromium browser jobs. PowerShell backup/restore scripts passed validation; isolated restore matched the expected 55 tables, 34 indexes, and migration/data counts.
 - Production homepage, dashboard, checkout, and hosting pages returned HTTP 200; health returned 200; unauthenticated owner alerts and Google Search Console API returned 401. D1 reports no migrations to apply.
 
 ## Remaining blockers
