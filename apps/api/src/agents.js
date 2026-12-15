@@ -10,6 +10,15 @@ import { recordOperationalAlert } from './ops-alerts.js';
 
 export const parseLead = (r) => r && { ...r, intake: JSON.parse(r.intake || '{}') };
 
+// Derive a deterministic RFC 4122-shaped identifier for retry-safe agent artifacts.
+async function stableUid(value) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(value))));
+  digest[6] = (digest[6] & 0x0f) | 0x50;
+  digest[8] = (digest[8] & 0x3f) | 0x80;
+  const hex = [...digest.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+}
+
 const BANDS = { 'under-100': 5, '100-200': 15, '200-350': 22, '350-plus': 25, unsure: 8 };
 export function scoreLead(lead) {
   const i = lead.intake || {};
