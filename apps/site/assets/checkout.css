@@ -55,3 +55,19 @@
 .checkout-brief-card input,.checkout-brief-card textarea,.checkout-summary input{background:#fff;color:#26332b;border-color:#cbd8cd}
 .checkout-total{border-color:#e1e9e2}
 .checkout-result li{color:#344238}
+
+
+/* Checkout cards and panels stand apart clearly on the white canvas. */
+.checkout-catalog,.checkout-briefs{align-content:start}
+.checkout-product,.checkout-brief-card,.checkout-summary,.embedded-checkout,.checkout-result{border:1px solid #d5e1d7!important;border-radius:13px!important;background:#fff!important;box-shadow:0 8px 24px rgba(27,55,32,.07)!important}
+.checkout-product{position:relative;overflow:hidden;padding:1.15rem 1rem;border-left:3px solid #c7ddbd!important;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+.checkout-product:hover{transform:translateY(-2px);border-color:#a9c99f!important;box-shadow:0 14px 30px rgba(27,55,32,.12)!important}
+.checkout-product:has(input:checked){border:1px solid #68b93e!important;border-left:4px solid #68b93e!important;background:#f5fbf2!important;box-shadow:0 0 0 3px rgba(104,185,62,.10),0 10px 24px rgba(27,55,32,.08)!important}
+.checkout-product strong,.checkout-brief-card h3,.checkout-summary label,.checkout-total{color:#26332b}
+.checkout-product small,.checkout-summary .small,.checkout-brief-card .brief-field{color:#657269}
+.checkout-brief-card{padding:1.15rem;border-left:3px solid #c7ddbd!important}
+.checkout-summary{padding:1.4rem;border-top:3px solid #68c938!important;box-shadow:0 12px 30px rgba(27,55,32,.10)!important}
+.checkout-summary input,.checkout-brief-card input,.checkout-brief-card textarea{border:1px solid #cbd9ce;border-radius:9px;background:#fff;color:#26332b}
+.checkout-total{border-block:1px solid #e1e9e2}
+.embedded-checkout,.checkout-result{padding:clamp(1.2rem,3vw,2rem);border-top:3px solid #68c938!important}
+.checkout-summary .button{box-shadow:0 6px 16px rgba(75,145,39,.2)}
