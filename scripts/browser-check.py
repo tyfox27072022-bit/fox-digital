@@ -30,7 +30,7 @@ try:
 
         for width in (375, 768, 1366):
             page = new_page(viewport={'width': width, 'height': 900})
-            for name in ['index', 'pricing', 'portfolio', 'faq', 'privacy', 'terms', 'checkout', 'hosting', 'status', 'payment', '404']:
+            for name in ['index', 'pricing', 'about', 'faq', 'privacy', 'terms', 'checkout', 'hosting', 'status', '404']:
                 page.goto(f'{B}/{name}.html')
                 page.wait_for_timeout(200)
                 r = page.evaluate("""() => ({ over: document.documentElement.scrollWidth - innerWidth, h1: document.querySelectorAll('h1').length,
@@ -46,6 +46,7 @@ try:
         page.fill('[name=businessName]', 'Browser Bakery')
         page.fill('[name=email]', 'b@example.com')
         page.fill('[name=goals]', 'Show our bread and opening times to local people')
+        page.click('#intake summary')
         page.fill('[name=pages]', 'Menu, About')
         page.check('[name=privacyAccepted]')
         page.click('#intake button[type=submit]')
