@@ -1,6 +1,6 @@
 # Verification status
 
-Last checked: 15 December 2026, 00:35 UTC.
+Last checked: 15 December 2026, 00:39 UTC.
 
 ## Production
 
@@ -39,7 +39,7 @@ Last checked: 15 December 2026, 00:35 UTC.
 - `npm run build`: passed.
 - `npm audit --audit-level=high`: zero vulnerabilities.
 - Wrangler deployment dry run and JavaScript syntax checks: passed.
-- GitHub PR #66 Windows and Ubuntu test/build jobs passed. Chromium browser job is running; the local browser check is also being set up and has not completed.
+- GitHub PR #66 Windows and Ubuntu test/build jobs passed. Chromium browser CI is running. The local Chromium customer journey passed with `0 problem(s)` across responsive public pages, enquiry submission, customer approval, support message and owner dashboard.
 - Production homepage and API health previously returned HTTP 200. Do not treat that as a production check of the pending change.
 
 ## Remaining blockers
