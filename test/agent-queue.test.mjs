@@ -32,6 +32,20 @@ test('marketing draft retries with the same execution key do not duplicate conte
   assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM approvals WHERE type='publish_content' AND ref_id=?").bind(draft.id).first()).n, 1);
 });
 
+test('support reply retries create one draft message and one owner approval', async () => {
+  const env = envWithDb();
+  await env.DB.prepare(`INSERT INTO leads (id,business_name,contact_name,email,service_type,intake,created_at,updated_at)
+    VALUES ('lead-support-retry','Support test business','Alex','alex@example.com','website','{}',datetime('now'),datetime('now'))`).run();
+  await env.DB.prepare(`INSERT INTO conversations (id,lead_id,subject,status,created_at)
+    VALUES ('conversation-support-retry','lead-support-retry','Website enquiry','open',datetime('now'))`).run();
+
+  await Promise.all([STEPS.support[1](env), STEPS.support[1](env)]);
+
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE conversation_id='conversation-support-retry' AND direction='out'").first()).n, 1);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM approvals WHERE type='external_message' AND ref_id='agent-support-conversation-support-retry' AND status='pending'").first()).n, 1);
+  assert.equal((await env.DB.prepare("SELECT agent_dedupe_key FROM messages WHERE conversation_id='conversation-support-retry' AND direction='out'").first()).agent_dedupe_key, 'support-reply:conversation-support-retry');
+});
+
 test('scheduled specialist work is durably queued once per cron occurrence', async () => {
   const env = envWithDb();
   const scheduledAt = '2026-12-09T00:00:00.000Z';
