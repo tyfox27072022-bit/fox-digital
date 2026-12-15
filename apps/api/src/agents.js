@@ -108,24 +108,26 @@ export function projectStmt(env, lead, type = projectType(lead.service_type), id
 }
 
 export async function buildProject(env, projectId, { overwrite = false } = {}) {
-  const row = await one(env, 'SELECT p.type, p.status AS project_status, l.* FROM projects p JOIN leads l ON l.id = p.lead_id WHERE p.id = ?', projectId);
-  if (!row) fail(404, 'Project not found');
-  if (row.project_status === 'delivered') fail(409, 'Delivered projects cannot be rebuilt');
   const claimToken = uid();
   const claimedAt = now();
   const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
   const claim = await run(env, `UPDATE projects SET build_claim_token=?,build_locked_at=?
     WHERE id=? AND status!='delivered' AND (build_claim_token IS NULL OR build_locked_at IS NULL OR build_locked_at < ?)`,
   claimToken, claimedAt, projectId, staleBefore);
-  if (!claim.meta.changes) fail(409, 'Another build currently owns this project. Retry after it finishes.');
+  if (!claim.meta.changes) {
+    const existing = await one(env, 'SELECT status FROM projects WHERE id=?', projectId);
+    if (!existing) fail(404, 'Project not found');
+    if (existing.status === 'delivered') fail(409, 'Delivered projects cannot be rebuilt');
+    fail(409, 'Another build currently owns this project. Retry after it finishes.');
+  }
   try {
-    // Re-read after acquiring the lease: the initial project row may have been
-    // selected before another build completed, so its status is not authoritative.
-    const current = await one(env, 'SELECT status FROM projects WHERE id=? AND build_claim_token=?', projectId, claimToken);
-    if (!current) fail(409, 'Project build lease expired before work began.');
-    if (current.status === 'delivered') fail(409, 'Delivered projects cannot be rebuilt');
+    // Read the current project and lead only after the lease is acquired. This
+    // avoids both stale-status overwrite races and an extra D1 round trip.
+    const row = await one(env, 'SELECT p.type, p.status AS project_status, l.* FROM projects p JOIN leads l ON l.id=p.lead_id WHERE p.id=? AND p.build_claim_token=?', projectId, claimToken);
+    if (!row) fail(409, 'Project build lease expired before work began.');
+    if (row.project_status === 'delivered') fail(409, 'Delivered projects cannot be rebuilt');
     const previous = await projectFiles(env, projectId);
-    if (previous.length && current.status !== 'draft' && !overwrite) {
+    if (previous.length && row.project_status !== 'draft' && !overwrite) {
       fail(409, 'This project already has generated or edited files. Confirm overwrite explicitly to replace them.');
     }
     const lead = parseLead(row);
