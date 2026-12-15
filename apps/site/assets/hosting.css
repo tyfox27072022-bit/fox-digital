@@ -6,3 +6,12 @@
 .hosting-muted{color:#657269}
 .hosting-root input{background:#fff;color:#26332b;border-color:#cbd8cd}
 .hosting-status{background:#f5f8f5;color:#344238;border-color:#dce5dd}
+
+
+/* Hosting plans use matching outlined cards and clear status badges. */
+.hosting-card{border:1px solid #d5e1d7;border-radius:13px;background:#fff;box-shadow:0 8px 24px rgba(27,55,32,.07);position:relative;overflow:hidden}
+.hosting-card:before{content:"";position:absolute;inset:0 0 auto;height:3px;background:linear-gradient(90deg,#68c938,#b4e69a 65%,transparent)}
+.hosting-status{border:1px solid #c9dfc0;border-radius:999px;background:#f1f8ed;color:#347b1b;padding:.32rem .7rem}
+.hosting-root input{border:1px solid #cbd9ce;border-radius:9px;background:#fff;color:#26332b}
+.hosting-root input:focus{border-color:#68b93e;box-shadow:0 0 0 3px rgba(104,185,62,.14);outline:0}
+.hosting-price{color:#39851d}
