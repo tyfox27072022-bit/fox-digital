@@ -12,7 +12,16 @@ export const parseLead = (r) => r && { ...r, intake: JSON.parse(r.intake || '{}'
 
 // Derive a deterministic RFC 4122-shaped identifier for retry-safe agent artifacts.
 async function stableUid(value) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(value))));
+  // RFC 4122 UUIDv5: SHA-1(namespace UUID || UTF-8 name), with a fixed
+  // application namespace so retries produce the same standards-compliant ID.
+  const namespace = Uint8Array.from([
+    0x6b,0xa7,0xb8,0x10,0x9d,0xad,0x11,0xd1,0x80,0xb4,0x00,0xc0,0x4f,0xd4,0x30,0xc8,
+  ]);
+  const name = new TextEncoder().encode(String(value));
+  const input = new Uint8Array(namespace.length + name.length);
+  input.set(namespace);
+  input.set(name, namespace.length);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', input));
   digest[6] = (digest[6] & 0x0f) | 0x50;
   digest[8] = (digest[8] & 0x3f) | 0x80;
   const hex = [...digest.slice(0, 16)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
