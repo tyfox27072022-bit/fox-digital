@@ -250,6 +250,8 @@ test('busy cron runs and cycles stay within the 50-query free limit', async () =
     assert.ok(env.DB.stats.queries <= 50, `${steps}: ${env.DB.stats.queries} queries`);
   }
   assert.ok((await api.rows('marketing')).length > 0);
+  const dailyReports = await env.DB.prepare('SELECT report_date FROM daily_business_reports').all();
+  assert.deepEqual(dailyReports.results.map((row) => row.report_date), ['2026-01-01'], 'cron writes one idempotent daily report after the finance slot');
   assert.ok(maxQueries <= 50, `an API request used ${maxQueries} queries`);
 });
 

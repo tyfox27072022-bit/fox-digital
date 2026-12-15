@@ -100,6 +100,75 @@ export async function disconnectGoogle(env, actor) {
   return { ok: true, revoked };
 }
 
+async function googleReadToken(env, requiredScope) {
+  const credential = await one(env, "SELECT * FROM marketing_credentials WHERE provider='google'");
+  if (!credential) fail(409, 'Connect a Google account first');
+  const scopes = JSON.parse(credential.scopes || '[]');
+  if (!scopes.includes(requiredScope)) fail(403, 'Reconnect Google and grant the required read-only permission');
+  if (!googleCredentialsReady(env)) fail(503, 'Google connection credentials or token encryption key are not configured');
+  const refreshToken = await decryptMarketingToken(env, credential.refresh_token_ciphertext, credential.refresh_token_iv);
+  const response = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: env.GOOGLE_OAUTH_CLIENT_ID, client_secret: env.GOOGLE_OAUTH_CLIENT_SECRET, refresh_token: refreshToken, grant_type: 'refresh_token' }),
+    signal: AbortSignal.timeout(12000),
+  });
+  const token = await response.json().catch(() => ({}));
+  if (!response.ok || !token.access_token) fail(response.status === 400 ? 409 : 502, 'Google access could not be refreshed. Reconnect the account and try again.');
+  return { accessToken: token.access_token, accountLabel: credential.account_label };
+}
+
+async function googleGet(accessToken, url, init = {}) {
+  const response = await fetch(url, { ...init, headers: { Authorization: `Bearer ${accessToken}`, ...(init.body ? { 'content-type': 'application/json' } : {}), ...init.headers }, signal: AbortSignal.timeout(12000) });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) fail(response.status === 403 ? 403 : response.status === 401 ? 409 : 502, response.status === 403 ? 'Google granted the scope, but this account or property lacks API access' : 'Google read request failed. Check API access and reconnect if needed.');
+  return result;
+}
+
+const googleChecked = async (env, providers, actor) => {
+  const stamp = now();
+  await env.DB.batch([
+    ...providers.map((provider) => q(env, "UPDATE marketing_connections SET status='connected',api_verified_at=?,last_checked_at=?,updated_at=? WHERE provider=?", stamp, stamp, stamp, provider)),
+    auditStmt(env, actor || 'owner', 'marketing.google.read_verified', providers.join(', ')),
+  ]);
+};
+
+// Owner-only, bounded read-only sync endpoints. Tokens are refreshed in memory and never persisted.
+export async function readGoogleSearchConsole(env, actor) {
+  const { accessToken, accountLabel } = await googleReadToken(env, 'https://www.googleapis.com/auth/webmasters.readonly');
+  const sitesData = await googleGet(accessToken, 'https://www.googleapis.com/webmasters/v3/sites');
+  const sites = (sitesData.siteEntry || []).filter((site) => ['siteOwner', 'siteFullUser', 'siteRestrictedUser'].includes(site.permissionLevel)).slice(0, 5);
+  const end = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10);
+  const start = new Date(Date.parse(`${end}T00:00:00Z`) - 27 * 86400000).toISOString().slice(0, 10);
+  const properties = [];
+  for (const site of sites) {
+    const report = await googleGet(accessToken, `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(site.siteUrl)}/searchAnalytics/query`, {
+      method: 'POST', body: JSON.stringify({ startDate: start, endDate: end, dimensions: ['query'], rowLimit: 10 }),
+    });
+    properties.push({ siteUrl: site.siteUrl, permissionLevel: site.permissionLevel, rows: (report.rows || []).map((row) => ({ query: String(row.keys?.[0] || ''), clicks: Number(row.clicks || 0), impressions: Number(row.impressions || 0), ctr: Number(row.ctr || 0), position: Number(row.position || 0) })) });
+  }
+  await googleChecked(env, ['google_search_console'], actor);
+  return { account: accountLabel, startDate: start, endDate: end, properties };
+}
+
+export async function readGoogleAnalytics(env, actor) {
+  const { accessToken, accountLabel } = await googleReadToken(env, 'https://www.googleapis.com/auth/analytics.readonly');
+  const summary = await googleGet(accessToken, 'https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=10');
+  const properties = [];
+  for (const account of (summary.accountSummaries || [])) {
+    for (const property of (account.propertySummaries || [])) {
+      const id = String(property.property || '').match(/^properties\/(\d{1,20})$/)?.[1];
+      if (!id || properties.length >= 5) continue;
+      const report = await googleGet(accessToken, `https://analyticsdata.googleapis.com/v1beta/properties/${id}:runReport`, {
+        method: 'POST', body: JSON.stringify({ dateRanges: [{ startDate: '28daysAgo', endDate: 'yesterday' }], dimensions: [{ name: 'date' }], metrics: [{ name: 'sessions' }, { name: 'activeUsers' }, { name: 'conversions' }], limit: 31 }),
+      });
+      properties.push({ property: property.property, displayName: String(property.displayName || '').slice(0, 120), rows: (report.rows || []).map((row) => ({ date: row.dimensionValues?.[0]?.value || '', sessions: Number(row.metricValues?.[0]?.value || 0), activeUsers: Number(row.metricValues?.[1]?.value || 0), conversions: Number(row.metricValues?.[2]?.value || 0) })) });
+    }
+    if (properties.length >= 5) break;
+  }
+  await googleChecked(env, ['google_analytics'], actor);
+  return { account: accountLabel, properties };
+}
+
 export const MARKETING_PLATFORMS = [
   { id: 'own_site', name: 'Fox Digital website', api: 'Website CMS', connection: 'Site content is prepared as a draft. Publishing to the production site still requires an owner-reviewed code deployment.' },
   { id: 'reddit', name: 'Reddit', api: 'Reddit API', connection: 'Manual posting only; check subreddit self-promotion rules. API access and moderator rules vary.' },

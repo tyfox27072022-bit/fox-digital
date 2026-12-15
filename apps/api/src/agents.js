@@ -260,6 +260,29 @@ async function finance(env) {
   return `Received this month ${gbp(f.revenue_month)}; outstanding ${gbp(f.outstanding)}`;
 }
 
+export async function createDailyBusinessReport(env, reportDate = now().slice(0, 10)) {
+  const parsedDate = Date.parse(`${reportDate}T00:00:00.000Z`);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(reportDate) && Number.isFinite(parsedDate) && new Date(parsedDate).toISOString().slice(0, 10) === reportDate
+    ? reportDate : fail(400, 'Report date must be a valid YYYY-MM-DD date');
+  const [finance, leads, work, marketing, inbound] = await Promise.all([
+    financeSnapshot(env),
+    all(env, "SELECT stage,COUNT(*) AS count FROM leads GROUP BY stage ORDER BY stage"),
+    one(env, `SELECT SUM(status='queued') AS queued,SUM(status='running') AS running,SUM(status='failed') AS failed,SUM(status='skipped') AS skipped,SUM(status='done') AS done FROM agent_work_queue`),
+    one(env, `SELECT COALESCE(SUM(impressions),0) AS impressions,COALESCE(SUM(clicks),0) AS clicks,COALESCE(SUM(leads),0) AS leads,COALESCE(SUM(conversions),0) AS conversions,COALESCE(SUM(spend_pence),0) AS spend_pence FROM marketing_metrics WHERE metric_date=?`, date),
+    one(env, `SELECT COUNT(*) AS enquiries FROM leads WHERE substr(created_at,1,10)=?`, date),
+  ]);
+  const since = `${date}T00:00:00.000Z`;
+  const until = new Date(Date.parse(since) + 86400000).toISOString();
+  const failures = await one(env, `SELECT
+    (SELECT COUNT(*) FROM agent_tasks WHERE status='failed' AND created_at>=? AND created_at<?) AS failed_steps,
+    (SELECT COUNT(*) FROM agent_work_queue WHERE status='failed' AND updated_at>=? AND updated_at<?) AS exhausted_queue_tasks`, since, until, since, until);
+  const report = { date, finance, leads, inboundEnquiries: Number(inbound?.enquiries || 0), queue: work, failures, marketing: { ...marketing, spend_policy: '£0' } };
+  const stored = await run(env, 'INSERT OR IGNORE INTO daily_business_reports(report_date,report_json,created_at) VALUES(?,?,?)', date, JSON.stringify(report), now());
+  if (stored.meta.changes) await auditStmt(env, 'cron', 'business.daily_report.created', date).run();
+  const saved = await one(env, 'SELECT report_date,report_json,created_at FROM daily_business_reports WHERE report_date=?', date);
+  return { ...saved, created: !!stored.meta.changes };
+}
+
 export const STEPS = {
   research: ['sales', research],
   hot_leads: ['runner', hotLeads],

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import worker from '../apps/api/src/index.js';
 import { createD1 } from '../scripts/d1-shim.mjs';
 import { STEPS } from '../apps/api/src/agents.js';
-import { processDueMarketing, createWeeklyMarketingReport, marketingOverview, buildPromoSvg, decryptMarketingToken } from '../apps/api/src/marketing.js';
+import { processDueMarketing, createWeeklyMarketingReport, marketingOverview, buildPromoSvg, decryptMarketingToken, encryptMarketingToken } from '../apps/api/src/marketing.js';
 
 const makeEnv = () => ({ DB: createD1().migrate(), SETUP_TOKEN: 'marketing-test-setup-token', AUTH_PEPPER: 'marketing-test-pepper', AI_DAILY_LIMIT: '0', EXTERNAL_AI_ENABLED: '0' });
 async function request(env, method, path, body, cookie) {
@@ -127,5 +127,43 @@ test('creative output is branded safe SVG and Google OAuth stores refresh tokens
     assert.deepEqual(connections.results.map((row) => row.status), ['needs_review', 'needs_review']);
     const replay = await worker.fetch(new Request(`https://api.example/api/marketing/connections/google/callback?code=again&state=${state}`), env);
     assert.equal(replay.status, 400, 'OAuth state is single-use');
+  } finally { globalThis.fetch = oldFetch; }
+});
+
+test('Google Search Console and Analytics use refreshed owner tokens for bounded read-only reports', async () => {
+  const env = makeEnv(), api = await ownerApi(env);
+  assert.equal((await request(env, 'POST', '/api/marketing/google/search-console', {})).status, 401, 'Search Console sync is owner-only');
+  env.GOOGLE_OAUTH_CLIENT_ID = 'client-id.apps.googleusercontent.com';
+  env.GOOGLE_OAUTH_CLIENT_SECRET = 'client-secret';
+  env.MARKETING_TOKEN_KEY = 'test-only-marketing-token-encryption-key';
+  const encrypted = await encryptMarketingToken(env, 'refresh-token-private');
+  const scopes = ['https://www.googleapis.com/auth/webmasters.readonly', 'https://www.googleapis.com/auth/analytics.readonly'];
+  await env.DB.prepare(`INSERT INTO marketing_credentials(provider,refresh_token_ciphertext,refresh_token_iv,account_label,scopes,created_at,updated_at)
+    VALUES('google',?,?,?,?,?,?)`).bind(encrypted.ciphertext, encrypted.iv, 'owner@example.com', JSON.stringify(scopes), new Date().toISOString(), new Date().toISOString()).run();
+  const oldFetch = globalThis.fetch;
+  const requests = [];
+  try {
+    globalThis.fetch = async (url, init = {}) => {
+      const target = String(url); requests.push({ target, init });
+      if (target === 'https://oauth2.googleapis.com/token') {
+        assert.equal(new URLSearchParams(init.body).get('refresh_token'), 'refresh-token-private');
+        return new Response(JSON.stringify({ access_token: 'temporary-access-token' }), { status: 200 });
+      }
+      assert.equal(init.headers.Authorization, 'Bearer temporary-access-token');
+      if (target === 'https://www.googleapis.com/webmasters/v3/sites') return new Response(JSON.stringify({ siteEntry: [{ siteUrl: 'https://foxdigital.pages.dev/', permissionLevel: 'siteOwner' }] }));
+      if (target.includes('/searchAnalytics/query')) return new Response(JSON.stringify({ rows: [{ keys: ['fox digital'], clicks: 4, impressions: 20, ctr: 0.2, position: 2.5 }] }));
+      if (target.startsWith('https://analyticsadmin.googleapis.com/v1beta/accountSummaries')) return new Response(JSON.stringify({ accountSummaries: [{ propertySummaries: [{ property: 'properties/123456', displayName: 'Fox Digital' }] }] }));
+      if (target === 'https://analyticsdata.googleapis.com/v1beta/properties/123456:runReport') return new Response(JSON.stringify({ rows: [{ dimensionValues: [{ value: '20261214' }], metricValues: [{ value: '12' }, { value: '9' }, { value: '1' }] }] }));
+      throw new Error(`Unexpected request ${target}`);
+    };
+    const search = await api('POST', '/api/marketing/google/search-console', {});
+    assert.equal(search.properties[0].rows[0].query, 'fox digital');
+    const analytics = await api('POST', '/api/marketing/google/analytics', {});
+    assert.equal(analytics.properties[0].rows[0].sessions, 12);
+    const statuses = await env.DB.prepare("SELECT status FROM marketing_connections WHERE provider IN ('google_search_console','google_analytics') ORDER BY provider").all();
+    assert.deepEqual(statuses.results.map((row) => row.status), ['connected', 'connected']);
+    assert.equal(requests.filter((r) => r.target.includes('runReport')).length, 1);
+    const saved = await env.DB.prepare("SELECT * FROM marketing_credentials WHERE provider='google'").first();
+    assert.equal(JSON.stringify(saved).includes('temporary-access-token'), false);
   } finally { globalThis.fetch = oldFetch; }
 });
