@@ -214,7 +214,7 @@ export async function draftInvoice(env, projectId, kind) {
   if (amount <= 0) return null;
   const year = new Date().getUTCFullYear();
   const id = `i-${projectId}-${kind === 'deposit' ? 'deposit' : 'final'}`;
-  const number = `FD-${year}-${projectId.slice(0, 8).toUpperCase()}-${kind === 'deposit' ? 'D' : 'F'}`;
+  const number = `FD-${year}-${projectId.toUpperCase()}-${kind === 'deposit' ? 'D' : 'F'}`;
   const results = await env.DB.batch([
     q(env, 'INSERT OR IGNORE INTO invoices (id, number, project_id, customer_id, kind, amount, created_at) VALUES (?,?,?,?,?,?,?)', id, number, projectId, row.customer_id, kind, amount, now()),
     q(env, `INSERT OR IGNORE INTO approvals (id,type,ref_id,title,payload,created_at)
