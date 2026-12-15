@@ -56,6 +56,10 @@ Never infer the live migration position from this document. The current producti
 
 The current `fox-digital-preview` D1 database is **not migration-compatible with production** and must not be treated as a clean preview target. Its recorded migration history contains preview-specific files named `0018_ai_daily_quota.sql`, `0019_invoice_accounting_refunded.sql`, and `0020_accounting_refund_claims.sql`. Production uses those same migration numbers for different changes, including tracking/support, AI quota, and the agent work queue. The preview database also lacks production tables and migrations through `0024_operational_alerts.sql`.
 
+
+
+A read-only inventory on 15 December 2026 found that the preview database is **not empty**: `agents` contains 10 enabled agent definitions and `settings` contains 13 keys. The other 26 application tables inspected had zero rows; the migration ledger contains 10 entries. The settings key list includes business identity/contact fields and bank-account fields. Their values were deliberately not read or copied. Therefore, do not drop, recreate, or overwrite the preview database on the assumption that it contains no configuration. Any recovery plan must preserve or securely re-enter the required settings and agent configuration, and must explicitly account for sensitive values without exposing them in logs or reports.
+
 Until preview recovery is completed, do not apply the production migration chain to this existing preview database and do not claim that it validates production migrations. Before using preview for release validation, take and verify an independent backup, inventory its schema and data, choose an isolated replacement or an explicitly approved rebuild, and verify the resulting migration history and application bindings. Keep production and preview database IDs distinct. If a safe preview cannot be established, stop the release rather than skipping the migration gate.
 
 ## Incident or data breach
