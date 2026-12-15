@@ -167,3 +167,20 @@ test('claim-token migration enforces uniqueness while allowing unclaimed rows', 
   const rows = await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_work_queue WHERE claim_token IS NULL").first();
   assert.equal(rows.total, 2);
 });
+
+test('partial pipeline selections retain dependencies between included stages', async () => {
+  const env = envWithDb();
+  await enqueueAgentSteps(env, ['research', 'build', 'qa'], '2026-12-11T00:00:00.000Z');
+  const rows = await env.DB.prepare("SELECT step_name,id,depends_on_id FROM agent_work_queue ORDER BY created_at").all();
+  const byName = Object.fromEntries(rows.results.map((row) => [row.step_name, row]));
+  assert.equal(byName.research.depends_on_id, null);
+  assert.equal(byName.build.depends_on_id, byName.research.id);
+  assert.equal(byName.qa.depends_on_id, byName.build.id);
+});
+
+test('pipeline steps must be unique and enqueued in dependency order', async () => {
+  const env = envWithDb();
+  await assert.rejects(() => enqueueAgentSteps(env, ['research', 'research'], '2026-12-11T00:00:00.000Z'), /Duplicate specialist steps/);
+  await assert.rejects(() => enqueueAgentSteps(env, ['build', 'research'], '2026-12-11T00:00:00.000Z'), /dependency order/);
+  assert.equal((await agentQueueSnapshot(env)).counts.queued || 0, 0);
+});
