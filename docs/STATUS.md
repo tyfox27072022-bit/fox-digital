@@ -4,7 +4,7 @@ Last checked: 15 December 2026, 19:30 UTC.
 
 ## Latest verification
 
-- PR #79 latest head `54c0d3b9096f73536f73452dcbdc5c0722269b97` passed GitHub Actions run `49627178662`: Ubuntu, Windows, and Chromium browser jobs all succeeded. The PR is open, draft, and currently mergeable; it has not been merged.
+- PR #79 latest head `cb838818209a1b3012192b96b6835b04baff7fa8` passed GitHub Actions run `49628734307`: Ubuntu, Windows, and Chromium browser jobs all succeeded. Cloudflare reported a successful PR preview deployment at https://bca25f7f-fox-digital.quinnlanfox20.workers.dev. The PR is open, draft, mergeable, and unmerged.
 - PR #78 head `cc55a3747f82890445da9dc3cedb230da279b612` remains green in run `49617466184` across Ubuntu, Windows, and Chromium. It is open, draft, and currently mergeable.
 - A fresh code review checked queue claim-token fencing, stale-lease recovery, dependency handling, build lease guards, invoice draft approvals and number uniqueness, marketing/support draft idempotency, and the approvals partial unique index. No confirmed blocker was found in this pass. This is code review, not production verification.
 - Production and preview D1 were not modified. No migrations were applied, no production deployment or PR merge occurred, and paid AI, payment, and external publishing remain disabled/gated.
