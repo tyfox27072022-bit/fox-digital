@@ -1,7 +1,7 @@
 // Rule-based "departments". Every step is bounded so one invocation stays within the
 // Workers Free limit of 50 D1 queries. Agents only draft; approvals gate anything external or financial.
 import { service, gbp, depositFor } from '../../../packages/shared/pricing.js';
-import { q, all, one, run, uid, now, addDays, auditStmt, approvalStmt, getSettings, isStopped, fail } from './lib.js';
+import { q, all, one, run, uid, now, addDays, sha256, auditStmt, approvalStmt, getSettings, isStopped, fail } from './lib.js';
 import { build, qaCheck, projectType, websiteSections } from './builders.js';
 import { projectFiles, snapshotStmts } from './versions.js';
 import { websiteCopy, personalNote, adWording } from './ai.js';
@@ -54,8 +54,9 @@ export function proposalText(lead, quote, intro) {
   return `${hello}\n\nThanks for your enquiry about ${lead.business_name}. ${intro ? `${intro}\n\n` : ''}Based on what you sent, here is my quote:\n\n${lines}\nTotal: ${gbp(quote.total)}\n\n${pay}\nScope is what is described in your enquiry; anything extra is quoted first. Reply to accept or to ask questions.\n\nFox Digital`;
 }
 
-export const quoteStmt = (env, leadId, quote, id = uid()) =>
-  q(env, 'INSERT INTO quotes (id, lead_id, items, total, deposit, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', id, leadId, JSON.stringify(quote.items), quote.total, quote.deposit, now(), now());
+export const quoteStmt = (env, leadId, quote, id = uid(), agentDedupeKey = null) => agentDedupeKey
+  ? q(env, 'INSERT OR IGNORE INTO quotes (id, lead_id, items, total, deposit, created_at, updated_at, agent_dedupe_key) VALUES (?,?,?,?,?,?,?,?)', id, leadId, JSON.stringify(quote.items), quote.total, quote.deposit, now(), now(), agentDedupeKey)
+  : q(env, 'INSERT INTO quotes (id, lead_id, items, total, deposit, created_at, updated_at) VALUES (?,?,?,?,?,?,?)', id, leadId, JSON.stringify(quote.items), quote.total, quote.deposit, now(), now());
 
 async function research(env) {
   // "Research" = score real leads and draft proposals. Leads are never invented or scraped.
@@ -63,7 +64,7 @@ async function research(env) {
   const stmts = [];
   for (const lead of rows) {
     const quote = autoQuote(lead);
-    if (quote && !lead.quote_id) stmts.push(quoteStmt(env, lead.id, quote));
+    if (quote && !lead.quote_id) stmts.push(quoteStmt(env, lead.id, quote, `agent-quote-${lead.id}`, `research:${lead.id}`));
     stmts.push(q(env, "UPDATE leads SET score=?, proposal=?, stage=CASE WHEN stage='new' THEN 'qualified' ELSE stage END, updated_at=? WHERE id=?", scoreLead(lead), proposalText(lead, quote), now(), lead.id));
   }
   if (stmts.length) await env.DB.batch(stmts);
@@ -101,23 +102,39 @@ export async function buildProject(env, projectId, { overwrite = false } = {}) {
   const row = await one(env, 'SELECT p.type, p.status AS project_status, l.* FROM projects p JOIN leads l ON l.id = p.lead_id WHERE p.id = ?', projectId);
   if (!row) fail(404, 'Project not found');
   if (row.project_status === 'delivered') fail(409, 'Delivered projects cannot be rebuilt');
-  const existingFiles = await one(env, 'SELECT COUNT(*) AS total FROM deliverables WHERE project_id=?', projectId);
-  if ((existingFiles?.total || 0) > 0 && row.project_status !== 'draft' && !overwrite) {
-    fail(409, 'This project already has generated or edited files. Confirm overwrite explicitly to replace them.');
+  const claimToken = uid();
+  const claimedAt = now();
+  const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const claim = await run(env, `UPDATE projects SET build_claim_token=?,build_locked_at=?
+    WHERE id=? AND status!='delivered' AND (build_claim_token IS NULL OR build_locked_at IS NULL OR build_locked_at < ?)`,
+  claimToken, claimedAt, projectId, staleBefore);
+  if (!claim.meta.changes) fail(409, 'Another build currently owns this project. Retry after it finishes.');
+  try {
+    const previous = await projectFiles(env, projectId);
+    if (previous.length && row.project_status !== 'draft' && !overwrite) {
+      fail(409, 'This project already has generated or edited files. Confirm overwrite explicitly to replace them.');
+    }
+    const lead = parseLead(row);
+    const copy = row.type === 'website' ? await websiteCopy(env, lead, websiteSections(lead)) : null;
+    const files = build(row.type, lead, copy);
+    const results = await env.DB.batch([
+      ...(previous.length ? snapshotStmts(env, projectId, 'Before rebuild', previous, claimToken) : []),
+      // A rebuild replaces the whole set, so pages that no longer exist are removed (they stay in the snapshot).
+      ...(previous.length ? [q(env, `DELETE FROM deliverables WHERE project_id=? AND EXISTS
+        (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)`, projectId, projectId, claimToken)] : []),
+      ...files.map((f) => q(env, `INSERT INTO deliverables (id,project_id,path,content,updated_at)
+        SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)
+        ON CONFLICT(project_id,path) DO UPDATE SET content=excluded.content,updated_at=excluded.updated_at`, uid(), projectId, f.path, f.content, now(), projectId, claimToken)),
+      q(env, `UPDATE approvals SET status='superseded',decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending'
+        AND EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)`, now(), projectId, projectId, claimToken),
+      q(env, "UPDATE projects SET status='built',qa_report=NULL,build_claim_token=NULL,build_locked_at=NULL,updated_at=? WHERE id=? AND build_claim_token=?", now(), projectId, claimToken),
+    ]);
+    if (results.at(-1)?.meta?.changes !== 1) fail(409, 'Project build lease expired; the stale build was discarded.');
+    return files.length;
+  } catch (error) {
+    await run(env, 'UPDATE projects SET build_claim_token=NULL,build_locked_at=NULL WHERE id=? AND build_claim_token=?', projectId, claimToken).catch(() => {});
+    throw error;
   }
-  const lead = parseLead(row);
-  const copy = row.type === 'website' ? await websiteCopy(env, lead, websiteSections(lead)) : null;
-  const files = build(row.type, lead, copy);
-  const previous = existingFiles?.total ? await projectFiles(env, projectId) : [];
-  await env.DB.batch([
-    ...(previous.length ? snapshotStmts(env, projectId, 'Before rebuild', previous) : []),
-    // A rebuild replaces the whole set, so pages that no longer exist are removed (they stay in the snapshot).
-    ...(previous.length ? [q(env, 'DELETE FROM deliverables WHERE project_id=?', projectId)] : []),
-    ...files.map((f) => q(env, 'INSERT INTO deliverables (id, project_id, path, content, updated_at) VALUES (?,?,?,?,?) ON CONFLICT(project_id, path) DO UPDATE SET content=excluded.content, updated_at=excluded.updated_at', uid(), projectId, f.path, f.content, now())),
-    q(env, "UPDATE projects SET status='built', qa_report=NULL, updated_at=? WHERE id=?", now(), projectId),
-    q(env, "UPDATE approvals SET status='superseded', decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending'", now(), projectId),
-  ]);
-  return files.length;
 }
 
 async function buildStep(env) {
@@ -126,7 +143,6 @@ async function buildStep(env) {
   for (const r of rows) {
     // The scheduler only selects draft projects. Rebuilds snapshot any existing files first.
     await buildProject(env, r.id, { overwrite: true });
-    await run(env, 'UPDATE agents SET last_run_at=?, last_result=? WHERE code=?', now(), 'Built a deliverable pack', r.type);
   }
   return `Built deliverables for ${rows.length} project(s)`;
 }
@@ -157,15 +173,31 @@ async function qaStep(env) {
 export async function draftInvoice(env, projectId, kind) {
   const row = await one(env, "SELECT p.*, qt.total, qt.deposit, (SELECT COALESCE(SUM(amount),0) FROM invoices WHERE project_id=p.id AND status!='void' AND kind!=?) AS billed FROM projects p JOIN quotes qt ON qt.lead_id=p.lead_id AND qt.status='accepted' WHERE p.id=? ORDER BY qt.updated_at DESC LIMIT 1", kind, projectId);
   if (!row) return null;
+  const existing = await one(env, 'SELECT id,status,number FROM invoices WHERE project_id=? AND kind=?', projectId, kind);
+  if (existing) {
+    if (existing.status === 'draft') {
+      // Repair the old partial-write case: invoice and approval are now created
+      // in one batch, while an existing declined/approved approval stays final.
+      await run(env, `INSERT OR IGNORE INTO approvals (id,type,ref_id,title,payload,created_at)
+        SELECT ?, 'issue_invoice', ?, ?, '{}', ?
+        WHERE NOT EXISTS (SELECT 1 FROM approvals WHERE type='issue_invoice' AND ref_id=?)`,
+      uid(), existing.id, `Issue ${kind} invoice ${existing.number}`, now(), existing.id);
+    }
+    return null;
+  }
   const amount = kind === 'deposit' ? row.deposit : row.total - row.billed;
   if (amount <= 0) return null;
-  const id = uid();
   const year = new Date().getUTCFullYear();
-  const number = `FD-${year}-${id.slice(0, 8).toUpperCase()}`;
-  const res = await run(env, 'INSERT OR IGNORE INTO invoices (id, number, project_id, customer_id, kind, amount, created_at) VALUES (?,?,?,?,?,?,?)', id, number, projectId, row.customer_id, kind, amount, now());
-  if (!res.meta.changes) return null;
-  await approvalStmt(env, 'issue_invoice', id, `Issue ${kind} invoice ${number} for ${gbp(amount)}`).run();
-  return id;
+  const id = `i-${projectId}-${kind === 'deposit' ? 'deposit' : 'final'}`;
+  const number = `FD-${year}-${projectId.slice(0, 8).toUpperCase()}-${kind === 'deposit' ? 'D' : 'F'}`;
+  const results = await env.DB.batch([
+    q(env, 'INSERT OR IGNORE INTO invoices (id, number, project_id, customer_id, kind, amount, created_at) VALUES (?,?,?,?,?,?,?)', id, number, projectId, row.customer_id, kind, amount, now()),
+    q(env, `INSERT OR IGNORE INTO approvals (id,type,ref_id,title,payload,created_at)
+      SELECT ?, 'issue_invoice', ?, ?, '{}', ?
+      WHERE NOT EXISTS (SELECT 1 FROM approvals WHERE type='issue_invoice' AND ref_id=?)`,
+    uid(), id, `Issue ${kind} invoice ${number} for ${gbp(amount)}`, now(), id),
+  ]);
+  return results[0].meta.changes ? id : null;
 }
 
 async function invoiceStep(env) {
@@ -211,7 +243,11 @@ export function adCopy(channel, n, siteUrl) {
   return { title: `${s.name}: ${CHANNELS[channel]}`, body };
 }
 
-async function contentStep(env, agent, channels, kind) {
+async function contentStep(env, agent, channels, kind, operationKey) {
+  operationKey ||= `manual:${uid()}`;
+  const agentDedupeKey = `content:${kind}:${operationKey}`;
+  const existing = await one(env, 'SELECT id FROM marketing_content WHERE agent_dedupe_key=?', agentDedupeKey);
+  if (existing) return `Reused existing ${kind} draft ${existing.id}`;
   const { site_url } = await getSettings(env);
   const stats = await one(env, "SELECT COUNT(*) AS n, COALESCE(SUM(status='draft'),0) AS drafts FROM marketing_content WHERE kind=?", kind);
   if (stats.drafts >= 10) return `Queue full (${stats.drafts} drafts waiting), nothing added`;
@@ -223,10 +259,10 @@ async function contentStep(env, agent, channels, kind) {
   const tail = `\n${s.name} from ${gbp(s.min)}${s.monthly ? '/month' : ''}.${site_url ? `\n${site_url}` : ''}`;
   const wording = await adWording(env, s, CHANNELS[channel], channel === 'x' ? 279 - tail.length : 500);
   if (wording) ad.body = wording + tail;
-  const id = uid();
+  const id = `agent-content-${kind}-${(await sha256(agentDedupeKey)).slice(0, 28)}`;
   await env.DB.batch([
-    q(env, 'INSERT INTO marketing_content (id, channel, kind, title, body, created_at) VALUES (?,?,?,?,?,?)', id, channel, kind, ad.title, ad.body, now()),
-    q(env, 'INSERT INTO marketing_assets (id,content_id,media_type,svg_content,created_at) VALUES (?,?,?, ?,?)', uid(), id, 'image/svg+xml', buildPromoSvg(ad.title, ad.body), now()),
+    q(env, 'INSERT OR IGNORE INTO marketing_content (id, channel, kind, title, body, created_at, agent_dedupe_key) VALUES (?,?,?,?,?,?,?)', id, channel, kind, ad.title, ad.body, now(), agentDedupeKey),
+    q(env, 'INSERT OR IGNORE INTO marketing_assets (id,content_id,media_type,svg_content,created_at) VALUES (?,?,?, ?,?)', uid(), id, 'image/svg+xml', buildPromoSvg(ad.title, ad.body), now()),
     approvalStmt(env, 'publish_content', id, `Publish ${kind}: ${ad.title}`),
   ]);
   return `Drafted 1 ${kind} for ${CHANNELS[channel]}`;
@@ -236,9 +272,9 @@ async function support(env) {
   const rows = await all(env, "SELECT c.id, l.business_name, l.contact_name, l.service_type, l.intake FROM conversations c JOIN leads l ON l.id=c.lead_id WHERE c.status='open' AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.direction='out') LIMIT 2");
   const stmts = [];
   for (const r of rows) {
-    const id = uid();
+    const id = `agent-support-${r.id}`;
     const note = (await personalNote(env, parseLead(r), 'reply')) || 'I have your details and will follow up with your quote.';
-    stmts.push(q(env, "INSERT INTO messages (id, conversation_id, direction, body, status, created_at) VALUES (?,?,'out',?,'draft',?)", id, r.id, `Hi ${r.contact_name || 'there'},\n\nThanks for getting in touch about ${r.business_name}. ${note}\n\nFox Digital`, now()),
+    stmts.push(q(env, "INSERT OR IGNORE INTO messages (id, conversation_id, direction, body, status, created_at, agent_dedupe_key) VALUES (?,?,'out',?,'draft',?,?)", id, r.id, `Hi ${r.contact_name || 'there'},\n\nThanks for getting in touch about ${r.business_name}. ${note}\n\nFox Digital`, now(), `support-reply:${r.id}`),
       approvalStmt(env, 'external_message', id, `Send acknowledgement to ${r.business_name}`));
   }
   if (stmts.length) await env.DB.batch(stmts);
@@ -292,8 +328,8 @@ export const STEPS = {
   qa: ['qa', qaStep],
   invoices: ['finance', invoiceStep],
   issue_invoices: ['finance', issueReadyInvoices],
-  marketing: ['marketing', (env) => contentStep(env, 'marketing', ['own_site', 'linkedin', 'x'], 'post')],
-  ads: ['ads', (env) => contentStep(env, 'ads', ['facebook', 'reddit', 'classifieds', 'x', 'linkedin'], 'ad')],
+  marketing: ['marketing', (env, operationKey) => contentStep(env, 'marketing', ['own_site', 'linkedin', 'x'], 'post', operationKey)],
+  ads: ['ads', (env, operationKey) => contentStep(env, 'ads', ['facebook', 'reddit', 'classifieds', 'x', 'linkedin'], 'ad', operationKey)],
   finance: ['finance', finance],
 };
 // One cron trigger (see wrangler.toml). The minute chooses the group, so each runs in its own invocation.
@@ -313,20 +349,24 @@ export const CRON_GROUPS = {
   27: ['finance'],
 };
 
-export async function runStep(env, name, actor = 'cron') {
+export async function runStep(env, name, actor = 'cron', queueDedupeKey = null, stopChecked = false) {
   const step = STEPS[name];
   if (!step) fail(404, 'Unknown step');
-  if (await isStopped(env)) return { step: name, status: 'skipped', summary: 'Emergency stop is on' };
+  if (!stopChecked && await isStopped(env)) return { step: name, status: 'skipped', summary: 'Emergency stop is on' };
   const [agent, fn] = step;
   const enabled = await one(env, 'SELECT enabled FROM agents WHERE code=?', agent);
   if (!enabled?.enabled) return { step: name, status: 'skipped', summary: 'Agent is disabled' };
   let status = 'done', summary;
-  try { summary = await fn(env); }
+  try { summary = await fn(env, queueDedupeKey || `${name}:${uid()}`); }
   catch (e) { console.error(name, e); status = 'failed'; summary = 'Step failed. See Worker logs.'; }
+  const completion = queueDedupeKey && status === 'done'
+    ? [q(env, 'INSERT OR IGNORE INTO agent_task_completions (dedupe_key,step_name,status,summary,completed_at) VALUES (?,?,?,?,?)', queueDedupeKey, name, status, summary, now())]
+    : [];
   await env.DB.batch([
     q(env, 'INSERT INTO agent_tasks (id, agent_code, summary, status, created_at) VALUES (?,?,?,?,?)', uid(), agent, summary, status, now()),
     q(env, 'UPDATE agents SET last_run_at=?, last_result=? WHERE code=?', now(), summary, agent),
     auditStmt(env, actor, `agent.${name}.${status}`, summary),
+    ...completion,
   ]);
   if (status === 'failed') await recordOperationalAlert(env, 'queue_failure');
   return { step: name, status, summary };
@@ -338,30 +378,66 @@ const PIPELINE = ['research', 'hot_leads', 'build', 'qa', 'invoices'];
 /** Add scheduled specialist work once per cron occurrence. The dedupe key makes retries safe. */
 export async function enqueueAgentSteps(env, names, scheduledAt) {
   const at = new Date(scheduledAt).toISOString();
+  if (new Set(names).size !== names.length) fail(400, 'Duplicate specialist step in one schedule');
+  const inputOrder = new Map(names.map((name, index) => [name, index]));
+  const orderedNames = [...names].sort((a, b) => {
+    const ai = PIPELINE.indexOf(a), bi = PIPELINE.indexOf(b);
+    if (ai >= 0 && bi >= 0) return ai - bi;
+    if (ai >= 0) return -1;
+    if (bi >= 0) return 1;
+    return inputOrder.get(a) - inputOrder.get(b);
+  });
   const queued = {};
-  for (let index = 0; index < names.length; index++) {
-    const name = names[index];
+  for (let index = 0; index < orderedNames.length; index++) {
+    const name = orderedNames[index];
     const step = STEPS[name];
     if (!step) fail(404, 'Unknown step');
     const [agent] = step;
     const dedupeKey = `cron:${at}:${name}`;
     const createdAt = new Date(Date.parse(at) + index).toISOString();
+    const pipelineIndex = PIPELINE.indexOf(name);
+    const prerequisite = pipelineIndex > 0 && pipelineIndex < PIPELINE.length
+      ? PIPELINE.slice(0, pipelineIndex).reverse().find((candidate) => queued[candidate])
+      : null;
     await run(env, `INSERT OR IGNORE INTO agent_work_queue
       (id,dedupe_key,step_name,agent_code,status,attempts,max_attempts,available_at,created_at,updated_at,depends_on_id)
       VALUES (?,?,?,?,'queued',0,3,?,?,?,?)`,
-      uid(), dedupeKey, name, agent, at, createdAt, now(), queued[PIPELINE[PIPELINE.indexOf(name) - 1]] || null);
+      uid(), dedupeKey, name, agent, at, createdAt, now(), prerequisite ? queued[prerequisite] : null);
     queued[name] = (await one(env, 'SELECT id FROM agent_work_queue WHERE dedupe_key=?', dedupeKey))?.id;
   }
-  return names.length;
+  return orderedNames.length;
+}
+
+function dependencyCycles(rows) {
+  const dependencies = new Map(rows.map((row) => [row.id, row.depends_on_id]));
+  const state = new Map();
+  const stack = [];
+  const cycles = new Set();
+  const visit = (id) => {
+    state.set(id, 1);
+    stack.push(id);
+    const dependency = dependencies.get(id);
+    if (dependency && dependencies.has(dependency)) {
+      if (state.get(dependency) === 1) {
+        for (let index = stack.lastIndexOf(dependency); index < stack.length; index++) cycles.add(stack[index]);
+      } else if (!state.has(dependency)) visit(dependency);
+    }
+    stack.pop();
+    state.set(id, 2);
+  };
+  for (const id of dependencies.keys()) if (!state.has(id)) visit(id);
+  return [...cycles];
 }
 
 /** Process one item per invocation; leases recover work after an interrupted Worker execution. */
 async function processOneAgentTask(env, actor = 'cron') {
   if (await isStopped(env)) return { status: 'paused', summary: 'Emergency stop is on' };
   const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const recoveredAt = now();
   const recovered = await env.DB.batch([
-    q(env, `UPDATE agent_work_queue SET status='queued',locked_at=NULL,claim_token=NULL,available_at=?,updated_at=?
-      WHERE status='running' AND locked_at < ? AND attempts < max_attempts`, now(), now(), staleBefore),
+    q(env, `UPDATE agent_work_queue SET status='queued',locked_at=NULL,claim_token=NULL,
+      available_at=strftime('%Y-%m-%dT%H:%M:%fZ', ?, '+' || CASE WHEN attempts<=1 THEN 60 WHEN attempts=2 THEN 120 WHEN attempts=3 THEN 240 WHEN attempts=4 THEN 480 WHEN attempts=5 THEN 960 ELSE 3600 END || ' seconds'),updated_at=?
+      WHERE status='running' AND locked_at < ? AND attempts < max_attempts`, recoveredAt, recoveredAt, staleBefore),
     q(env, `UPDATE agent_work_queue SET status='failed',locked_at=NULL,claim_token=NULL,last_error='Worker lease expired after final attempt',updated_at=?
       WHERE status='running' AND locked_at < ? AND attempts >= max_attempts`, now(), staleBefore),
     q(env, `UPDATE agent_work_queue SET status='skipped',last_error='A prerequisite specialist task did not complete',result_summary='Skipped because a prerequisite task failed or was skipped',updated_at=?
@@ -371,23 +447,41 @@ async function processOneAgentTask(env, actor = 'cron') {
     console.error('Stuck agent work was recovered after its lease expired');
     await recordOperationalAlert(env, 'queue_failure');
   }
-  const candidate = await one(env, `SELECT task.id,task.step_name,task.attempts,task.max_attempts FROM agent_work_queue task
+  const candidate = await one(env, `SELECT task.id,task.dedupe_key,task.step_name,task.attempts,task.max_attempts,
+      completion.status AS completed_status,completion.summary AS completed_summary
+    FROM agent_work_queue task LEFT JOIN agent_task_completions completion ON completion.dedupe_key=task.dedupe_key
     WHERE task.status='queued' AND task.available_at <= ?
-      AND (task.depends_on_id IS NULL OR EXISTS (SELECT 1 FROM agent_work_queue prerequisite WHERE prerequisite.id=task.depends_on_id
+      AND (completion.dedupe_key IS NOT NULL OR task.depends_on_id IS NULL OR EXISTS (SELECT 1 FROM agent_work_queue prerequisite WHERE prerequisite.id=task.depends_on_id
         AND (prerequisite.status='done' OR (prerequisite.status='skipped' AND prerequisite.last_error IS NULL))))
     ORDER BY task.created_at LIMIT 1`, now());
-  if (!candidate) return { status: 'idle', summary: 'No queued work is ready' };
+  if (!candidate) {
+    const cycles = dependencyCycles(await all(env, "SELECT id,depends_on_id FROM agent_work_queue WHERE status='queued' AND depends_on_id IS NOT NULL"));
+    if (cycles.length) {
+      await env.DB.batch([
+        ...cycles.map((id) => q(env, "UPDATE agent_work_queue SET status='failed',claim_token=NULL,last_error='Dependency cycle detected',result_summary='Dependency cycle detected',updated_at=? WHERE id=? AND status='queued'", now(), id)),
+        q(env, `UPDATE agent_work_queue SET status='skipped',last_error='A prerequisite specialist task did not complete',result_summary='Skipped because a prerequisite specialist task failed or was skipped',updated_at=?
+          WHERE status='queued' AND depends_on_id IN (SELECT id FROM agent_work_queue WHERE status='failed' OR (status='skipped' AND last_error IS NOT NULL))`, now()),
+      ]);
+      await recordOperationalAlert(env, 'queue_failure');
+      return { status: 'cycle_detected', summary: `Failed ${cycles.length} queued task(s) with dependency cycles` };
+    }
+    return { status: 'idle', summary: 'No queued work is ready' };
+  }
   const claimedAt = now();
   const claimToken = uid(); // Fences queue-state completion to this exact lease.
   const claim = await run(env, `UPDATE agent_work_queue SET status='running',attempts=attempts+1,locked_at=?,claim_token=?,updated_at=?
     WHERE id=? AND status='queued' AND available_at <= ?`, claimedAt, claimToken, claimedAt, candidate.id, claimedAt);
   if (!claim.meta.changes) return { status: 'busy', summary: 'Another invocation claimed the next task' };
   let result;
-  try {
-    result = await runStep(env, candidate.step_name, actor);
-  } catch (error) {
-    console.error('agent queue', candidate.step_name, error);
-    result = { step: candidate.step_name, status: 'failed', summary: 'Step failed unexpectedly' };
+  if (candidate.completed_status) {
+    result = { step: candidate.step_name, status: candidate.completed_status, summary: candidate.completed_summary, replayed: true };
+  } else {
+    try {
+      result = await runStep(env, candidate.step_name, actor, candidate.dedupe_key, true);
+    } catch (error) {
+      console.error('agent queue', candidate.step_name, error);
+      result = { step: candidate.step_name, status: 'failed', summary: 'Step failed unexpectedly' };
+    }
   }
   const finishedAt = now();
   if (result.status === 'done') {
@@ -416,7 +510,7 @@ export async function processAgentQueue(env, actor = 'cron', maxTasks = 1) {
   for (let i = 0; i < limit; i++) {
     const result = await processOneAgentTask(env, actor);
     results.push(result);
-    if (['paused', 'idle', 'busy'].includes(result.status)) break;
+    if (['paused', 'idle', 'busy', 'cycle_detected'].includes(result.status)) break;
   }
   if (limit === 1) return results[0];
   return {

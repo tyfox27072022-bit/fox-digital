@@ -1,6 +1,6 @@
 # Verification status
 
-Last checked: 15 December 2026, 01:46 UTC.
+Last checked: 15 December 2026, 02:35 UTC.
 
 ## Production
 
@@ -11,6 +11,14 @@ Last checked: 15 December 2026, 01:46 UTC.
 - Production homepage, dashboard shell, checkout page and hosting page return HTTP 200; `/api/health` returns 200. Unauthenticated owner-alert and Google Search Console POST requests return 401 as expected.
 - Cloudflare Workers Issues email notification is enabled for the account owner. The existing Workers request usage alert is enabled at 1,600 requests per 7 days. Neither alert blocks traffic or caps spending.
 - AI inference remains off: `AI_DAILY_LIMIT=0`, `ALLOW_CLOUDFLARE_AI=0`, `ALLOW_PAID_AI=0`, `EXTERNAL_AI_ENABLED=0`, and `ai_enabled=0`. No spending, live payments, advertisements or social posts were made.
+
+## Current review branches (not live)
+
+- PR #77 changes the public contact email in site configuration. It remains open and has not been merged or deployed.
+- PR #78 updates the release runbook. It remains an open draft and is documentation only.
+- PR #79 started with queue claim-token fencing. Its current follow-up also adds side-effect idempotency, build leases, retry backoff, dependency ordering/cycle handling, and migration `0026_agent_effect_idempotency.sql`. It remains a draft; its new commits must pass CI before review.
+- Production D1 is still at `0024_operational_alerts.sql`. Migrations `0025` and `0026` are pending in this branch only; no production migration or Worker deployment was performed.
+- Preview D1 is stale and not a safe migration target: it has only 10 migration records through `0020_accounting_refund_claims.sql` and lacks the current `agent_work_queue` schema. Preview verification is blocked until that environment is safely rebuilt/rebased without losing its data.
 
 ## Phases
 
@@ -37,8 +45,8 @@ Last checked: 15 December 2026, 01:46 UTC.
 
 ## Verification
 
-- `npm test`: 80 passed. `npm run build`: passed. `npm audit --audit-level=high`: zero vulnerabilities.
-- Wrangler deployment dry run passed. GitHub Windows, Ubuntu and Chromium browser CI passed on the latest merged site changes. PowerShell backup/restore scripts passed validation; isolated restore matched the expected 55 tables, 34 indexes, and migration/data counts.
+- `npm test`: 90 passed on the current review branch. `npm run build`: passed. `npm audit --audit-level=high`: zero vulnerabilities.
+- Wrangler deployment dry run passed. GitHub Windows, Ubuntu and Chromium browser CI passed on the latest merged site changes; the current PR #79 follow-up is awaiting its own CI run. PowerShell backup/restore scripts passed validation; isolated restore matched the expected 55 tables, 34 indexes, and migration/data counts.
 - Production homepage, dashboard, checkout, and hosting pages returned HTTP 200; health returned 200; unauthenticated owner alerts and Google Search Console API returned 401. D1 reports no migrations to apply.
 
 ## Remaining blockers

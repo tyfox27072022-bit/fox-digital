@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1 } from '../scripts/d1-shim.mjs';
-import { enqueueAgentSteps, processAgentQueue, agentQueueSnapshot, createDailyBusinessReport, STEPS, SCHEDULED_STEPS } from '../apps/api/src/agents.js';
+import { enqueueAgentSteps, processAgentQueue, agentQueueSnapshot, createDailyBusinessReport, draftInvoice, buildProject, STEPS, SCHEDULED_STEPS } from '../apps/api/src/agents.js';
 
 function envWithDb() {
   return { DB: createD1().migrate() };
@@ -73,6 +73,33 @@ test('specialist hand-offs wait for their prerequisite and skip when it fails', 
   assert.match(finalHandOffRow.last_error, /prerequisite/);
 });
 
+test('pipeline dependencies follow specialist order even when the requested steps are unordered or partial', async () => {
+  const env = envWithDb();
+  await enqueueAgentSteps(env, ['invoices', 'finance', 'qa', 'support', 'build', 'research'], '2026-12-10T06:00:00.000Z');
+  const { results } = await env.DB.prepare('SELECT id,step_name,depends_on_id FROM agent_work_queue').all();
+  const byName = Object.fromEntries(results.map((row) => [row.step_name, row]));
+  assert.equal(byName.research.depends_on_id, null);
+  assert.equal(byName.build.depends_on_id, byName.research.id);
+  assert.equal(byName.qa.depends_on_id, byName.build.id);
+  assert.equal(byName.invoices.depends_on_id, byName.qa.id);
+  assert.equal(byName.support.depends_on_id, null);
+  assert.equal(byName.finance.depends_on_id, null);
+});
+
+test('dependency cycles fail visibly instead of leaving queued work stuck forever', async () => {
+  const env = envWithDb();
+  await enqueueAgentSteps(env, ['finance', 'marketing'], '2026-12-10T06:00:00.000Z');
+  const ids = await env.DB.prepare('SELECT id FROM agent_work_queue ORDER BY step_name').all();
+  await env.DB.prepare('UPDATE agent_work_queue SET depends_on_id=? WHERE id=?').bind(ids.results[1].id, ids.results[0].id).run();
+  await env.DB.prepare('UPDATE agent_work_queue SET depends_on_id=? WHERE id=?').bind(ids.results[0].id, ids.results[1].id).run();
+
+  const result = await processAgentQueue(env, 'test');
+  assert.equal(result.status, 'cycle_detected');
+  const snapshot = await agentQueueSnapshot(env);
+  assert.equal(snapshot.counts.failed, 2);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM operational_alerts WHERE category='queue_failure' AND status='open'").first()).n, 1);
+});
+
 
 test('scheduled invoice specialist cannot issue invoices without owner approval', async () => {
   const env = envWithDb();
@@ -132,6 +159,12 @@ test('a stale worker cannot overwrite a task reclaimed by a newer worker', async
     await firstStartedPromise;
     await env.DB.prepare("UPDATE agent_work_queue SET locked_at='2000-01-01T00:00:00.000Z' WHERE step_name='finance'").run();
 
+    const recovered = await processAgentQueue(env, 'worker-b');
+    assert.equal(recovered.status, 'idle', 'expired leases wait through exponential backoff before retry');
+    const available = await env.DB.prepare('SELECT available_at FROM agent_work_queue WHERE step_name=\'finance\'').first();
+    assert.ok(Date.parse(available.available_at) > Date.now());
+    await env.DB.prepare("UPDATE agent_work_queue SET available_at='2000-01-01T00:00:00.000Z' WHERE step_name='finance'").run();
+
     const replacementWorker = await processAgentQueue(env, 'worker-b');
     assert.equal(replacementWorker.status, 'done');
     assert.equal(replacementWorker.summary, 'completed by replacement worker');
@@ -149,6 +182,109 @@ test('a stale worker cannot overwrite a task reclaimed by a newer worker', async
   } finally {
     STEPS.finance[1] = original;
   }
+});
+
+test('successful queue work replays its recorded result after the queue acknowledgement is lost', async () => {
+  const env = envWithDb();
+  await enqueueAgentSteps(env, ['finance'], '2026-12-10T06:00:00.000Z');
+  const original = STEPS.finance[1];
+  let calls = 0;
+  STEPS.finance[1] = async () => { calls++; return 'completed once'; };
+  try {
+    const first = await processAgentQueue(env, 'test');
+    assert.equal(first.status, 'done');
+    await env.DB.prepare("UPDATE agent_work_queue SET status='queued',available_at='2000-01-01T00:00:00.000Z',locked_at=NULL,claim_token=NULL WHERE step_name='finance'").run();
+    const replay = await processAgentQueue(env, 'test');
+    assert.equal(replay.status, 'done');
+    assert.equal(replay.replayed, true);
+    assert.equal(calls, 1);
+    assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM agent_task_completions').first()).n, 1);
+  } finally { STEPS.finance[1] = original; }
+});
+
+test('specialist retries use exponential backoff and stop at the configured attempt limit', async () => {
+  const env = envWithDb();
+  await enqueueAgentSteps(env, ['finance'], '2026-12-10T06:00:00.000Z');
+  const original = STEPS.finance[1];
+  STEPS.finance[1] = async () => { throw new Error('transient test failure'); };
+  try {
+    const first = await processAgentQueue(env, 'test');
+    assert.equal(first.status, 'failed');
+    let row = await env.DB.prepare('SELECT status,attempts,max_attempts,available_at FROM agent_work_queue').first();
+    assert.equal(row.status, 'queued');
+    assert.equal(row.attempts, 1);
+    assert.ok(Date.parse(row.available_at) - Date.now() >= 45_000);
+
+    for (let attempt = 2; attempt <= 3; attempt++) {
+      await env.DB.prepare("UPDATE agent_work_queue SET available_at='2000-01-01T00:00:00.000Z'").run();
+      await processAgentQueue(env, 'test');
+      row = await env.DB.prepare('SELECT status,attempts,max_attempts FROM agent_work_queue').first();
+      assert.equal(row.attempts, attempt);
+      assert.equal(row.status, attempt === 3 ? 'failed' : 'queued');
+    }
+    assert.equal((await processAgentQueue(env, 'test')).status, 'idle');
+  } finally { STEPS.finance[1] = original; }
+});
+
+test('research queue replays cannot create a second active quote for a lead', async () => {
+  const env = envWithDb();
+  await env.DB.prepare(`INSERT INTO leads (id,business_name,contact_name,email,service_type,intake,created_at,updated_at)
+    VALUES ('lead-idempotent','Test business','Sam','sam@example.com','website',?,datetime('now'),datetime('now'))`)
+    .bind(JSON.stringify({ goals: 'A website with information and contact enquiries', pages: 'Home, About, Contact', budget: '350-plus' })).run();
+  await Promise.all([STEPS.research[1](env), STEPS.research[1](env)]);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM quotes WHERE lead_id='lead-idempotent'").first()).n, 1);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM quotes WHERE agent_dedupe_key='research:lead-idempotent'").first()).n, 1);
+});
+
+test('concurrent project builds are fenced to one lease owner', async () => {
+  const env = envWithDb();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO leads (id,business_name,service_type,intake,created_at,updated_at) VALUES ('lead-build-lock','Test automation','automation','{}',datetime('now'),datetime('now'))"),
+    env.DB.prepare("INSERT INTO projects (id,lead_id,type,title,created_at,updated_at) VALUES ('project-build-lock','lead-build-lock','automation','Test automation',datetime('now'),datetime('now'))"),
+  ]);
+  const results = await Promise.allSettled([
+    buildProject(env, 'project-build-lock'),
+    buildProject(env, 'project-build-lock'),
+  ]);
+  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+  assert.equal(results.filter((result) => result.status === 'rejected' && result.reason.status === 409).length, 1);
+  const project = await env.DB.prepare("SELECT status,build_claim_token FROM projects WHERE id='project-build-lock'").first();
+  assert.equal(project.status, 'built');
+  assert.equal(project.build_claim_token, null);
+  assert.ok((await env.DB.prepare("SELECT COUNT(*) AS n FROM deliverables WHERE project_id='project-build-lock'").first()).n > 0);
+});
+
+test('support reply and marketing draft side effects are idempotent under concurrent retries', async () => {
+  const env = envWithDb();
+  await env.DB.prepare(`INSERT INTO leads (id,business_name,contact_name,service_type,intake,created_at,updated_at)
+    VALUES ('lead-support-idempotent','Test support business','Sam','website','{}',datetime('now'),datetime('now'))`).run();
+  await env.DB.prepare("INSERT INTO conversations (id,lead_id,subject,created_at) VALUES ('conversation-idempotent','lead-support-idempotent','Test support',datetime('now'))").run();
+  await Promise.all([STEPS.support[1](env), STEPS.support[1](env)]);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM messages WHERE agent_dedupe_key='support-reply:conversation-idempotent'").first()).n, 1);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM approvals WHERE type='external_message' AND ref_id='agent-support-conversation-idempotent'").first()).n, 1);
+
+  await Promise.all([STEPS.marketing[1](env, 'cron:test:marketing'), STEPS.marketing[1](env, 'cron:test:marketing')]);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM marketing_content WHERE agent_dedupe_key='content:post:cron:test:marketing'").first()).n, 1);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM marketing_assets WHERE content_id=(SELECT id FROM marketing_content WHERE agent_dedupe_key='content:post:cron:test:marketing')").first()).n, 1);
+});
+
+test('draft invoice and owner approval commit atomically and recover an older missing approval', async () => {
+  const env = envWithDb();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO leads (id,business_name,service_type,intake,created_at,updated_at) VALUES ('lead-invoice-once','Test invoice','website','{}',datetime('now'),datetime('now'))"),
+    env.DB.prepare("INSERT INTO quotes (id,lead_id,items,total,deposit,status,created_at,updated_at) VALUES ('quote-invoice-once','lead-invoice-once','[]',10000,5000,'accepted',datetime('now'),datetime('now'))"),
+    env.DB.prepare("INSERT INTO projects (id,lead_id,type,title,created_at,updated_at) VALUES ('project-invoice-once','lead-invoice-once','website','Test invoice',datetime('now'),datetime('now'))"),
+  ]);
+  const [first, concurrent] = await Promise.all([
+    draftInvoice(env, 'project-invoice-once', 'deposit'),
+    draftInvoice(env, 'project-invoice-once', 'deposit'),
+  ]);
+  assert.equal([first, concurrent].filter(Boolean).length, 1);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM invoices WHERE project_id='project-invoice-once' AND kind='deposit'").first()).n, 1);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM approvals WHERE type='issue_invoice'").first()).n, 1);
+  await env.DB.prepare("DELETE FROM approvals WHERE type='issue_invoice'").run();
+  assert.equal(await draftInvoice(env, 'project-invoice-once', 'deposit'), null);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM approvals WHERE type='issue_invoice'").first()).n, 1);
 });
 
 test('claim-token migration enforces uniqueness while allowing unclaimed rows', async () => {
