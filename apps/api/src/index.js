@@ -13,6 +13,7 @@ import { domainRecord, verifyDomain } from './domains.js';
 import { handleStripeWebhook, retryCheckoutFulfilment } from './stripe.js';
 import { createEmbeddedCheckout, getCheckoutOrder } from './checkout.js';
 import { getPublicHostingSite, createHostingCheckout, createHostingPortal, normalizeCustomDomain, expireHostingGrace } from './hosting.js';
+import { marketingOverview, createCampaign, updateCampaignStatus, scheduleContent, markMarketingPosted, recordMarketingMetrics, createWeeklyMarketingReport, processDueMarketing, startGoogleOAuth, completeGoogleOAuth, disconnectGoogle } from './marketing.js';
 
 const routes = [];
 const route = (method, path, handler, { open = false } = {}) =>
@@ -377,6 +378,11 @@ const LISTS = {
   payments: 'SELECT p.*, i.number FROM payments p JOIN invoices i ON i.id=p.invoice_id ORDER BY p.created_at DESC',
   expenses: 'SELECT * FROM expenses ORDER BY created_at DESC',
   marketing: 'SELECT * FROM marketing_content ORDER BY created_at DESC',
+  marketing_campaigns: 'SELECT * FROM marketing_campaigns ORDER BY updated_at DESC',
+  marketing_publications: 'SELECT * FROM marketing_publications ORDER BY scheduled_at DESC',
+  marketing_metrics: 'SELECT * FROM marketing_metrics ORDER BY metric_date DESC,created_at DESC',
+  marketing_reports: 'SELECT * FROM marketing_reports ORDER BY period_end DESC',
+  marketing_insights: 'SELECT * FROM marketing_insights ORDER BY created_at DESC',
   approvals: "SELECT * FROM approvals ORDER BY (status='pending') DESC, created_at DESC",
   messages: 'SELECT m.*, l.business_name, l.email FROM messages m JOIN conversations c ON c.id=m.conversation_id JOIN leads l ON l.id=c.lead_id ORDER BY m.created_at DESC',
   tasks: 'SELECT * FROM agent_tasks ORDER BY created_at DESC',
@@ -749,12 +755,23 @@ route('POST', '/api/expenses', async ({ env, body }) => {
 });
 
 // ---------------- marketing, approvals, agents, settings ----------------
-route('POST', '/api/marketing/:id/posted', async ({ env, params }) => {
-  const r = await run(env, "UPDATE marketing_content SET status='posted', posted_at=? WHERE id=? AND status='approved'", now(), params.id);
-  if (!r.meta.changes) fail(409, 'Approve the content before marking it posted');
-  await audit(env, 'owner', 'marketing.posted', params.id);
+route('GET', '/api/marketing/overview', async ({ env }) => marketingOverview(env));
+route('POST', '/api/marketing/connections/google/start', async ({ env, body, user }) => startGoogleOAuth(env, user, body.purpose));
+route('GET', '/api/marketing/connections/google/callback', async ({ env, url }) => completeGoogleOAuth(env, url), { open: true });
+route('POST', '/api/marketing/connections/google/disconnect', async ({ env, user }) => disconnectGoogle(env, user.email || 'owner'));
+route('POST', '/api/marketing/campaigns', async ({ env, body }) => createCampaign(env, body));
+route('POST', '/api/marketing/campaigns/:id/status', async ({ env, params, body }) => updateCampaignStatus(env, params.id, body));
+route('POST', '/api/marketing/:id/schedule', async ({ env, params, body }) => scheduleContent(env, params.id, body));
+route('POST', '/api/marketing/:id/metrics', async ({ env, params, body }) => recordMarketingMetrics(env, { ...body, contentId: params.id }));
+route('POST', '/api/marketing/:id/posted', async ({ env, params, body }) => markMarketingPosted(env, params.id, body));
+route('POST', '/api/marketing/:id/cancel', async ({ env, params }) => {
+  const r = await run(env, "UPDATE marketing_publications SET status='cancelled',updated_at=? WHERE content_id=? AND status IN ('scheduled','manual_required')", now(), params.id);
+  if (!r.meta.changes) fail(409, 'No scheduled publication can be cancelled');
+  await env.DB.batch([q(env, 'UPDATE marketing_content SET scheduled_at=NULL WHERE id=?', params.id), auditStmt(env, 'owner', 'marketing.publication.cancelled', params.id)]);
   return { ok: true };
 });
+route('POST', '/api/marketing/metrics', async ({ env, body }) => recordMarketingMetrics(env, body));
+route('POST', '/api/marketing/report', async ({ env }) => createWeeklyMarketingReport(env));
 route('POST', '/api/approvals/:id', async ({ env, params, body }) => {
   if (typeof body.approve !== 'boolean') fail(400, 'approve must be true or false');
   await decide(env, params.id, body.approve, body);
@@ -951,7 +968,9 @@ export default {
     ctx.waitUntil((async () => {
       await expireHostingGrace(env);
       await retryCheckoutFulfilment(env, ctx);
+      await processDueMarketing(env, 'cron');
       const scheduledAt = new Date(event.scheduledTime).toISOString();
+      if (!await L.isStopped(env) && new Date(scheduledAt).getUTCDay() === 1 && new Date(scheduledAt).getUTCHours() === 6 && new Date(scheduledAt).getUTCMinutes() === 0) await createWeeklyMarketingReport(env);
       const minute = new Date(event.scheduledTime).getUTCMinutes();
       if (minute === 0) await enqueueAgentSteps(env, SCHEDULED_STEPS, scheduledAt);
       await processAgentQueue(env, 'cron');

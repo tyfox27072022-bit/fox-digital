@@ -5,6 +5,7 @@ import { q, all, one, run, uid, now, addDays, auditStmt, approvalStmt, getSettin
 import { build, qaCheck, projectType, websiteSections } from './builders.js';
 import { projectFiles, snapshotStmts } from './versions.js';
 import { websiteCopy, personalNote, adWording } from './ai.js';
+import { buildPromoSvg } from './marketing.js';
 
 export const parseLead = (r) => r && { ...r, intake: JSON.parse(r.intake || '{}') };
 
@@ -224,6 +225,7 @@ async function contentStep(env, agent, channels, kind) {
   const id = uid();
   await env.DB.batch([
     q(env, 'INSERT INTO marketing_content (id, channel, kind, title, body, created_at) VALUES (?,?,?,?,?,?)', id, channel, kind, ad.title, ad.body, now()),
+    q(env, 'INSERT INTO marketing_assets (id,content_id,media_type,svg_content,created_at) VALUES (?,?,?, ?,?)', uid(), id, 'image/svg+xml', buildPromoSvg(ad.title, ad.body), now()),
     approvalStmt(env, 'publish_content', id, `Publish ${kind}: ${ad.title}`),
   ]);
   return `Drafted 1 ${kind} for ${CHANNELS[channel]}`;

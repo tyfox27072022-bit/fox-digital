@@ -232,10 +232,71 @@ async function projectPage(o, id) {
 }
 
 async function marketing() {
-  const rows = await list('marketing');
-  return [h('p', { class: 'muted' }, 'Drafts only. Approve, then post from your own account and mark as posted. Free placements only; follow each community’s rules.'),
-    h('div', { class: 'row' }, act('Draft a post', () => api('/api/cycle/marketing', {})), act('Draft an ad', () => api('/api/cycle/ads', {}))),
-    rows.map((m) => h('div', { class: 'card', style: 'margin-top:.7rem' }, h('div', { class: 'row' }, h('strong', {}, m.title), pill(m.status)), h('pre', {}, m.body), h('div', { class: 'row' }, act('Copy', () => copy(m.body), { refresh: false, cls: 'ghost' }), m.status === 'approved' && act('Mark posted', () => api(`/api/marketing/${m.id}/posted`, {})))))];
+  const data = await api('/api/marketing/overview');
+  const providers = data.platforms.map((p) => [p.id, p.name]);
+  const campaignOptions = [['', 'No campaign'], ...data.campaigns.map((c) => [c.id, c.name])];
+  const performance = data.metrics;
+  const campaignForm = form([
+    field('Campaign name', 'name', { required: true }),
+    field('Organic platform', 'channel', { options: providers, required: true }),
+    field('Objective', 'objective', { type: 'textarea', required: true }),
+    field('Start date', 'startsAt', { type: 'date' }), field('End date', 'endsAt', { type: 'date' }),
+  ], 'Create £0 campaign', async (v) => { await api('/api/marketing/campaigns', v); await render(); });
+  const metricForm = form([
+    field('Platform', 'provider', { options: providers, required: true }),
+    field('Metric date', 'date', { type: 'date', required: true }),
+    field('Impressions', 'impressions', { type: 'number' }), field('Clicks', 'clicks', { type: 'number' }),
+    field('Leads', 'leads', { type: 'number' }), field('Conversions', 'conversions', { type: 'number' }),
+    field('Spend (must be £0)', 'spendPence', { type: 'number', value: '0' }),
+  ], 'Record verified results', async (v) => { await api('/api/marketing/metrics', v); await render(); });
+  return [
+    h('p', { class: 'muted' }, 'Organic marketing workspace. Drafts require owner approval. Scheduled posts without a verified official API connection appear as manual tasks. Paid ads, paid AI and spend are disabled.'),
+    h('div', { class: 'cards' }, stat('Active campaigns', data.campaigns.filter((c) => c.status === 'active').length), stat('Scheduled / manual posts', data.publications.filter((p) => ['scheduled', 'manual_required'].includes(p.status)).length), stat('Published posts', data.content.filter((c) => c.status === 'posted').length), stat('Impressions', performance.impressions), stat('Clicks', performance.clicks), stat('Leads', performance.leads), stat('Conversions', performance.conversions), stat('Marketing spend', money(performance.spend_pence))),
+    h('h3', {}, 'Platform connections'),
+    h('p', { class: 'muted' }, 'OAuth credentials are never collected in this dashboard. Google OAuth is prepared for read-only Analytics/Search Console access and Business Profile access; API verification is still required. Store app secrets in Cloudflare Worker secrets, never in this dashboard or D1.'),
+    h('div', { class: 'row' },
+      act('Connect Google analytics and Search Console', async () => { const out = await api('/api/marketing/connections/google/start', { purpose: 'read_only' }); location.assign(out.authorizationUrl); return false; }, { refresh: false }),
+      act('Connect Google Business Profile', async () => { const out = await api('/api/marketing/connections/google/start', { purpose: 'business_profile' }); location.assign(out.authorizationUrl); return false; }, { refresh: false }),
+      act('Disconnect Google', async () => { if (!confirm('Remove Google tokens from Fox Digital and revoke this connection?')) return false; const out = await api('/api/marketing/connections/google/disconnect', {}); toast(out.revoked ? 'Google disconnected and token revoked.' : 'Local token removed. Check the Google account security page to confirm revocation.'); }, { cls: 'ghost' }),
+    ),
+    table([['Platform', (p) => p.name], ['API', (p) => p.api], ['Status', (p) => pill(p.status)], ['What connection requires', (p) => p.connection], ['Automatic publishing', (p) => p.canPublishAutomatically ? 'Available' : 'Not available']], data.platforms),
+    h('h3', {}, 'Campaign calendar'), campaignForm,
+    table([['Campaign', (c) => c.name], ['Platform', (c) => data.platforms.find((p) => p.id === c.channel)?.name || c.channel], ['Objective', (c) => c.objective], ['Dates', (c) => `${c.starts_at || 'No start'} – ${c.ends_at || 'No end'}`], ['Status', (c) => pill(c.status)], ['', (c) => c.status === 'planned' && c.channel !== 'google_ads' && act('Activate (organic only)', () => api(`/api/marketing/campaigns/${c.id}/status`, { status: 'active' }), { cls: 'ghost' })]], data.campaigns, 'No campaigns yet.'),
+    h('div', { class: 'row' }, act('Draft daily organic post', () => api('/api/cycle/marketing', {})), act('Prepare ad copy (does not activate ads)', () => api('/api/cycle/ads', {})), act('Create weekly report', () => api('/api/marketing/report', {}))),
+    h('h3', {}, 'Content calendar and review'),
+    ...data.content.map((m) => {
+      const publication = data.publications.find((p) => p.content_id === m.id);
+      const asset = data.assets.find((a) => a.content_id === m.id);
+      const imageHref = asset ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(asset.svg_content)}` : '';
+      return h('div', { class: 'card', style: 'margin-top:.7rem' },
+        h('div', { class: 'row' }, h('strong', {}, m.title), pill(m.status), publication && pill(publication.status),
+          h('span', { class: 'muted' }, ` · ${data.platforms.find((p) => p.id === m.channel)?.name || m.channel} · ${when(m.scheduled_at || m.created_at)}`)),
+        asset && h('div', {}, h('img', { src: imageHref, alt: `Fox Digital promotional image: ${m.title}`, style: 'display:block;width:min(100%,320px);aspect-ratio:1;object-fit:contain;border:1px solid #303832;margin:12px 0' }), h('a', { href: imageHref, download: `fox-digital-${m.id}.svg` }, 'Download promotional image (SVG)')),
+        h('pre', {}, m.body),
+        m.published_url && h('p', {}, h('a', { href: m.published_url, target: '_blank', rel: 'noopener noreferrer' }, 'Open published post')),
+        h('div', { class: 'row' },
+          act('Copy', () => copy(m.body), { refresh: false, cls: 'ghost' }),
+          m.status === 'approved' && (!publication || ['cancelled', 'failed'].includes(publication.status)) && form([
+            field('Schedule time', 'scheduledAt', { type: 'datetime-local', required: true }),
+            field('Platform', 'provider', { options: providers, value: m.channel, required: true }),
+            field('Campaign', 'campaignId', { options: campaignOptions }),
+          ], 'Schedule approved post', async (v) => { await api(`/api/marketing/${m.id}/schedule`, v); await render(); }),
+          publication?.status === 'manual_required' && h('span', { class: 'muted' }, 'Due for manual posting: use Copy, publish in the platform account, then record the post URL.'),
+          publication?.status === 'manual_required' && form([field('Published post URL (https)', 'url', { type: 'url' })], 'Record as published', async (v) => { await api(`/api/marketing/${m.id}/posted`, v); await render(); }),
+          publication && ['scheduled', 'manual_required'].includes(publication.status) && act('Cancel schedule', () => api(`/api/marketing/${m.id}/cancel`, {}), { cls: 'ghost' }),
+          m.status === 'approved' && !publication && act('Mark manually posted', () => api(`/api/marketing/${m.id}/posted`, {}), { cls: 'ghost' }),
+        ),
+        h('details', {}, h('summary', {}, 'Record post performance'), form([
+          field('Impressions', 'impressions', { type: 'number' }), field('Clicks', 'clicks', { type: 'number' }),
+          field('Leads', 'leads', { type: 'number' }), field('Conversions', 'conversions', { type: 'number' }),
+          field('Date', 'date', { type: 'date', required: true }),
+        ], 'Save £0 organic metrics', async (v) => { await api(`/api/marketing/${m.id}/metrics`, { ...v, provider: m.channel, spendPence: 0 }); await render(); })),
+      );
+    }),
+    h('h3', {}, 'Verified performance data'), metricForm,
+    h('h3', {}, 'Weekly reports'),
+    data.reports.map((row) => { let report; try { report = JSON.parse(row.report_json); } catch { report = {}; } return h('details', {}, h('summary', {}, `${row.period_start} – ${row.period_end}`), h('p', {}, `${report.postsPublished || 0} published · ${report.metrics?.impressions || 0} impressions · ${report.metrics?.clicks || 0} clicks · ${report.metrics?.leads || 0} leads · ${report.metrics?.conversions || 0} conversions · £0 spend`), (report.conclusions || []).map((item) => h('p', { class: 'muted' }, item)), report.channelPerformance?.map((item) => h('p', {}, `${item.provider}: ${item.impressions || 0} impressions · ${item.clicks || 0} clicks · ${item.leads || 0} leads · ${item.conversions || 0} conversions`)), report.inboundEnquiriesByServiceAndSource?.map((item) => h('p', {}, `${item.enquiries} inbound enquiries · ${item.service_type} · ${item.source}`)), (report.nextSteps || []).map((item) => h('p', {}, item))); }),
+  ];
 }
 
 async function support() {
