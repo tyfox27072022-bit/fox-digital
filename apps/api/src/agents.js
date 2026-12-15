@@ -453,9 +453,9 @@ async function processOneAgentTask(env, actor = 'cron') {
   const recovered = await env.DB.batch([
     q(env, `UPDATE agent_work_queue SET status='queued',locked_at=NULL,claim_token=NULL,
       available_at=strftime('%Y-%m-%dT%H:%M:%fZ', ?, '+' || CASE WHEN attempts<=1 THEN 60 WHEN attempts=2 THEN 120 WHEN attempts=3 THEN 240 WHEN attempts=4 THEN 480 WHEN attempts=5 THEN 960 ELSE 3600 END || ' seconds'),updated_at=?
-      WHERE status='running' AND locked_at < ? AND attempts < max_attempts`, recoveredAt, recoveredAt, staleBefore),
+      WHERE status='running' AND (locked_at IS NULL OR locked_at < ?) AND attempts < max_attempts`, recoveredAt, recoveredAt, staleBefore),
     q(env, `UPDATE agent_work_queue SET status='failed',locked_at=NULL,claim_token=NULL,last_error='Worker lease expired after final attempt',updated_at=?
-      WHERE status='running' AND locked_at < ? AND attempts >= max_attempts`, now(), staleBefore),
+      WHERE status='running' AND (locked_at IS NULL OR locked_at < ?) AND attempts >= max_attempts`, now(), staleBefore),
     q(env, `UPDATE agent_work_queue SET status='skipped',last_error='A prerequisite specialist task did not complete',result_summary='Skipped because a prerequisite task failed or was skipped',updated_at=?
       WHERE status='queued' AND depends_on_id IN (SELECT id FROM agent_work_queue WHERE status='failed' OR (status='skipped' AND last_error IS NOT NULL))`, now()),
   ]);
