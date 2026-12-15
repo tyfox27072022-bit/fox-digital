@@ -14,6 +14,7 @@ import { handleStripeWebhook, retryCheckoutFulfilment } from './stripe.js';
 import { createEmbeddedCheckout, getCheckoutOrder } from './checkout.js';
 import { getPublicHostingSite, createHostingCheckout, createHostingPortal, normalizeCustomDomain, expireHostingGrace } from './hosting.js';
 import { marketingOverview, createCampaign, updateCampaignStatus, scheduleContent, markMarketingPosted, recordMarketingMetrics, createWeeklyMarketingReport, processDueMarketing, startGoogleOAuth, completeGoogleOAuth, disconnectGoogle, readGoogleSearchConsole, readGoogleAnalytics } from './marketing.js';
+import { recordOperationalAlert, listOperationalAlerts, resolveOperationalAlert } from './ops-alerts.js';
 
 const routes = [];
 const route = (method, path, handler, { open = false } = {}) =>
@@ -298,6 +299,10 @@ async function enforceAuthRateLimit(env, request, identity, limit = 10) {
     keys.map((key) => one(env, "SELECT hits FROM auth_rate_limits WHERE key_hash=? AND window_start=?", key, windowStart))
   );
   if (counts.some((row) => Number(row?.hits || 0) > limit)) {
+    if (counts.some((row) => Number(row?.hits || 0) === limit + 1)) {
+      console.error('Repeated authentication rate limit reached');
+      await recordOperationalAlert(env, 'auth_anomaly');
+    }
     fail(429, "Too many sign-in attempts. Wait 15 minutes before trying again.");
   }
 }
@@ -342,6 +347,10 @@ route('POST', '/api/auth/login', async ({ env, body, request }) => {
       q(env, 'UPDATE users SET failed_logins = failed_logins + 1, locked_until = CASE WHEN failed_logins >= 4 THEN ? ELSE locked_until END WHERE id=?', addDays(15 / 1440), user.id),
       auditStmt(env, 'public', 'auth.login_failed'),
     ]);
+    if (Number(user.failed_logins || 0) === 4) {
+      console.error('Repeated owner sign-in failures reached the account lockout threshold');
+      await recordOperationalAlert(env, 'auth_anomaly');
+    }
     bad();
   }
   await env.DB.batch([q(env, 'UPDATE users SET failed_logins=0, locked_until=NULL WHERE id=?', user.id), auditStmt(env, 'owner', 'auth.login')]);
@@ -801,6 +810,11 @@ route('GET', '/api/agent-queue', async ({ env }) => agentQueueSnapshot(env));
 route('POST', '/api/agent-queue/process', async ({ env }) => processAgentQueue(env, 'owner'));
 route('GET', '/api/business-reports', async ({ env }) => ({ reports: await all(env, 'SELECT report_date,report_json,created_at FROM daily_business_reports ORDER BY report_date DESC LIMIT 30') }));
 route('POST', '/api/business-reports/daily', async ({ env }) => createDailyBusinessReport(env));
+route('GET', '/api/operational-alerts', async ({ env }) => listOperationalAlerts(env));
+route('POST', '/api/operational-alerts/:id/resolve', async ({ env, params }) => {
+  if (!await resolveOperationalAlert(env, params.id)) fail(404, 'That operational alert is already resolved or unavailable');
+  return { ok: true };
+});
 
 route('POST', '/api/emergency-stop', async ({ env, body }) => {
   const on = body.on === true;
@@ -963,24 +977,36 @@ export default {
       if (ctx.legacyBearer && !url.pathname.startsWith('/api/auth/')) response = appendAuthCookie(response, request.headers.get('authorization').slice(7));
       return withSecurityHeaders(response, request);
     } catch (e) {
+      if (e instanceof L.HttpError && /^\/api\/marketing\/google\//.test(requestUrl.pathname) && e.status >= 403) {
+        console.error('Google integration check failed');
+        await recordOperationalAlert(env, 'integration_failure');
+      }
       if (e instanceof L.HttpError) return withSecurityHeaders(json({ error: e.message }, e.status), request);
       console.error(e);
+      const detail = String(e?.message || '');
+      await recordOperationalAlert(env, /database|sqlite|D1|SQLITE/i.test(detail) ? 'database_error' : 'api_error');
       return withSecurityHeaders(json({ error: 'Something went wrong' }, 500), request); // never leak internals
     }
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
-      await expireHostingGrace(env);
-      await retryCheckoutFulfilment(env, ctx);
-      await processDueMarketing(env, 'cron');
-      const scheduledAt = new Date(event.scheduledTime).toISOString();
-      const scheduleDate = new Date(scheduledAt);
-      if (!await L.isStopped(env) && scheduleDate.getUTCDay() === 1 && scheduleDate.getUTCHours() === 6 && scheduleDate.getUTCMinutes() === 0) await createWeeklyMarketingReport(env);
-      const minute = new Date(event.scheduledTime).getUTCMinutes();
-      if (minute === 0) await enqueueAgentSteps(env, SCHEDULED_STEPS, scheduledAt);
-      await processAgentQueue(env, 'cron');
-      // Daily aggregates run after the finance queue slot, avoiding the lead-research query peak at :00.
-      if (!await L.isStopped(env) && scheduleDate.getUTCHours() === 6 && minute === 27) await createDailyBusinessReport(env, scheduledAt.slice(0, 10));
+      try {
+        await expireHostingGrace(env);
+        await retryCheckoutFulfilment(env, ctx);
+        await processDueMarketing(env, 'cron');
+        const scheduledAt = new Date(event.scheduledTime).toISOString();
+        const scheduleDate = new Date(scheduledAt);
+        if (!await L.isStopped(env) && scheduleDate.getUTCDay() === 1 && scheduleDate.getUTCHours() === 6 && scheduleDate.getUTCMinutes() === 0) await createWeeklyMarketingReport(env);
+        const minute = new Date(event.scheduledTime).getUTCMinutes();
+        if (minute === 0) await enqueueAgentSteps(env, SCHEDULED_STEPS, scheduledAt);
+        await processAgentQueue(env, 'cron');
+        // Daily aggregates run after the finance queue slot, avoiding the lead-research query peak at :00.
+        if (!await L.isStopped(env) && scheduleDate.getUTCHours() === 6 && minute === 27) await createDailyBusinessReport(env, scheduledAt.slice(0, 10));
+      } catch (error) {
+        console.error('Scheduled business job failed', error);
+        await recordOperationalAlert(env, 'scheduled_job');
+        throw error;
+      }
     })());
   },
 };

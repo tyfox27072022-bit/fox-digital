@@ -6,6 +6,7 @@ import { build, qaCheck, projectType, websiteSections } from './builders.js';
 import { projectFiles, snapshotStmts } from './versions.js';
 import { websiteCopy, personalNote, adWording } from './ai.js';
 import { buildPromoSvg } from './marketing.js';
+import { recordOperationalAlert } from './ops-alerts.js';
 
 export const parseLead = (r) => r && { ...r, intake: JSON.parse(r.intake || '{}') };
 
@@ -327,6 +328,7 @@ export async function runStep(env, name, actor = 'cron') {
     q(env, 'UPDATE agents SET last_run_at=?, last_result=? WHERE code=?', now(), summary, agent),
     auditStmt(env, actor, `agent.${name}.${status}`, summary),
   ]);
+  if (status === 'failed') await recordOperationalAlert(env, 'queue_failure');
   return { step: name, status, summary };
 }
 
@@ -357,7 +359,7 @@ export async function enqueueAgentSteps(env, names, scheduledAt) {
 async function processOneAgentTask(env, actor = 'cron') {
   if (await isStopped(env)) return { status: 'paused', summary: 'Emergency stop is on' };
   const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
-  await env.DB.batch([
+  const recovered = await env.DB.batch([
     q(env, `UPDATE agent_work_queue SET status='queued',locked_at=NULL,available_at=?,updated_at=?
       WHERE status='running' AND locked_at < ? AND attempts < max_attempts`, now(), now(), staleBefore),
     q(env, `UPDATE agent_work_queue SET status='failed',locked_at=NULL,last_error='Worker lease expired after final attempt',updated_at=?
@@ -365,6 +367,10 @@ async function processOneAgentTask(env, actor = 'cron') {
     q(env, `UPDATE agent_work_queue SET status='skipped',last_error='A prerequisite specialist task did not complete',result_summary='Skipped because a prerequisite task failed or was skipped',updated_at=?
       WHERE status='queued' AND depends_on_id IN (SELECT id FROM agent_work_queue WHERE status='failed' OR (status='skipped' AND last_error IS NOT NULL))`, now()),
   ]);
+  if ((Number(recovered?.[0]?.meta?.changes || 0) + Number(recovered?.[1]?.meta?.changes || 0)) > 0) {
+    console.error('Stuck agent work was recovered after its lease expired');
+    await recordOperationalAlert(env, 'queue_failure');
+  }
   const candidate = await one(env, `SELECT task.id,task.step_name,task.attempts,task.max_attempts FROM agent_work_queue task
     WHERE task.status='queued' AND task.available_at <= ?
       AND (task.depends_on_id IS NULL OR EXISTS (SELECT 1 FROM agent_work_queue prerequisite WHERE prerequisite.id=task.depends_on_id
@@ -394,6 +400,8 @@ async function processOneAgentTask(env, actor = 'cron') {
     const retryAt = new Date(Date.now() + delaySeconds * 1000).toISOString();
     await run(env, `UPDATE agent_work_queue SET status=?,locked_at=NULL,available_at=?,last_error=?,result_summary=?,updated_at=? WHERE id=? AND status='running'`,
       exhausted ? 'failed' : 'queued', retryAt, result.summary, result.summary, finishedAt, candidate.id);
+    console.error(exhausted ? 'Agent queue task exhausted its retries' : 'Agent queue task failed and will retry');
+    await recordOperationalAlert(env, 'queue_failure');
   }
   return { ...result, queueId: candidate.id, attempt: Number(candidate.attempts) + 1 };
 }

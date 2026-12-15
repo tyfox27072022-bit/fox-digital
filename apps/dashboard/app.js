@@ -394,7 +394,11 @@ async function settings(o) {
     form(Object.entries(LABELS).map(([k, l]) => field(l, k, { value: o.settings[k], type: k === 'business_address' ? 'textarea' : 'text' })), 'Request change', async (v) => { await api('/api/settings', { changes: v }); toast('Added to Approvals'); await render(); })];
 }
 async function security(o) {
+  const ops = await api('/api/operational-alerts');
   return [h('div', { class: 'card' }, h('p', {}, o.stopped ? 'Emergency stop is ON. Autonomous actions and approvals are paused.' : 'Autonomous actions are running.'), act(o.stopped ? 'Turn emergency stop off' : 'EMERGENCY STOP', async () => { if (o.stopped && !confirm('Resume autonomous actions?')) return false; await api('/api/emergency-stop', { on: !o.stopped }); }, { cls: o.stopped ? '' : 'danger' })),
+    h('h3', {}, `Operational alerts · ${ops.counts?.open || 0} open`),
+    ops.alerts.length ? table([['Category', (a) => a.category.replace(/_/g, ' ')], ['Issue', (a) => a.summary], ['Occurrences', (a) => a.occurrences], ['Last seen', (a) => when(a.last_seen)], ['Status', (a) => pill(a.status)], ['', (a) => a.status === 'open' && act('Resolve', () => api(`/api/operational-alerts/${a.id}/resolve`, {}), { cls: 'ghost' })]], ops.alerts, 'No operational alerts.') : h('p', { class: 'muted' }, 'No operational alerts recorded.'),
+    h('p', { class: 'muted' }, 'Cloudflare Workers Issues emails the account owner when a real-time Worker issue is detected. This log adds application-level sign-in, integration, database, scheduled-job and task failures; review Cloudflare Issues and logs for technical detail.'),
     h('h3', {}, 'Change password'), form([field('Current password', 'current', { type: 'password', required: true }), field('New password (12+ characters)', 'next', { type: 'password', required: true })], 'Change and sign out', async (v) => { await api('/api/auth/password', v); store.set(null); render(); }),
     h('h3', {}, 'Session'), act('Sign out', async () => { await api('/api/auth/logout', {}); store.set(null); }, { cls: 'ghost' })];
 }
