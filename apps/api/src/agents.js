@@ -119,8 +119,13 @@ export async function buildProject(env, projectId, { overwrite = false } = {}) {
   claimToken, claimedAt, projectId, staleBefore);
   if (!claim.meta.changes) fail(409, 'Another build currently owns this project. Retry after it finishes.');
   try {
+    // Re-read after acquiring the lease: the initial project row may have been
+    // selected before another build completed, so its status is not authoritative.
+    const current = await one(env, 'SELECT status FROM projects WHERE id=? AND build_claim_token=?', projectId, claimToken);
+    if (!current) fail(409, 'Project build lease expired before work began.');
+    if (current.status === 'delivered') fail(409, 'Delivered projects cannot be rebuilt');
     const previous = await projectFiles(env, projectId);
-    if (previous.length && row.project_status !== 'draft' && !overwrite) {
+    if (previous.length && current.status !== 'draft' && !overwrite) {
       fail(409, 'This project already has generated or edited files. Confirm overwrite explicitly to replace them.');
     }
     const lead = parseLead(row);
