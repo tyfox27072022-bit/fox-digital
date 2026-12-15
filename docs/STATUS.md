@@ -64,3 +64,12 @@ Last checked: 15 December 2026, 19:12 UTC.
 3. Complete Google Business Profile project approval and verify profile eligibility.
 4. Complete owner account recovery verification and run Stripe test-mode checkout/webhooks when test-mode access is available.
 5. Move the encrypted D1 backup off-device and automate a retention schedule if off-device recovery is required; current local snapshots are manually created and retained.
+
+
+## Latest verification — 15 December 2026, 19:30 UTC
+
+- PR #79 head `89d1cab6ad9c21b6f2e520b144a67139ce503d3a` passed GitHub Actions run `49625808149`: Ubuntu, Windows, and Chromium browser jobs all completed successfully. The PR remains open, draft, and unmerged.
+- The latest code change fixes invoice-number collisions for project IDs sharing the same eight-character prefix by incorporating the full project ID, and adds a regression test verifying both invoices and their approval records.
+- Cloudflare's GitHub integration reports that this exact PR head deployed to its isolated preview Worker at `https://1afead91-fox-digital.quinnlanfox20.workers.dev`. This is a preview only; it is not the production Worker or public Pages URL.
+- This verifies automated tests and preview deployment, not production data or live customer workflows. Production D1 remains at migration `0024_operational_alerts.sql`; migrations `0025` and `0026` are still pending review-branch changes.
+- No PR was merged, no production migration or deployment was performed, no D1 data was changed, and paid AI, payment processing, spending, and external publishing remain disabled or approval-gated. The public Pages URL remains `https://foxdigital.pages.dev`.
