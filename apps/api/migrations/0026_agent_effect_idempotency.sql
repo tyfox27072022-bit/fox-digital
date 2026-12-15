@@ -2,7 +2,6 @@
 -- has written its result but before the queue row is acknowledged.
 ALTER TABLE quotes ADD COLUMN agent_dedupe_key TEXT;
 CREATE UNIQUE INDEX idx_quotes_agent_dedupe ON quotes(agent_dedupe_key) WHERE agent_dedupe_key IS NOT NULL;
-CREATE UNIQUE INDEX idx_quotes_one_open_per_lead ON quotes(lead_id) WHERE status IN ('draft','sent');
 
 ALTER TABLE messages ADD COLUMN agent_dedupe_key TEXT;
 CREATE UNIQUE INDEX idx_messages_agent_dedupe ON messages(agent_dedupe_key) WHERE agent_dedupe_key IS NOT NULL;
