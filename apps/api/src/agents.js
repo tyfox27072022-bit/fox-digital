@@ -380,7 +380,7 @@ async function processOneAgentTask(env, actor = 'cron') {
   const claimedAt = now();
   const claimToken = uid(); // Fences queue-state completion to this exact lease.
   const claim = await run(env, `UPDATE agent_work_queue SET status='running',attempts=attempts+1,locked_at=?,claim_token=?,updated_at=?
-    WHERE id=? AND status='queued' AND available_at <= ?`, claimedAt, claimToken, claimedAt, claimedAt, candidate.id, claimedAt);
+    WHERE id=? AND status='queued' AND available_at <= ?`, claimedAt, claimToken, claimedAt, candidate.id, claimedAt);
   if (!claim.meta.changes) return { status: 'busy', summary: 'Another invocation claimed the next task' };
   let result;
   try {
