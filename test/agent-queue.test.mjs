@@ -19,6 +19,17 @@ test('daily business report snapshots aggregates once per UTC date and never rec
   assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM daily_business_reports').first()).n, 1);
 });
 
+test('marketing draft retries with the same execution key do not duplicate content, assets, or approvals', async () => {
+  const env = envWithDb();
+  await STEPS.marketing[1](env, 'queue:test-marketing-task');
+  await STEPS.marketing[1](env, 'queue:test-marketing-task');
+
+  const draft = await env.DB.prepare("SELECT id FROM marketing_content WHERE agent_dedupe_key='content:post:queue:test-marketing-task'").first();
+  assert.ok(draft?.id);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM marketing_assets WHERE content_id=?').bind(draft.id).first()).n, 1);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM approvals WHERE type='publish_content' AND ref_id=?").bind(draft.id).first()).n, 1);
+});
+
 test('scheduled specialist work is durably queued once per cron occurrence', async () => {
   const env = envWithDb();
   const scheduledAt = '2026-12-09T00:00:00.000Z';
@@ -302,4 +313,24 @@ test('claim-token migration enforces uniqueness while allowing unclaimed rows', 
 
   const rows = await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_work_queue WHERE claim_token IS NULL").first();
   assert.equal(rows.total, 2);
+});
+
+test('partial pipeline selections retain dependencies between included stages', async () => {
+  const env = envWithDb();
+  await enqueueAgentSteps(env, ['research', 'build', 'qa'], '2026-12-11T00:00:00.000Z');
+  const rows = await env.DB.prepare("SELECT step_name,id,depends_on_id FROM agent_work_queue ORDER BY created_at").all();
+  const byName = Object.fromEntries(rows.results.map((row) => [row.step_name, row]));
+  assert.equal(byName.research.depends_on_id, null);
+  assert.equal(byName.build.depends_on_id, byName.research.id);
+  assert.equal(byName.qa.depends_on_id, byName.build.id);
+});
+
+test('pipeline steps are deduplicated by input validation and ordered by dependency', async () => {
+  const env = envWithDb();
+  await assert.rejects(() => enqueueAgentSteps(env, ['research', 'research'], '2026-12-11T00:00:00.000Z'), /Duplicate specialist step/);
+  await assert.rejects(() => enqueueAgentSteps(env, ['unknown'], '2026-12-11T00:00:00.000Z'), /Unknown step/);
+  await enqueueAgentSteps(env, ['build', 'research'], '2026-12-11T00:00:01.000Z');
+  const rows = await env.DB.prepare('SELECT step_name,depends_on_id,id FROM agent_work_queue ORDER BY created_at').all();
+  assert.deepEqual(rows.results.map(({ step_name }) => step_name), ['research', 'build']);
+  assert.equal(rows.results[1].depends_on_id, rows.results[0].id);
 });

@@ -377,6 +377,8 @@ const PIPELINE = ['research', 'hot_leads', 'build', 'qa', 'invoices'];
 
 /** Add scheduled specialist work once per cron occurrence. The dedupe key makes retries safe. */
 export async function enqueueAgentSteps(env, names, scheduledAt) {
+  if (!Array.isArray(names) || names.length === 0) fail(400, 'At least one specialist step is required');
+  for (const name of names) if (!STEPS[name]) fail(404, 'Unknown step');
   const at = new Date(scheduledAt).toISOString();
   if (new Set(names).size !== names.length) fail(400, 'Duplicate specialist step in one schedule');
   const inputOrder = new Map(names.map((name, index) => [name, index]));
