@@ -25,10 +25,10 @@ const trader = missing.length
 const contact = cfg.contactEmail ? `<a href="mailto:${esc(cfg.contactEmail)}">${esc(cfg.contactEmail)}</a>` : 'the enquiry form';
 const analytics = cfg.cloudflareAnalyticsToken ? `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='${esc(JSON.stringify({ token: cfg.cloudflareAnalyticsToken })).replace(/&#34;/g, '"')}'></script>` : '';
 
-const NAV = [['pricing.html', 'Services &amp; prices'], ['about.html', 'About'], ['faq.html', 'Help'], ['index.html#quote', 'Get a quote', 'cta']];
+const NAV = [['pricing.html', 'Services &amp; prices'], ['about.html', 'About us'], ['faq.html', 'Help'], ['index.html#quote', 'Get a quote', 'cta']];
 const header = (file) => `<a class="skip" href="#main">Skip to content</a>
 <header><div class="wrap bar"><a class="brand" href="index.html" aria-label="${esc(name)} home"><img src="fox-logo.svg" alt="${esc(name)}" width="184" height="46"></a><nav aria-label="Main">${NAV.map(([h, t, c]) => `<a href="${h}"${c ? ` class="${c}"` : ''}${h === file ? ' aria-current="page"' : ''}>${t}</a>`).join('')}</nav></div></header>`;
-const footer = () => `<footer><div class="wrap">${missing.length ? trader : `<p>${esc(name)} · ${contact}</p>`}<p><a href="about.html">About</a> · <a href="faq.html">Help</a> · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="terms.html#business-details">Business details</a></p></div></footer>`;
+const footer = () => `<footer><div class="wrap">${missing.length ? trader : `<p>${esc(name)} · ${contact}</p>`}<p><a href="about.html">About us</a> · <a href="faq.html">Help</a> · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="terms.html#business-details">Business details</a></p></div></footer>`;
 const page = (file, title, description, body, script = '') => writeFileSync(join(out, file), `<!doctype html>
 <html lang="en-GB">
 <head>
@@ -55,7 +55,7 @@ ${script ? `<script src="config.js"></script><script src="${script}"></script>` 
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const f of ['styles.css', 'intake.js', 'status.js', 'checkout.js', 'checkout.css', 'hosting.css', 'hosting.js']) copyFileSync(join(here, 'assets', f), join(out, f));
+for (const f of ['styles.css', 'intake.js', 'status.js', 'checkout.js', 'checkout.css', 'hosting.css', 'hosting.js', ...['hero', 'website', 'automation', 'marketing', 'care', 'about'].map((a) => `art-${a}.svg`)]) copyFileSync(join(here, 'assets', f), join(out, f));
 copyFileSync(join(root, 'apps/dashboard/icons/fox-mark.svg'), join(out, 'favicon.svg'));
 // The dashboard logo uses silver lettering, which is hard to read on the white public site.
 writeFileSync(join(out, 'fox-logo.svg'), readFileSync(join(root, 'apps/dashboard/icons/fox-logo.svg'), 'utf8').replaceAll('#c9d0cb', '#202d24'));
@@ -65,7 +65,8 @@ writeFileSync(join(out, '_redirects'), '/portfolio /about 301\n/portfolio.html /
 writeFileSync(join(out, 'config.js'), `window.FOX_API = ${JSON.stringify(apiUrl)};\nwindow.FOX_SERVICES = ${JSON.stringify(PUBLIC_SERVICES.map(({code,name,min,monthly,blurb})=>({code,name,min,monthly:!!monthly,blurb})))};\nwindow.FOX_HOSTING_PLANS = ${JSON.stringify(HOSTING_PLANS)};\n`);
 writeFileSync(join(out, '_headers'), `/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ${apiUrl} https://cloudflareinsights.com https://api.stripe.com; frame-src https://*.stripe.com; base-uri 'none'; frame-ancestors 'none'\n`);
 
-const cards = (items) => '<div class="grid">' + items.map((s) => '<article class="card"><h3>' + esc(s.name) + '</h3><p class="price">' + priceRange(s) + '</p><p>' + esc(s.blurb) + '</p><a class="button" href="checkout.html?service=' + encodeURIComponent(s.code) + '">Order now</a></article>').join('') + '</div>';
+const ART = { website: 'website', automation: 'automation', marketing: 'marketing', branding: 'marketing' };
+const cards = (items) => '<div class="grid">' + items.map((s) => '<article class="card"><img class="art" src="art-' + (ART[s.type] || 'care') + '.svg" alt="" width="400" height="180" loading="lazy"><h3>' + esc(s.name) + '</h3><p class="price">' + priceRange(s) + '</p><p>' + esc(s.blurb) + '</p><a class="button" href="checkout.html?service=' + encodeURIComponent(s.code) + '">Order now</a></article>').join('') + '</div>';
 const opts = (list) => list.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
 const input = (label, nm, attrs = '') => `<label>${label}<input name="${nm}" ${attrs}></label>`;
 const area = (label, nm, attrs = '') => `<label class="full">${label}<textarea name="${nm}" rows="3" ${attrs}></textarea></label>`;
@@ -75,7 +76,7 @@ const steps = (items) => '<ol class="steps">' + items.map(([t, d]) => `<li><stro
 const HOW = [['Choose a service', 'Pick one from the list, or tell us what you need using the short form.'], ['Order or get a quote', 'Pay online at the fixed price, or ask for a written quote first.'], ['We build and check it', `Jobs over ${gbp(DEPOSIT_THRESHOLD)} take a ${DEPOSIT_PERCENT}% deposit first.`], ['Handover', 'One round of reasonable changes is included.']];
 
 page('index.html', 'Websites and automation for small UK businesses', 'Affordable websites and simple automation for UK small businesses. Fixed prices.', `
-<section class="hero"><div class="wrap"><p class="eyebrow">For UK small businesses</p><h1>Websites and automation, at clear prices</h1><p class="lede">Fixed prices in pounds. Order online, or ask for a written quote first.</p><p class="actions"><a class="button" href="#quote">Get a quote</a><a class="button secondary" href="pricing.html">See prices</a></p></div></section>
+<section class="hero"><div class="wrap split"><div><p class="eyebrow">For UK small businesses</p><h1>Websites and automation, at clear prices</h1><p class="lede">Fixed prices in pounds. Order online, or ask for a written quote first.</p><p class="actions"><a class="button" href="#quote">Get a quote</a><a class="button secondary" href="pricing.html">See prices</a></p></div><img src="art-hero.svg" alt="" width="520" height="400"></div></section>
 <section class="alt"><div class="wrap"><h2>Popular services</h2>${cards(pick(['landing', 'starter_site', 'business_site', 'refresh', 'automation', 'care']))}<p class="more"><a href="pricing.html">See all services and prices →</a></p></div></section>
 <section><div class="wrap"><h2>How it works</h2>${steps(HOW)}</div></section>
 <section class="alt" id="quote"><div class="wrap narrow"><h2>Get a quote</h2><p>Fields marked * are needed. Everything else is optional.</p>
@@ -105,7 +106,7 @@ page('pricing.html', 'Services and prices', 'Prices in GBP for websites, automat
 ${grouped.map(([id, title, list]) => `<section class="group" id="${id}"><div class="wrap"><h2>${title}</h2>${cards(list)}</div></section>`).join('')}
 <section class="group alt" id="hosting"><div class="wrap"><h2>Website hosting</h2><p>Monthly hosting is available once your website has been built and approved. Your private customer link lets you start and manage your subscription.</p><div class="grid">${HOSTING_PLANS.map((p) => '<article class="card"><h3>' + esc(p.name) + '</h3><p class="price">' + gbp(p.monthly) + '/month</p><p>' + esc(p.description) + '</p><p class="small">One website · billed monthly · cancel through Stripe</p></article>').join('')}</div></div></section>`);
 
-page('about.html', 'About', 'Fox Digital is a one-person UK business making websites and simple automation for small businesses.', `<section class="intro"><div class="wrap narrow"><h1>About ${esc(name)}</h1><p class="lede">${esc(name)} is a one-person UK business that builds websites and simple automation for small businesses.</p></div></section>
+page('about.html', 'About us', 'Fox Digital is a one-person UK business making websites and simple automation for small businesses.', `<section class="intro"><div class="wrap split"><div><h1>About us</h1><p class="lede">${esc(name)} is a one-person UK business that builds websites and simple automation for small businesses.</p></div><img src="art-about.svg" alt="" width="400" height="280"></div></section>
 <section><div class="wrap narrow"><h2>What we do</h2><p>We make new websites, refresh old ones, automate repetitive tasks and look after sites once they are live. We also help with the basics around them, such as branding, search setup and email.</p>
 <h2>What you can expect</h2><ul class="ticks"><li><strong>Price first.</strong> You see the price before you pay, and can ask for a written quote.</li><li><strong>Changes included.</strong> One round of reasonable changes comes with each job.</li><li><strong>It is yours.</strong> Once paid in full, the finished work made for you belongs to you.</li><li><strong>Safe with your accounts.</strong> We never ask you to send passwords.</li><li><strong>Honest.</strong> No fake reviews, and no promises about search rankings or sales.</li></ul>
 <p class="actions"><a class="button" href="index.html#quote">Get a quote</a><a class="button secondary" href="pricing.html">See prices</a></p></div></section>`);
