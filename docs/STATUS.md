@@ -1,14 +1,15 @@
 # Verification status
 
-Last checked: 15 December 2026, 00:45 UTC.
+Last checked: 15 December 2026, 01:41 UTC.
 
 ## Production
 
 - Public site remains https://foxdigital.pages.dev; dashboard remains https://foxdigital.pages.dev/app/.
-- PR #66 (Google read-only reporting and daily business snapshots) merged to main: https://github.com/tyfox27072022-bit/fox-digital/pull/66.
-- Production Pages deployment `4f1c72a0-1906-45c3-93d7-bbbc619c4d02` completed successfully from main commit `7ab29d2ebbbd964fd886d4ac74fb15aad49a7665`. Worker version `29197a66-7b92-4813-8fc5-d89363330c8f` has 100% traffic.
-- D1 migrations through `0023_daily_business_reports.sql` are applied. Existing marketing content (30 rows) was preserved; no nonzero marketing spend rows were found. A D1 Time Travel bookmark was confirmed before migration: `000001d5-00000000-00005142-2dbe05a19813a06685463b4d20ea9727`.
-- Production homepage, dashboard shell, deployed feature assets and `/api/health` return HTTP 200. Unauthenticated Google report requests return 401. Owner dashboard shows 0 queued and 0 failed tasks; 8 scheduled specialists are enabled and running.
+- PR #72 (operational alerts, D1 recovery tooling and tablet layout fix) merged to main after all GitHub tests passed: https://github.com/tyfox27072022-bit/fox-digital/pull/72.
+- Production Worker deployed from the merged changes, version `e0db0a12-8afe-4811-b7f6-ff187e4b4913`. Public URL remains https://foxdigital.pages.dev.
+- D1 migration `0024_operational_alerts.sql` applied; no migrations remain. Existing production records were preserved. An encrypted local backup and successful isolated restore rehearsal are documented in [DB_RECOVERY.md](DB_RECOVERY.md); backup files are kept under `C:\Users\ty\Documents\FoxDigitalBackups` and are tied to this Windows user/device.
+- Production homepage, dashboard shell, checkout page and hosting page return HTTP 200. Unauthenticated owner alert access returns 401 as expected. The Google Search Console API path is POST-only; unauthenticated API access is protected.
+- Cloudflare Workers Issues email notification is enabled for the account owner. The existing Workers request usage alert is enabled at 1,600 requests per 7 days. Neither alert blocks traffic or caps spending.
 - AI inference remains off: `AI_DAILY_LIMIT=0`, `ALLOW_CLOUDFLARE_AI=0`, `ALLOW_PAID_AI=0`, `EXTERNAL_AI_ENABLED=0`, and `ai_enabled=0`. No spending, live payments, advertisements or social posts were made.
 
 ## Phases
@@ -30,19 +31,20 @@ Last checked: 15 December 2026, 00:45 UTC.
 
 - Free inference options and their terms are reviewed in [AI.md](AI.md). Cloudflare account billing behavior cannot be verified with available permissions, and third-party free quotas/customer-data terms need review. Keep inference disabled.
 - Authentication, session controls, same-origin POST checks, rate limits, emergency stop, approval gates and queue recovery have regression coverage.
-- Cloudflare observability is enabled and GitHub runs a daily public-site health check. A usage-alert setup card is available, but no Cloudflare email alert has been created. Usage alerts are notices, not spending cutoffs.
-- A Time Travel bookmark exists; restore has not been rehearsed. There is no production payment/customer lifecycle end-to-end test. Stripe test checkout/webhooks remain unverified because test-mode account access is unavailable.
+- Cloudflare observability and owner email issue notifications are enabled; GitHub runs a daily public-site health check. The usage alert is enabled as described above. Alerts do not pause service or cap spending.
+- D1 restore was rehearsed against a temporary isolated database, then that database and temporary plaintext exports were removed. Local encrypted snapshots are manual and device-bound; no automatic off-device backup exists.
+- No production payment/customer lifecycle end-to-end test was run. Stripe test checkout/webhooks remain unverified because only live-mode Stripe access is available; no live payment was created.
 
 ## Verification
 
-- `npm test`: 76 passed. `npm run build`: passed. `npm audit --audit-level=high`: zero vulnerabilities.
-- Wrangler dry run and syntax checks passed. GitHub Windows, Ubuntu and Chromium browser CI passed. Local browser journey: 0 problems across responsive public pages, enquiry, customer approval, support and owner dashboard.
-- Production homepage/dashboard/assets/API health returned HTTP 200; the unauthenticated Google API route correctly returned 401.
+- `npm test`: 80 passed. `npm run build`: passed. `npm audit --audit-level=high`: zero vulnerabilities.
+- Wrangler deployment dry run passed. GitHub Windows, Ubuntu and Chromium browser CI passed on the merged change. PowerShell backup/restore scripts passed validation; isolated restore matched the expected 55 tables, 34 indexes, and migration/data counts.
+- Production homepage, dashboard, checkout, and hosting pages returned HTTP 200; unauthenticated owner alerts returned 401. D1 reports no migrations to apply.
 
 ## Remaining blockers
 
 1. Add Google Cloud OAuth Web Client ID/secret and random `MARKETING_TOKEN_KEY` as Worker secrets; enable Search Console and Analytics Data APIs; then connect and verify the owner account.
 2. Obtain Meta/LinkedIn app credentials and permissions/reviews before building and verifying publish adapters. No free API access is assumed for social platforms.
 3. Complete Google Business Profile project approval and verify profile eligibility.
-4. Choose a no-cost alert destination if external failure notifications are required; currently the dashboard warning and GitHub health check are available.
-5. Rehearse D1 restore on a non-production copy, verify owner account recovery, and run Stripe test-mode checkout/webhooks when test-mode access is available.
+4. Complete owner account recovery verification and run Stripe test-mode checkout/webhooks when test-mode access is available.
+5. Move the encrypted D1 backup off-device and automate a retention schedule if off-device recovery is required; current local snapshots are manually created and retained.
