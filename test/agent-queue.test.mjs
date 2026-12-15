@@ -361,6 +361,26 @@ test('draft invoice and owner approval commit atomically and recover an older mi
   assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM approvals WHERE type='issue_invoice'").first()).n, 1);
 });
 
+test('invoice numbers remain unique when project IDs share an eight-character prefix', async () => {
+  const env = envWithDb();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO leads (id,business_name,service_type,intake,created_at,updated_at) VALUES ('lead-prefix-a','Prefix A','website','{}',datetime('now'),datetime('now'))"),
+    env.DB.prepare("INSERT INTO leads (id,business_name,service_type,intake,created_at,updated_at) VALUES ('lead-prefix-b','Prefix B','website','{}',datetime('now'),datetime('now'))"),
+    env.DB.prepare("INSERT INTO quotes (id,lead_id,items,total,deposit,status,created_at,updated_at) VALUES ('quote-prefix-a','lead-prefix-a','[]',10000,5000,'accepted',datetime('now'),datetime('now'))"),
+    env.DB.prepare("INSERT INTO quotes (id,lead_id,items,total,deposit,status,created_at,updated_at) VALUES ('quote-prefix-b','lead-prefix-b','[]',10000,5000,'accepted',datetime('now'),datetime('now'))"),
+    env.DB.prepare("INSERT INTO projects (id,lead_id,type,title,created_at,updated_at) VALUES ('12345678-project-a','lead-prefix-a','website','Prefix A',datetime('now'),datetime('now'))"),
+    env.DB.prepare("INSERT INTO projects (id,lead_id,type,title,created_at,updated_at) VALUES ('12345678-project-b','lead-prefix-b','website','Prefix B',datetime('now'),datetime('now'))"),
+  ]);
+  const first = await draftInvoice(env, '12345678-project-a', 'deposit');
+  const second = await draftInvoice(env, '12345678-project-b', 'deposit');
+  assert.ok(first);
+  assert.ok(second);
+  const rows = await env.DB.prepare("SELECT number FROM invoices WHERE project_id IN ('12345678-project-a','12345678-project-b') ORDER BY project_id").all();
+  assert.equal(rows.results.length, 2);
+  assert.notEqual(rows.results[0].number, rows.results[1].number);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM approvals WHERE type='issue_invoice'").first()).n, 2);
+});
+
 test('quote revisions remain supported for the same lead', async () => {
   const env = envWithDb();
   await env.DB.prepare(`INSERT INTO leads (id,business_name,service_type,intake,created_at,updated_at)
