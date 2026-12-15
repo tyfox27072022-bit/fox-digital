@@ -1,6 +1,6 @@
 # Verification status
 
-Last checked: 15 December 2026, 02:54 UTC.
+Last checked: 15 December 2026, 03:02 UTC.
 
 ## Production
 
@@ -16,7 +16,7 @@ Last checked: 15 December 2026, 02:54 UTC.
 
 - PR #77 changes the public contact email in site configuration. It remains open and has not been merged or deployed.
 - PR #78 updates the release runbook. It remains an open draft and is documentation only.
-- PR #79 started with queue claim-token fencing. Its current follow-up also adds side-effect idempotency, build leases, retry backoff, dependency ordering/cycle handling, and migration `0026_agent_effect_idempotency.sql`. The follow-up is pushed at `47bf302`; the latest GitHub Actions run (`49449698444`) passed Ubuntu, Windows, and Chromium browser checks. The PR remains a draft.
+- PR #79 started with queue claim-token fencing. Its current follow-up also adds side-effect idempotency, build leases, retry backoff, dependency ordering/cycle handling, and migration `0026_agent_effect_idempotency.sql`. The current head is `9de0ed08b604b4ae42ad043f0c7f23a97f251f0f`; GitHub Actions run `49451273001` passed Ubuntu, Windows, and Chromium browser checks. Cloudflare deployed this exact head to the PR preview at https://e0f118d2-fox-digital.quinnlanfox20.workers.dev. The PR remains a draft and unmerged.
 - Production D1 is still at `0024_operational_alerts.sql`. Migrations `0025` and `0026` are pending in this branch only; migration `0026` deliberately does not impose a one-open-quote-per-lead constraint, preserving legitimate quote revisions. No production migration or Worker deployment was performed.
 - Preview D1 is stale and not a safe migration target: it has only 10 migration records through `0020_accounting_refund_claims.sql` and lacks the current `agent_work_queue` schema. Preview verification is blocked until that environment is safely rebuilt/rebased without losing its data.
 
@@ -46,7 +46,7 @@ Last checked: 15 December 2026, 02:54 UTC.
 ## Verification
 
 - `npm test`: 93 passed on the current review branch. `npm run build`: passed. `npm audit --audit-level=high`: zero vulnerabilities. `git diff --check`: passed.
-- Wrangler deployment dry run passed. PR #79 head `47bf302` passed Windows, Ubuntu and Chromium browser CI (run `49449698444`). The quote-revision regression test, deterministic UUID marketing draft IDs, and deterministic marketing asset IDs are included in the branch. PowerShell backup/restore scripts passed validation; isolated restore matched the expected 55 tables, 34 indexes, and migration/data counts.
+- Wrangler deployment dry run passed. PR #79 head `9de0ed08` passed Windows, Ubuntu and Chromium browser CI (run `49451273001`); the Cloudflare PR preview for that head deployed successfully. The quote-revision regression test, deterministic UUID marketing draft IDs, and deterministic marketing asset IDs are included in the branch. PowerShell backup/restore scripts passed validation; isolated restore matched the expected 55 tables, 34 indexes, and migration/data counts.
 - Production homepage, dashboard, checkout, and hosting pages returned HTTP 200; health returned 200; unauthenticated owner alerts and Google Search Console API returned 401. D1 reports no migrations to apply.
 
 ## Remaining blockers
