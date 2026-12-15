@@ -268,7 +268,7 @@ async function contentStep(env, agent, channels, kind, operationKey) {
   const tail = `\n${s.name} from ${gbp(s.min)}${s.monthly ? '/month' : ''}.${site_url ? `\n${site_url}` : ''}`;
   const wording = await adWording(env, s, CHANNELS[channel], channel === 'x' ? 279 - tail.length : 500);
   if (wording) ad.body = wording + tail;
-  const id = `agent-content-${kind}-${(await sha256(agentDedupeKey)).slice(0, 28)}`;
+  const id = await stableUid(agentDedupeKey);
   await env.DB.batch([
     q(env, 'INSERT OR IGNORE INTO marketing_content (id, channel, kind, title, body, created_at, agent_dedupe_key) VALUES (?,?,?,?,?,?,?)', id, channel, kind, ad.title, ad.body, now(), agentDedupeKey),
     q(env, 'INSERT OR IGNORE INTO marketing_assets (id,content_id,media_type,svg_content,created_at) VALUES (?,?,?, ?,?)', `${id}-asset`, id, 'image/svg+xml', buildPromoSvg(ad.title, ad.body), now()),
