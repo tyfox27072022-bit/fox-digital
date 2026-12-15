@@ -211,7 +211,7 @@ export function adCopy(channel, n, siteUrl) {
   return { title: `${s.name}: ${CHANNELS[channel]}`, body };
 }
 
-async function contentStep(env, agent, channels, kind) {
+async function contentStep(env, agent, channels, kind, executionKey) {
   const { site_url } = await getSettings(env);
   const stats = await one(env, "SELECT COUNT(*) AS n, COALESCE(SUM(status='draft'),0) AS drafts FROM marketing_content WHERE kind=?", kind);
   if (stats.drafts >= 10) return `Queue full (${stats.drafts} drafts waiting), nothing added`;
@@ -223,22 +223,23 @@ async function contentStep(env, agent, channels, kind) {
   const tail = `\n${s.name} from ${gbp(s.min)}${s.monthly ? '/month' : ''}.${site_url ? `\n${site_url}` : ''}`;
   const wording = await adWording(env, s, CHANNELS[channel], channel === 'x' ? 279 - tail.length : 500);
   if (wording) ad.body = wording + tail;
-  const id = uid();
+  // Stable IDs make a retried queue task idempotent, including its asset and approval.
+  const id = `agent:${executionKey}:marketing:${kind}`;
   await env.DB.batch([
-    q(env, 'INSERT INTO marketing_content (id, channel, kind, title, body, created_at) VALUES (?,?,?,?,?,?)', id, channel, kind, ad.title, ad.body, now()),
-    q(env, 'INSERT INTO marketing_assets (id,content_id,media_type,svg_content,created_at) VALUES (?,?,?, ?,?)', uid(), id, 'image/svg+xml', buildPromoSvg(ad.title, ad.body), now()),
+    q(env, 'INSERT OR IGNORE INTO marketing_content (id, channel, kind, title, body, created_at) VALUES (?,?,?,?,?,?)', id, channel, kind, ad.title, ad.body, now()),
+    q(env, 'INSERT OR IGNORE INTO marketing_assets (id,content_id,media_type,svg_content,created_at) VALUES (?,?,?, ?,?)', `agent:${executionKey}:asset:${kind}`, id, 'image/svg+xml', buildPromoSvg(ad.title, ad.body), now()),
     approvalStmt(env, 'publish_content', id, `Publish ${kind}: ${ad.title}`),
   ]);
   return `Drafted 1 ${kind} for ${CHANNELS[channel]}`;
 }
 
-async function support(env) {
+async function support(env, executionKey) {
   const rows = await all(env, "SELECT c.id, l.business_name, l.contact_name, l.service_type, l.intake FROM conversations c JOIN leads l ON l.id=c.lead_id WHERE c.status='open' AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id AND m.direction='out') LIMIT 2");
   const stmts = [];
   for (const r of rows) {
-    const id = uid();
+    const id = `agent:${executionKey}:support:${r.id}`;
     const note = (await personalNote(env, parseLead(r), 'reply')) || 'I have your details and will follow up with your quote.';
-    stmts.push(q(env, "INSERT INTO messages (id, conversation_id, direction, body, status, created_at) VALUES (?,?,'out',?,'draft',?)", id, r.id, `Hi ${r.contact_name || 'there'},\n\nThanks for getting in touch about ${r.business_name}. ${note}\n\nFox Digital`, now()),
+    stmts.push(q(env, "INSERT OR IGNORE INTO messages (id, conversation_id, direction, body, status, created_at) VALUES (?,?,'out',?,'draft',?)", id, r.id, `Hi ${r.contact_name || 'there'},\n\nThanks for getting in touch about ${r.business_name}. ${note}\n\nFox Digital`, now()),
       approvalStmt(env, 'external_message', id, `Send acknowledgement to ${r.business_name}`));
   }
   if (stmts.length) await env.DB.batch(stmts);
@@ -292,8 +293,8 @@ export const STEPS = {
   qa: ['qa', qaStep],
   invoices: ['finance', invoiceStep],
   issue_invoices: ['finance', issueReadyInvoices],
-  marketing: ['marketing', (env) => contentStep(env, 'marketing', ['own_site', 'linkedin', 'x'], 'post')],
-  ads: ['ads', (env) => contentStep(env, 'ads', ['facebook', 'reddit', 'classifieds', 'x', 'linkedin'], 'ad')],
+  marketing: ['marketing', (env, executionKey) => contentStep(env, 'marketing', ['own_site', 'linkedin', 'x'], 'post', executionKey)],
+  ads: ['ads', (env, executionKey) => contentStep(env, 'ads', ['facebook', 'reddit', 'classifieds', 'x', 'linkedin'], 'ad', executionKey)],
   finance: ['finance', finance],
 };
 // One cron trigger (see wrangler.toml). The minute chooses the group, so each runs in its own invocation.
@@ -313,7 +314,7 @@ export const CRON_GROUPS = {
   27: ['finance'],
 };
 
-export async function runStep(env, name, actor = 'cron') {
+export async function runStep(env, name, actor = 'cron', executionKey = uid()) {
   const step = STEPS[name];
   if (!step) fail(404, 'Unknown step');
   if (await isStopped(env)) return { step: name, status: 'skipped', summary: 'Emergency stop is on' };
@@ -321,7 +322,7 @@ export async function runStep(env, name, actor = 'cron') {
   const enabled = await one(env, 'SELECT enabled FROM agents WHERE code=?', agent);
   if (!enabled?.enabled) return { step: name, status: 'skipped', summary: 'Agent is disabled' };
   let status = 'done', summary;
-  try { summary = await fn(env); }
+  try { summary = await fn(env, executionKey); }
   catch (e) { console.error(name, e); status = 'failed'; summary = 'Step failed. See Worker logs.'; }
   await env.DB.batch([
     q(env, 'INSERT INTO agent_tasks (id, agent_code, summary, status, created_at) VALUES (?,?,?,?,?)', uid(), agent, summary, status, now()),
@@ -397,7 +398,7 @@ async function processOneAgentTask(env, actor = 'cron') {
   if (!claim.meta.changes) return { status: 'busy', summary: 'Another invocation claimed the next task' };
   let result;
   try {
-    result = await runStep(env, candidate.step_name, actor);
+    result = await runStep(env, candidate.step_name, actor, `queue:${candidate.id}`);
   } catch (error) {
     console.error('agent queue', candidate.step_name, error);
     result = { step: candidate.step_name, status: 'failed', summary: 'Step failed unexpectedly' };
