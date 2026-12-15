@@ -56,6 +56,21 @@ test('scheduled specialist work is durably queued once per cron occurrence', asy
   assert.deepEqual(snapshot.recent.map((task) => task.step_name).sort(), ['finance', 'marketing']);
 });
 
+test('running queue rows with a missing lease timestamp are recovered safely', async () => {
+  const env = envWithDb();
+  await enqueueAgentSteps(env, ['finance'], '2026-12-09T00:00:00.000Z');
+  await env.DB.prepare("UPDATE agent_work_queue SET status='running',attempts=1,locked_at=NULL,claim_token='orphaned-lease' WHERE step_name='finance'").run();
+
+  const result = await processAgentQueue(env, 'recovery-test');
+  assert.equal(result.status, 'idle');
+  const row = await env.DB.prepare("SELECT status,locked_at,claim_token,available_at FROM agent_work_queue WHERE step_name='finance'").first();
+  assert.equal(row.status, 'queued');
+  assert.equal(row.locked_at, null);
+  assert.equal(row.claim_token, null);
+  assert.ok(Date.parse(row.available_at) > Date.now());
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM operational_alerts WHERE category='queue_failure' AND status='open'").first()).n, 1);
+});
+
 test('queue respects emergency stop and executes queued deterministic work after release', async () => {
   const env = envWithDb();
   await enqueueAgentSteps(env, ['finance'], '2026-12-09T00:00:00.000Z');
