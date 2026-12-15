@@ -298,6 +298,17 @@ test('draft invoice and owner approval commit atomically and recover an older mi
   assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM approvals WHERE type='issue_invoice'").first()).n, 1);
 });
 
+test('quote revisions remain supported for the same lead', async () => {
+  const env = envWithDb();
+  await env.DB.prepare(`INSERT INTO leads (id,business_name,service_type,intake,created_at,updated_at)
+    VALUES ('lead-quote-revisions','Quote revisions','website','{}',datetime('now'),datetime('now'))`).run();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO quotes (id,lead_id,items,total,deposit,status,created_at,updated_at) VALUES ('quote-revision-a','lead-quote-revisions','[]',10000,5000,'draft',datetime('now'),datetime('now'))"),
+    env.DB.prepare("INSERT INTO quotes (id,lead_id,items,total,deposit,status,created_at,updated_at) VALUES ('quote-revision-b','lead-quote-revisions','[]',12000,6000,'draft',datetime('now'),datetime('now'))"),
+  ]);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM quotes WHERE lead_id='lead-quote-revisions' AND status='draft'").first()).n, 2);
+});
+
 test('claim-token migration enforces uniqueness while allowing unclaimed rows', async () => {
   const env = envWithDb();
   const insert = (id, token) => env.DB.prepare(`
