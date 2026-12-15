@@ -1,6 +1,14 @@
 # Verification status
 
-Last checked: 15 December 2026, 18:46 UTC.
+Last checked: 15 December 2026, 19:12 UTC.
+
+## Latest verification
+
+- PR #79 latest head `57480b5ed90bbaf341018a44453f86f6a00ebfd5` passed GitHub Actions run `49617950880`: Ubuntu, Windows, and Chromium browser jobs all succeeded. The PR is open, draft, and currently mergeable; it has not been merged.
+- PR #78 head `cc55a3747f82890445da9dc3cedb230da279b612` remains green in run `49617466184` across Ubuntu, Windows, and Chromium. It is open, draft, and currently mergeable.
+- A fresh code review checked queue claim-token fencing, stale-lease recovery, dependency handling, build lease guards, invoice draft approvals, marketing draft idempotency, and the approvals partial unique index. No confirmed blocker was found in this pass. This is code review, not production verification.
+- Production and preview D1 were not modified. No migrations were applied, no production deployment or PR merge occurred, and paid AI, payment, and external publishing remain disabled/gated.
+
 
 ## Production
 
