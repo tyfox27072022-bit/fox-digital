@@ -51,6 +51,13 @@ Cloudflare Workers Builds deploys `main` automatically. A successful code deploy
 
 Never infer the live migration position from this document. The current production migration state must be checked directly before each release.
 
+
+### Preview database compatibility gate
+
+The current `fox-digital-preview` D1 database is **not migration-compatible with production** and must not be treated as a clean preview target. Its recorded migration history contains preview-specific files named `0018_ai_daily_quota.sql`, `0019_invoice_accounting_refunded.sql`, and `0020_accounting_refund_claims.sql`. Production uses those same migration numbers for different changes, including tracking/support, AI quota, and the agent work queue. The preview database also lacks production tables and migrations through `0024_operational_alerts.sql`.
+
+Until preview recovery is completed, do not apply the production migration chain to this existing preview database and do not claim that it validates production migrations. Before using preview for release validation, take and verify an independent backup, inventory its schema and data, choose an isolated replacement or an explicitly approved rebuild, and verify the resulting migration history and application bindings. Keep production and preview database IDs distinct. If a safe preview cannot be established, stop the release rather than skipping the migration gate.
+
 ## Incident or data breach
 1. Turn on emergency stop. 2. Rotate the affected secret (never `AUTH_PEPPER` without a plan: it breaks sign-in). 3. Write down what happened, when, and whose data. 4. A reportable personal data breach must go to the ICO within 72 hours. 5. Tell affected people if the risk to them is high.
 
