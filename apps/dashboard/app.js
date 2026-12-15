@@ -33,6 +33,7 @@ const when = (s) => (s ? new Date(s).toLocaleString('en-GB', { dateStyle: 'short
 const pill = (s) => h('span', { class: 'pill ' + (/ not /.test(s) ? 'warn' : /paid|accepted|delivered|approved|ready|done|won|posted/.test(s) ? 'good' : /fail|reject|void|lost/.test(s) ? 'bad' : /pending|draft|issued/.test(s) ? 'warn' : '') }, String(s ?? '–').replace(/_/g, ' '));
 
 let toastTimer;
+let googleReadResults = null;
 function toast(msg, error) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.className = 'show' + (error ? ' error' : '');
@@ -259,6 +260,13 @@ async function marketing() {
       act('Connect Google Business Profile', async () => { const out = await api('/api/marketing/connections/google/start', { purpose: 'business_profile' }); location.assign(out.authorizationUrl); return false; }, { refresh: false }),
       act('Disconnect Google', async () => { if (!confirm('Remove Google tokens from Fox Digital and revoke this connection?')) return false; const out = await api('/api/marketing/connections/google/disconnect', {}); toast(out.revoked ? 'Google disconnected and token revoked.' : 'Local token removed. Check the Google account security page to confirm revocation.'); }, { cls: 'ghost' }),
     ),
+    h('div', { class: 'row' },
+      act('Read Search Console (last 28 days)', async () => { googleReadResults = { kind: 'search', data: await api('/api/marketing/google/search-console', {}) }; }),
+      act('Read Analytics (last 28 days)', async () => { googleReadResults = { kind: 'analytics', data: await api('/api/marketing/google/analytics', {}) }; }),
+    ),
+    googleReadResults && h('details', { open: true }, h('summary', {}, googleReadResults.kind === 'search' ? `Search Console · ${googleReadResults.data.startDate} to ${googleReadResults.data.endDate}` : `Google Analytics · ${googleReadResults.data.account}`),
+      googleReadResults.kind === 'search' ? (googleReadResults.data.properties.length ? googleReadResults.data.properties.map((property) => h('section', {}, h('h4', {}, property.siteUrl), table([['Search query', (row) => row.query], ['Clicks', (row) => row.clicks], ['Impressions', (row) => row.impressions], ['CTR', (row) => `${(100 * row.ctr).toFixed(1)}%`], ['Average position', (row) => row.position.toFixed(1)]], property.rows, 'No Search Console query data for this period.'))) : h('p', { class: 'muted' }, 'No verified Search Console site properties are available for this Google account.')) :
+        (googleReadResults.data.properties.length ? googleReadResults.data.properties.map((property) => h('section', {}, h('h4', {}, `${property.displayName} · ${property.property}`), table([['Date', (row) => row.date], ['Sessions', (row) => row.sessions], ['Active users', (row) => row.activeUsers], ['Conversions', (row) => row.conversions]], property.rows, 'No Analytics rows for this period.'))) : h('p', { class: 'muted' }, 'No accessible GA4 properties were returned.'))),
     table([['Platform', (p) => p.name], ['API', (p) => p.api], ['Status', (p) => pill(p.status)], ['What connection requires', (p) => p.connection], ['Automatic publishing', (p) => p.canPublishAutomatically ? 'Available' : 'Not available']], data.platforms),
     h('h3', {}, 'Campaign calendar'), campaignForm,
     table([['Campaign', (c) => c.name], ['Platform', (c) => data.platforms.find((p) => p.id === c.channel)?.name || c.channel], ['Objective', (c) => c.objective], ['Dates', (c) => `${c.starts_at || 'No start'} – ${c.ends_at || 'No end'}`], ['Status', (c) => pill(c.status)], ['', (c) => c.status === 'planned' && c.channel !== 'google_ads' && act('Activate (organic only)', () => api(`/api/marketing/campaigns/${c.id}/status`, { status: 'active' }), { cls: 'ghost' })]], data.campaigns, 'No campaigns yet.'),
@@ -354,20 +362,24 @@ async function approvals() {
 }
 const logs = async () => table([['When', (l) => when(l.created_at)], ['Who', (l) => l.actor], ['Action', (l) => l.action], ['Detail', (l) => l.detail]], await list('logs'));
 const agents = async (o) => {
-  const [health, queue] = await Promise.all([api('/api/agent-health'), api('/api/agent-queue')]);
+  const [health, queue, businessReports] = await Promise.all([api('/api/agent-health'), api('/api/agent-queue'), api('/api/business-reports')]);
   const failed = health.agents.reduce((n, a) => n + Number(a.failed_24h || 0), 0);
   const completed = health.agents.reduce((n, a) => n + Number(a.completed_24h || 0), 0);
   const skipped = health.agents.reduce((n, a) => n + Number(a.skipped_24h || 0), 0);
   const enabledScheduled = health.agents.filter((a) => SCHEDULED_AGENT_CODES.has(a.code) && a.enabled).length;
   const enabledGates = health.agents.filter((a) => PROJECT_TYPE_GATES.has(a.code) && a.enabled).length;
   const counts = queue.counts || {};
+  const reports = businessReports.reports || [];
   return [h('div', { class: 'row' }, act('Run full business cycle', runCycle), act('Process next queued task', async () => { const r = await api('/api/agent-queue/process', {}); toast(r.summary || r.status); })),
+    act('Create today’s business report', () => api('/api/business-reports/daily', {}), { cls: 'ghost' }),
+    Number(counts.failed || 0) > 0 && h('div', { class: 'alert', role: 'alert' }, `${counts.failed} queued task(s) exhausted retries and need owner review. Open the durable queue below for the failed step and its last result.`),
     h('p', { class: 'muted' }, o.ai.connected && o.settings.ai_enabled === '1' ? 'AI wording is enabled; prices, money and approvals remain rule-based.' : 'Scheduled specialists use deterministic rules and templates. External AI calls are disabled by the zero-spend policy.'),
     h('p', { class: 'muted' }, 'Website and Discord are project-type gates: they control whether the Builder may build those project types. They are not separate scheduled specialists.'),
     h('div', { class: 'cards' }, stat('Completed (24h)', completed), stat('Failed (24h)', failed), stat('Skipped (24h)', skipped), stat('Enabled scheduled specialists', enabledScheduled), stat('Enabled project-type gates', enabledGates)),
     h('h3', {}, 'Durable work queue'),
     h('div', { class: 'cards' }, stat('Queued', counts.queued || 0), stat('Running', counts.running || 0), stat('Completed', counts.done || 0), stat('Failed', counts.failed || 0)),
     table([['Step', (t) => t.step_name], ['Agent', (t) => t.agent_code], ['Status', (t) => pill(t.status)], ['Attempts', (t) => `${t.attempts}/${t.max_attempts}`], ['Next run', (t) => when(t.available_at)], ['Error / result', (t) => t.last_error || t.result_summary || '—']], queue.recent),
+    h('h3', {}, 'Daily business reports'), reports.length ? reports.map((item) => { let report = {}; try { report = JSON.parse(item.report_json); } catch {} return h('details', {}, h('summary', {}, item.report_date), h('p', {}, `${report.inboundEnquiries || 0} new enquiries · ${report.finance?.customers || 0} customers · ${report.finance?.open_projects || 0} open projects · ${report.finance?.pending_approvals || 0} pending approvals`), h('p', {}, `Queue: ${report.queue?.queued || 0} queued · ${report.queue?.failed || 0} failed · ${report.queue?.done || 0} complete`), h('p', {}, `Failures today: ${report.failures?.failed_steps || 0} steps · ${report.failures?.exhausted_queue_tasks || 0} exhausted tasks`), h('p', {}, `Marketing: ${report.marketing?.impressions || 0} impressions · ${report.marketing?.clicks || 0} clicks · ${report.marketing?.leads || 0} leads · £0 spend`)); }) : h('p', { class: 'muted' }, 'No daily report has been created yet.'),
     agentTable(health.agents, true), h('h3', {}, 'Recent execution history'),
     table([['When', (t) => when(t.created_at)], ['Agent', (t) => t.agent_code], ['Result', (t) => t.summary], ['Status', (t) => pill(t.status)]], health.recentTasks)];
 };

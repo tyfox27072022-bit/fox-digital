@@ -10,6 +10,7 @@ The marketing area is an organic-first workspace on the existing Worker, D1 and 
 - Owner-entered, zero-spend impressions, clicks, leads and conversions, plus a seven-day conversion summary.
 - A weekly report for the last complete Monday–Sunday period. It includes aggregate inbound enquiries by service/source and verified metrics, and is unique per week.
 - A Google OAuth connection flow for read-only Search Console / Analytics scopes and a separate Business Profile scope. OAuth state is short-lived and single-use. Refresh tokens are encrypted with AES-GCM before they reach D1; access tokens are not persisted. OAuth consent alone does not mark an API as verified or enable publishing.
+- Owner-triggered Search Console reporting lists up to five authorized site properties and reads the top ten queries for the previous 28 complete days. Google Analytics reporting lists up to five accessible GA4 properties and reads daily sessions, active users and conversions for the previous 28 days. These are bounded read-only API requests; access tokens exist only in memory, and successful calls update the connection's verification timestamp.
 
 ## Google OAuth setup
 
@@ -27,6 +28,14 @@ The marketing area is an organic-first workspace on the existing Worker, D1 and 
    Run `npx wrangler secret put GOOGLE_OAUTH_CLIENT_ID`, `npx wrangler secret put GOOGLE_OAUTH_CLIENT_SECRET`, and `npx wrangler secret put MARKETING_TOKEN_KEY` from the repository root. Use the hidden prompt each time. Do not reuse `AUTH_PEPPER` or a Stripe secret for token encryption.
 4. Sign in at `https://foxdigital.pages.dev/app/`, open Marketing, and choose the Google connection button that matches the scopes you want. After consent, the connections will remain `needs_review` until API access is separately verified. Do not interpret OAuth consent as a working Search Console, Analytics, Business Profile or publishing integration.
 5. If disconnecting reports that Google's revocation could not be confirmed, remove the app under the Google Account's third-party access page as well. Fox Digital removes the local encrypted token regardless.
+
+## Google API eligibility
+
+- Search Console needs the Search Console API enabled in the OAuth project's Google Cloud Console and an account that can access a verified site property. The application can query only properties returned by `sites.list`.
+- Analytics needs the Google Analytics Data API enabled and a Google account with access to a GA4 property. Reporting uses the official `runReport` endpoint and does not collect individual user records.
+- Business Profile is not treated as connected just because OAuth succeeds. Google's current requirements include an organization account, a profile that has been verified and active for at least 60 days, a website on the profile, and project approval from Google. The current integration prepares OAuth only; it does not read or publish Business Profile data.
+
+Official setup references: [Search Console API](https://developers.google.com/webmaster-tools), [Analytics Data API](https://developers.google.com/analytics/devguides/reporting/data/v1), [Business Profile API prerequisites](https://developers.google.com/my-business/content/prereqs).
 
 Google Search Console's API uses OAuth 2.0 and supports a read-only scope; Google Analytics Data API reports use an authorized GA4 property. [Search Console authorization](https://developers.google.com/webmaster-tools/v1/how-tos/authorizing), [Analytics Data API](https://developers.google.com/analytics/devguides/reporting/data/v1). Google Business Profile requires an API project, an organization account, an eligible verified active profile, and Google's project access approval; the published prerequisite is a verified active profile for 60+ days. [Business Profile API prerequisites](https://developers.google.com/my-business/content/prereqs).
 

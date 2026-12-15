@@ -14,6 +14,8 @@ The existing Worker cron schedule runs five bounded groups every six hours:
 4. Support and marketing: draft customer replies and marketing copy for owner review.
 5. Reporting: produce a finance snapshot and operational task/audit records.
 
+The 06:27 UTC finance slot also writes one deduplicated daily aggregate business report. It contains finance totals, lead-stage counts, queue status and failures, daily inbound enquiries and marketing totals. It is visible under AI agents in the owner dashboard. A failed queue task shows a persistent warning while that dashboard page is open. There is no configured email or SMS destination for failure alerts.
+
 These workflows use deterministic rules and templates when model inference is unavailable. They do not invent prospects, scrape contacts, send email, publish social posts, deploy customer websites, initiate refunds, or make purchases.
 
 ## How steps depend on each other
@@ -39,6 +41,7 @@ Customer acceptance, customer sign-off, outbound messages, external publishing, 
 
 - End-to-end scheduled-run verification against the production Worker and D1.
 - Dashboard controls and visibility for agent health, last run, failures and queued work.
+- Daily aggregate reports and a dashboard warning for tasks that exhaust their retries.
 - Durable retries and idempotency for every scheduled task.
 - A reviewed, no-overage inference arrangement before enabling language-model reasoning.
 - Verified integrations and consent checks before any external communication or publishing.

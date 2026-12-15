@@ -1,7 +1,7 @@
 import { SERVICES, HOSTING_PLANS, depositFor, service } from '../../../packages/shared/pricing.js';
 import * as L from './lib.js';
 import { q, all, one, run, uid, now, addDays, fail, text, email, pence, audit, auditStmt, approvalStmt } from './lib.js';
-import { parseLead, autoQuote, proposalText, scoreLead, quoteStmt, projectStmt, draftInvoice, buildProject, qaProject, runStep, financeSnapshot, STEPS, CRON_GROUPS, enqueueAgentSteps, processAgentQueue, agentQueueSnapshot, SCHEDULED_STEPS } from './agents.js';
+import { parseLead, autoQuote, proposalText, scoreLead, quoteStmt, projectStmt, draftInvoice, buildProject, qaProject, runStep, financeSnapshot, createDailyBusinessReport, STEPS, CRON_GROUPS, enqueueAgentSteps, processAgentQueue, agentQueueSnapshot, SCHEDULED_STEPS } from './agents.js';
 import { decide } from './approvals.js';
 import { projectType, discordPlan } from './builders.js';
 import { provision } from './discord.js';
@@ -13,7 +13,7 @@ import { domainRecord, verifyDomain } from './domains.js';
 import { handleStripeWebhook, retryCheckoutFulfilment } from './stripe.js';
 import { createEmbeddedCheckout, getCheckoutOrder } from './checkout.js';
 import { getPublicHostingSite, createHostingCheckout, createHostingPortal, normalizeCustomDomain, expireHostingGrace } from './hosting.js';
-import { marketingOverview, createCampaign, updateCampaignStatus, scheduleContent, markMarketingPosted, recordMarketingMetrics, createWeeklyMarketingReport, processDueMarketing, startGoogleOAuth, completeGoogleOAuth, disconnectGoogle } from './marketing.js';
+import { marketingOverview, createCampaign, updateCampaignStatus, scheduleContent, markMarketingPosted, recordMarketingMetrics, createWeeklyMarketingReport, processDueMarketing, startGoogleOAuth, completeGoogleOAuth, disconnectGoogle, readGoogleSearchConsole, readGoogleAnalytics } from './marketing.js';
 
 const routes = [];
 const route = (method, path, handler, { open = false } = {}) =>
@@ -759,6 +759,8 @@ route('GET', '/api/marketing/overview', async ({ env }) => marketingOverview(env
 route('POST', '/api/marketing/connections/google/start', async ({ env, body, user }) => startGoogleOAuth(env, user, body.purpose));
 route('GET', '/api/marketing/connections/google/callback', async ({ env, url }) => completeGoogleOAuth(env, url), { open: true });
 route('POST', '/api/marketing/connections/google/disconnect', async ({ env, user }) => disconnectGoogle(env, user.email || 'owner'));
+route('POST', '/api/marketing/google/search-console', async ({ env, user }) => readGoogleSearchConsole(env, user.email));
+route('POST', '/api/marketing/google/analytics', async ({ env, user }) => readGoogleAnalytics(env, user.email));
 route('POST', '/api/marketing/campaigns', async ({ env, body }) => createCampaign(env, body));
 route('POST', '/api/marketing/campaigns/:id/status', async ({ env, params, body }) => updateCampaignStatus(env, params.id, body));
 route('POST', '/api/marketing/:id/schedule', async ({ env, params, body }) => scheduleContent(env, params.id, body));
@@ -797,6 +799,8 @@ route('GET', '/api/agent-health', async ({ env }) => {
 });
 route('GET', '/api/agent-queue', async ({ env }) => agentQueueSnapshot(env));
 route('POST', '/api/agent-queue/process', async ({ env }) => processAgentQueue(env, 'owner'));
+route('GET', '/api/business-reports', async ({ env }) => ({ reports: await all(env, 'SELECT report_date,report_json,created_at FROM daily_business_reports ORDER BY report_date DESC LIMIT 30') }));
+route('POST', '/api/business-reports/daily', async ({ env }) => createDailyBusinessReport(env));
 
 route('POST', '/api/emergency-stop', async ({ env, body }) => {
   const on = body.on === true;
@@ -970,10 +974,13 @@ export default {
       await retryCheckoutFulfilment(env, ctx);
       await processDueMarketing(env, 'cron');
       const scheduledAt = new Date(event.scheduledTime).toISOString();
-      if (!await L.isStopped(env) && new Date(scheduledAt).getUTCDay() === 1 && new Date(scheduledAt).getUTCHours() === 6 && new Date(scheduledAt).getUTCMinutes() === 0) await createWeeklyMarketingReport(env);
+      const scheduleDate = new Date(scheduledAt);
+      if (!await L.isStopped(env) && scheduleDate.getUTCDay() === 1 && scheduleDate.getUTCHours() === 6 && scheduleDate.getUTCMinutes() === 0) await createWeeklyMarketingReport(env);
       const minute = new Date(event.scheduledTime).getUTCMinutes();
       if (minute === 0) await enqueueAgentSteps(env, SCHEDULED_STEPS, scheduledAt);
       await processAgentQueue(env, 'cron');
+      // Daily aggregates run after the finance queue slot, avoiding the lead-research query peak at :00.
+      if (!await L.isStopped(env) && scheduleDate.getUTCHours() === 6 && minute === 27) await createDailyBusinessReport(env, scheduledAt.slice(0, 10));
     })());
   },
 };

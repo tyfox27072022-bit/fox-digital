@@ -1,11 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1 } from '../scripts/d1-shim.mjs';
-import { enqueueAgentSteps, processAgentQueue, agentQueueSnapshot, STEPS, SCHEDULED_STEPS } from '../apps/api/src/agents.js';
+import { enqueueAgentSteps, processAgentQueue, agentQueueSnapshot, createDailyBusinessReport, STEPS, SCHEDULED_STEPS } from '../apps/api/src/agents.js';
 
 function envWithDb() {
   return { DB: createD1().migrate() };
 }
+
+test('daily business report snapshots aggregates once per UTC date and never records spend', async () => {
+  const env = envWithDb();
+  const first = await createDailyBusinessReport(env, '2026-12-15');
+  const second = await createDailyBusinessReport(env, '2026-12-15');
+  assert.equal(first.created, true);
+  assert.equal(second.created, false);
+  const report = JSON.parse(second.report_json);
+  assert.equal(report.date, '2026-12-15');
+  assert.equal(report.marketing.spend_pence, 0);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM daily_business_reports').first()).n, 1);
+});
 
 test('scheduled specialist work is durably queued once per cron occurrence', async () => {
   const env = envWithDb();

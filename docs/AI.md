@@ -31,6 +31,15 @@ Do not enable Cloudflare Workers AI, Groq, Gemini, or another provider until the
 
 A request-count limit is not automatically a financial spending cap. Never raise the production daily limit or add/activate a paid provider without explicit approval.
 
+## Free-tier comparison (reviewed 15 December 2026)
+
+- **Workers AI** is the best fit for the existing Worker because it uses the already configured binding and avoids exporting enquiry text to another AI provider. Cloudflare currently lists 10,000 Neurons per day; requests stop on Workers Free after the allocation, while Workers Paid charges $0.011 per 1,000 Neurons above it. The connected account's plan is not verified, so this is not a guaranteed no-charge configuration for Fox Digital.
+- **Gemini API** offers free access to selected models with rate limits. Google's pricing page says free-tier content may be used to improve its products; it is unsuitable for customer enquiry data without a separate privacy and terms review. Account eligibility and quotas are not guaranteed.
+- **Groq** exposes free-tier rate limits that vary by model and organization. Its higher Developer tier is usage billed. This is not a reliable no-cost production capacity commitment.
+- The existing provider router can fall back between configured providers, but each attempt consumes its own quota reservation. Fallback is a resilience feature, not a guarantee of zero spend. No new model, key, provider or paid API was enabled for this release.
+
+Sources: [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/), [Gemini API pricing and free-tier terms](https://ai.google.dev/gemini-api/docs/pricing), [Groq rate limits](https://console.groq.com/docs/rate-limits), [Groq billing FAQ](https://console.groq.com/docs/billing-faqs).
+
 ## Human review
 
 AI-generated wording, if separately enabled and approved in a future release, must remain a draft for owner review. Prices, deposits, invoices, approvals, QA decisions, and external actions are controlled by application code and explicit approval gates.
