@@ -70,3 +70,31 @@ footer p{color:#5d6b62}
 a{color:#39851d}
 .brand{color:#202d24}
 .button{color:#071007}
+
+
+/* Defined light-theme surfaces: crisp borders, green details and soft depth. */
+:root{--line:#d5e1d7;--green-line:#b7d9a9;--surface-shadow:0 8px 24px rgba(27,55,32,.07);--surface-shadow-hover:0 15px 34px rgba(27,55,32,.12)}
+header{border-bottom:1px solid #d7e3d9;box-shadow:0 5px 18px rgba(27,55,32,.06)}
+nav a{padding:.48rem .72rem;border:1px solid transparent;border-radius:8px;transition:background .18s,border-color .18s,color .18s}
+nav a:hover,nav a[aria-current=page]{background:#f0f8ed;border-color:#c9e3bd;color:#347b1b}
+section{position:relative}
+section+section{border-top:1px solid #e7eee8}
+.alt,.page-section{border-block:1px solid #e0e9e1!important;background:#f7faf7!important}
+.hero{border:1px solid #dce8dd;border-inline:0;box-shadow:inset 0 -3px 0 #68c93818}
+.hero:after{opacity:.18}
+.card,.content-panel{border:1px solid #d5e1d7;border-radius:14px;background:#fff;box-shadow:var(--surface-shadow);overflow:hidden}
+.card{padding:1.55rem;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
+.card:before{left:0;top:0;width:100%;height:3px;background:linear-gradient(90deg,#68c938,#b4e69a 60%,transparent)}
+.card:hover,.content-panel:hover{border-color:#a9c99f;box-shadow:var(--surface-shadow-hover)}
+.content-panel{position:relative}
+.content-panel:before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:linear-gradient(#68c938,#b7e59f);border-radius:14px 0 0 14px}
+input,select,textarea{border:1px solid #cbd9ce;border-radius:9px;box-shadow:inset 0 1px 2px rgba(27,55,32,.035)}
+input:hover,select:hover,textarea:hover{border-color:#a9c5ad}
+input:focus,select:focus,textarea:focus{border-color:#68b93e;box-shadow:0 0 0 3px rgba(104,185,62,.14)}
+.button{border:1px solid #5cab32;border-radius:9px;box-shadow:0 5px 14px rgba(75,145,39,.18)}
+.button:hover{box-shadow:0 9px 22px rgba(75,145,39,.25)}
+table{border:1px solid #d5e1d7;border-radius:12px;box-shadow:var(--surface-shadow)}
+td{border-bottom:1px solid #e6eee7}
+footer{border-top:2px solid #68c938}
+:focus-visible{outline:3px solid #68b93e;outline-offset:3px}
+@media(max-width:760px){nav a{padding:.38rem .58rem}.card{padding:1.25rem}}
