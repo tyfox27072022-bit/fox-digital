@@ -281,6 +281,20 @@ test('concurrent project builds are fenced to one lease owner', async () => {
   assert.ok((await env.DB.prepare("SELECT COUNT(*) AS n FROM deliverables WHERE project_id='project-build-lock'").first()).n > 0);
 });
 
+test('a completed project build cannot be overwritten without explicit confirmation', async () => {
+  const env = envWithDb();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO leads (id,business_name,service_type,intake,created_at,updated_at) VALUES ('lead-build-confirm','Build confirmation','automation','{}',datetime('now'),datetime('now'))"),
+    env.DB.prepare("INSERT INTO projects (id,lead_id,type,title,created_at,updated_at) VALUES ('project-build-confirm','lead-build-confirm','automation','Build confirmation',datetime('now'),datetime('now'))"),
+  ]);
+  await buildProject(env, 'project-build-confirm');
+  const before = await env.DB.prepare("SELECT COUNT(*) AS n FROM deliverables WHERE project_id='project-build-confirm'").first();
+  await assert.rejects(() => buildProject(env, 'project-build-confirm'), /Confirm overwrite explicitly/);
+  const after = await env.DB.prepare("SELECT COUNT(*) AS n FROM deliverables WHERE project_id='project-build-confirm'").first();
+  assert.equal(after.n, before.n);
+  assert.equal((await env.DB.prepare("SELECT build_claim_token FROM projects WHERE id='project-build-confirm'").first()).build_claim_token, null);
+});
+
 test('support reply and marketing draft side effects are idempotent under concurrent retries', async () => {
   const env = envWithDb();
   await env.DB.prepare(`INSERT INTO leads (id,business_name,contact_name,service_type,intake,created_at,updated_at)
