@@ -26,7 +26,9 @@ test('marketing draft retries with the same execution key do not duplicate conte
 
   const draft = await env.DB.prepare("SELECT id FROM marketing_content WHERE agent_dedupe_key='content:post:queue:test-marketing-task'").first();
   assert.ok(draft?.id);
+  assert.match(draft.id, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM marketing_assets WHERE content_id=?').bind(draft.id).first()).n, 1);
+  assert.equal((await env.DB.prepare('SELECT id FROM marketing_assets WHERE content_id=?').bind(draft.id).first()).id, `${draft.id}-asset`);
   assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM approvals WHERE type='publish_content' AND ref_id=?").bind(draft.id).first()).n, 1);
 });
 
