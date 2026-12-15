@@ -337,20 +337,33 @@ const PIPELINE = ['research', 'hot_leads', 'build', 'qa', 'invoices'];
 
 /** Add scheduled specialist work once per cron occurrence. The dedupe key makes retries safe. */
 export async function enqueueAgentSteps(env, names, scheduledAt) {
+  if (!Array.isArray(names) || names.length === 0) fail(400, 'At least one specialist step is required');
+  if (new Set(names).size !== names.length) fail(400, 'Duplicate specialist steps are not allowed');
+  for (const name of names) if (!STEPS[name]) fail(404, 'Unknown step');
+
+  // Pipeline work must be enqueued in its declared order. Link each included
+  // stage to the preceding included stage, even when intermediate stages are
+  // intentionally omitted from this invocation.
+  const pipelineIndexes = names.filter((name) => PIPELINE.includes(name)).map((name) => PIPELINE.indexOf(name));
+  if (pipelineIndexes.some((value, index) => index > 0 && value <= pipelineIndexes[index - 1])) {
+    fail(400, 'Pipeline steps must be enqueued in dependency order');
+  }
+
   const at = new Date(scheduledAt).toISOString();
   const queued = {};
+  let previousPipelineStep = null;
   for (let index = 0; index < names.length; index++) {
     const name = names[index];
-    const step = STEPS[name];
-    if (!step) fail(404, 'Unknown step');
-    const [agent] = step;
+    const [agent] = STEPS[name];
     const dedupeKey = `cron:${at}:${name}`;
     const createdAt = new Date(Date.parse(at) + index).toISOString();
+    const dependsOn = PIPELINE.includes(name) ? (queued[previousPipelineStep] || null) : null;
     await run(env, `INSERT OR IGNORE INTO agent_work_queue
       (id,dedupe_key,step_name,agent_code,status,attempts,max_attempts,available_at,created_at,updated_at,depends_on_id)
       VALUES (?,?,?,?,'queued',0,3,?,?,?,?)`,
-      uid(), dedupeKey, name, agent, at, createdAt, now(), queued[PIPELINE[PIPELINE.indexOf(name) - 1]] || null);
+      uid(), dedupeKey, name, agent, at, createdAt, now(), dependsOn);
     queued[name] = (await one(env, 'SELECT id FROM agent_work_queue WHERE dedupe_key=?', dedupeKey))?.id;
+    if (PIPELINE.includes(name)) previousPipelineStep = name;
   }
   return names.length;
 }
