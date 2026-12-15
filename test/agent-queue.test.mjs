@@ -71,6 +71,22 @@ test('running queue rows with a missing lease timestamp are recovered safely', a
   assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM operational_alerts WHERE category='queue_failure' AND status='open'").first()).n, 1);
 });
 
+test('an expired final-attempt lease fails permanently and skips dependent work', async () => {
+  const env = envWithDb();
+  await enqueueAgentSteps(env, ['research', 'hot_leads'], '2026-12-09T00:00:00.000Z');
+  await env.DB.prepare("UPDATE agent_work_queue SET status='running',attempts=max_attempts,locked_at='2000-01-01T00:00:00.000Z',claim_token='expired-final-lease' WHERE step_name='research'").run();
+
+  const result = await processAgentQueue(env, 'recovery-test');
+  assert.equal(result.status, 'idle');
+  const research = await env.DB.prepare("SELECT status,last_error,claim_token FROM agent_work_queue WHERE step_name='research'").first();
+  const handoff = await env.DB.prepare("SELECT status,last_error FROM agent_work_queue WHERE step_name='hot_leads'").first();
+  assert.equal(research.status, 'failed');
+  assert.match(research.last_error, /final attempt/);
+  assert.equal(research.claim_token, null);
+  assert.equal(handoff.status, 'skipped');
+  assert.match(handoff.last_error, /prerequisite/);
+});
+
 test('queue respects emergency stop and executes queued deterministic work after release', async () => {
   const env = envWithDb();
   await enqueueAgentSteps(env, ['finance'], '2026-12-09T00:00:00.000Z');
