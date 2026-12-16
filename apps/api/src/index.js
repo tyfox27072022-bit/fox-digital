@@ -538,78 +538,113 @@ route('GET', '/api/projects/:id', async ({ env, params }) => ({
   discordLive: !!env.DISCORD_BOT_TOKEN,
 }));
 const notStopped = async (env) => { if (await L.isStopped(env)) fail(423, 'Emergency stop is on'); };
+async function claimProjectOperation(env, projectId) {
+  const token = uid();
+  const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const result = await run(env, `UPDATE projects SET build_claim_token=?,build_locked_at=?
+    WHERE id=? AND status!='delivered'
+      AND (build_claim_token IS NULL OR build_locked_at IS NULL OR build_locked_at < ?)`,
+  token, now(), projectId, staleBefore);
+  if (!result.meta.changes) {
+    const project = await one(env, 'SELECT id FROM projects WHERE id=?', projectId);
+    if (!project) fail(404, 'Project not found');
+    fail(409, 'Another project operation currently owns this project. Retry after it finishes.');
+  }
+  return token;
+}
+async function releaseProjectOperation(env, projectId, token) {
+  await run(env, 'UPDATE projects SET build_claim_token=NULL,build_locked_at=NULL WHERE id=? AND build_claim_token=?', projectId, token);
+}
 route('POST', '/api/projects/:id/build', async ({ env, params, body }) => { await notStopped(env); const overwrite = body?.confirmOverwrite === true; const n = await buildProject(env, params.id, { overwrite }); await audit(env, 'owner', overwrite ? 'project.rebuilt_with_overwrite' : 'project.built', params.id); return { files: n }; });
 route('POST', '/api/projects/:id/qa', async ({ env, params }) => { await notStopped(env); const report = await qaProject(env, params.id); await audit(env, 'owner', 'project.qa', `${params.id} passed=${report.passed}`); return report; });
 route('POST', '/api/projects/:id/file', async ({ env, params, body }) => {
-  const p = await getProject(env, params.id);
-  if (p.status === 'delivered') fail(409, 'Delivered projects are locked');
-  if (typeof body.content !== 'string' || body.content.length > 200_000) fail(400, 'File content is missing or too large');
-  const path = text(body.path, 'Path', { max: 100 });
-  const hosted = await one(env, 'SELECT id,plan_code FROM hosted_sites WHERE project_id=? AND status=\'active\'', p.id);
-  const plan = HOSTING_PLANS.find((candidate) => candidate.code === hosted?.plan_code);
-  if (plan) {
-    const usage = await one(env, `SELECT COUNT(*) AS files,
-      COALESCE(SUM(length(CAST(content AS BLOB))),0) AS bytes,
-      COALESCE(MAX(CASE WHEN path=? THEN length(CAST(content AS BLOB)) END),0) AS old_bytes
-      FROM deliverables WHERE project_id=?`, path, p.id);
-    if (!usage || usage.files > plan.maxFiles || usage.bytes - usage.old_bytes + new TextEncoder().encode(body.content).length > plan.maxBytes) {
-      fail(409, 'This edit would exceed the active hosting plan limits. Upgrade the plan or optimise the website files first.');
+  const token = await claimProjectOperation(env, params.id);
+  try {
+    const p = await one(env, 'SELECT * FROM projects WHERE id=? AND build_claim_token=?', params.id, token);
+    if (!p) fail(409, 'Project operation lease expired');
+    if (p.status === 'delivered') fail(409, 'Delivered projects are locked');
+    if (typeof body.content !== 'string' || body.content.length > 200_000) fail(400, 'File content is missing or too large');
+    const path = text(body.path, 'Path', { max: 100 });
+    const hosted = await one(env, "SELECT id,plan_code FROM hosted_sites WHERE project_id=? AND status='active'", p.id);
+    const plan = HOSTING_PLANS.find((candidate) => candidate.code === hosted?.plan_code);
+    if (plan) {
+      const usage = await one(env, `SELECT COUNT(*) AS files,
+        COALESCE(SUM(length(CAST(content AS BLOB))),0) AS bytes,
+        COALESCE(MAX(CASE WHEN path=? THEN length(CAST(content AS BLOB)) END),0) AS old_bytes
+        FROM deliverables WHERE project_id=?`, path, p.id);
+      if (!usage || usage.files > plan.maxFiles || usage.bytes - usage.old_bytes + new TextEncoder().encode(body.content).length > plan.maxBytes) {
+        fail(409, 'This edit would exceed the active hosting plan limits. Upgrade the plan or optimise the website files first.');
+      }
     }
-  }
-  const before = await projectFiles(env, p.id);
-  if (!before.some((f) => f.path === path)) fail(404, 'File not found');
-  await env.DB.batch([
-    ...snapshotStmts(env, p.id, `Before editing ${path}`, before),
-    q(env, 'UPDATE deliverables SET content=?, updated_at=? WHERE project_id=? AND path=?', body.content, now(), p.id, path),
-  ]);
-  // Any edit invalidates QA and a waiting handover request.
-  await env.DB.batch([
-    q(env, "UPDATE projects SET status='built', qa_report=NULL, updated_at=? WHERE id=?", now(), p.id),
-    q(env, "UPDATE approvals SET status='superseded', decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending'", now(), p.id),
-    auditStmt(env, 'owner', 'project.file_edited', `${p.id} ${body.path}`),
-  ]);
-  return { ok: true };
+    const before = await projectFiles(env, p.id);
+    if (!before.some((f) => f.path === path)) fail(404, 'File not found');
+    const results = await env.DB.batch([
+      ...snapshotStmts(env, p.id, `Before editing ${path}`, before, token),
+      q(env, `UPDATE deliverables SET content=?,updated_at=? WHERE project_id=? AND path=?
+        AND EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)`, body.content, now(), p.id, path, p.id, token),
+      q(env, "UPDATE projects SET status='built',qa_report=NULL,updated_at=? WHERE id=? AND build_claim_token=?", now(), p.id, token),
+      q(env, "UPDATE approvals SET status='superseded',decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending' AND EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)", now(), p.id, p.id, token),
+      q(env, "INSERT INTO audit_logs (id,actor,action,detail,created_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)", uid(), 'owner', 'project.file_edited', `${p.id} ${path}`, now(), p.id, token),
+      q(env, 'UPDATE projects SET build_claim_token=NULL,build_locked_at=NULL WHERE id=? AND build_claim_token=?', p.id, token),
+    ]);
+    const editResult = results[snapshotStmts(env, p.id, `Before editing ${path}`, before, token).length];
+    if (editResult?.meta?.changes !== 1 || results.at(-1)?.meta?.changes !== 1) fail(409, 'Project operation lease expired; the edit was discarded.');
+    return { ok: true };
+  } finally { await releaseProjectOperation(env, params.id, token); }
 });
 route('POST', '/api/projects/:id/restore', async ({ env, params, body }) => {
   await notStopped(env);
-  const p = await getProject(env, params.id);
-  if (p.status === 'delivered') fail(409, 'Delivered projects are locked');
-  if (body.confirm !== true) fail(400, 'Confirm that you want to replace the current files');
-  const version = await one(env, 'SELECT files FROM deliverable_versions WHERE id=? AND project_id=?', text(body.versionId, 'Version', { max: 50, required: true }), p.id) || fail(404, 'Version not found');
-  const current = await projectFiles(env, p.id);
-  await env.DB.batch([
-    ...snapshotStmts(env, p.id, 'Before restore', current),
-    q(env, 'DELETE FROM deliverables WHERE project_id=?', p.id),
-    ...JSON.parse(version.files).map((f) => q(env, 'INSERT INTO deliverables (id,project_id,path,content,updated_at) VALUES (?,?,?,?,?)', uid(), p.id, f.path, f.content, now())),
-    q(env, "UPDATE projects SET status='built', qa_report=NULL, updated_at=? WHERE id=?", now(), p.id),
-    q(env, "UPDATE approvals SET status='superseded', decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending'", now(), p.id),
-    auditStmt(env, 'owner', 'project.version_restored', p.id),
-  ]);
-  return { ok: true };
+  const token = await claimProjectOperation(env, params.id);
+  try {
+    const p = await one(env, 'SELECT * FROM projects WHERE id=? AND build_claim_token=?', params.id, token);
+    if (!p) fail(409, 'Project operation lease expired');
+    if (p.status === 'delivered') fail(409, 'Delivered projects are locked');
+    if (body.confirm !== true) fail(400, 'Confirm that you want to replace the current files');
+    const version = await one(env, 'SELECT files FROM deliverable_versions WHERE id=? AND project_id=?', text(body.versionId, 'Version', { max: 50, required: true }), p.id) || fail(404, 'Version not found');
+    const current = await projectFiles(env, p.id);
+    const statements = [
+      ...snapshotStmts(env, p.id, 'Before restore', current, token),
+      q(env, 'DELETE FROM deliverables WHERE project_id=? AND EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)', p.id, p.id, token),
+      ...JSON.parse(version.files).map((file) => q(env, 'INSERT INTO deliverables (id,project_id,path,content,updated_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)', uid(), p.id, file.path, file.content, now(), p.id, token)),
+      q(env, "UPDATE projects SET status='built',qa_report=NULL,updated_at=? WHERE id=? AND build_claim_token=?", now(), p.id, token),
+      q(env, "UPDATE approvals SET status='superseded',decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending' AND EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)", now(), p.id, p.id, token),
+      q(env, "INSERT INTO audit_logs (id,actor,action,detail,created_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)", uid(), 'owner', 'project.version_restored', p.id, now(), p.id, token),
+      q(env, 'UPDATE projects SET build_claim_token=NULL,build_locked_at=NULL WHERE id=? AND build_claim_token=?', p.id, token),
+    ];
+    const results = await env.DB.batch(statements);
+    const snapshotCount = snapshotStmts(env, p.id, 'Before restore', current, token).length;
+    if (results[snapshotCount]?.meta?.changes !== 1 || results.at(-1)?.meta?.changes !== 1) fail(409, 'Project operation lease expired; restore was discarded.');
+    return { ok: true };
+  } finally { await releaseProjectOperation(env, params.id, token); }
 });
-// A "Pay now" button that goes to the client's OWN payment account. Fox Digital never handles that money.
-const CLIENT_PAY_LINK = /^https:\/\/(buy\.stripe\.com|donate\.stripe\.com|paypal\.me|www\.paypal\.com\/paypalme)\/[A-Za-z0-9_\-/.]{3,120}$/;
-const PAY_BLOCK = /<!-- pay:start -->[\s\S]*?<!-- pay:end -->\n?/;
 route('POST', '/api/projects/:id/payment-link', async ({ env, params, body }) => {
   await notStopped(env);
-  const p = await getProject(env, params.id);
-  if (p.type !== 'website' || p.status === 'delivered') fail(409, 'Add the button to a website project before delivery');
-  const link = text(body.url, 'Payment link', { max: 200 });
-  if (link && !CLIENT_PAY_LINK.test(link)) fail(400, 'Use a Stripe Payment Link (https://buy.stripe.com/...) or PayPal.Me link from the client\'s own account');
-  if (link && body.confirm !== true) fail(400, 'Confirm that this link belongs to the client, not to Fox Digital');
-  const files = await projectFiles(env, p.id);
-  const index = files.find((f) => f.path === 'index.html') || fail(409, 'Build the website first');
-  const block = link ? `<!-- pay:start -->\n<section class="contact"><div class="wrap"><p><a class="button" href="${link}" rel="noopener">Pay now</a></p></div></section>\n<!-- pay:end -->\n` : '';
-  const html = index.content.replace(PAY_BLOCK, '').replace('</main>', () => `${block}</main>`);
-  if (block && !html.includes('<!-- pay:start -->')) fail(409, 'index.html has no </main> tag to place the button before');
-  await env.DB.batch([
-    ...snapshotStmts(env, p.id, 'Before payment button change', files),
-    q(env, "UPDATE deliverables SET content=?, updated_at=? WHERE project_id=? AND path='index.html'", html, now(), p.id),
-    q(env, "UPDATE projects SET status='built', qa_report=NULL, updated_at=? WHERE id=?", now(), p.id),
-    q(env, "UPDATE approvals SET status='superseded', decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending'", now(), p.id),
-    auditStmt(env, 'owner', link ? 'project.client_payment_link_added' : 'project.client_payment_link_removed', p.id),
-  ]);
-  return { ok: true };
+  const token = await claimProjectOperation(env, params.id);
+  try {
+    const p = await one(env, 'SELECT * FROM projects WHERE id=? AND build_claim_token=?', params.id, token);
+    if (!p) fail(409, 'Project operation lease expired');
+    if (p.type !== 'website' || p.status === 'delivered') fail(409, 'Add the button to a website project before delivery');
+    const link = text(body.url, 'Payment link', { max: 200 });
+    if (link && !CLIENT_PAY_LINK.test(link)) fail(400, "Use a Stripe Payment Link or PayPal.Me link from the client's own account");
+    if (link && body.confirm !== true) fail(400, "Confirm that this link belongs to the client, not to Fox Digital");
+    const files = await projectFiles(env, p.id);
+    const index = files.find((file) => file.path === 'index.html') || fail(409, 'Build the website first');
+    const block = link ? `<!-- pay:start -->\n<section class="contact"><div class="wrap"><p><a class="button" href="${link}" rel="noopener">Pay now</a></p></div></section>\n<!-- pay:end -->\n` : '';
+    const html = index.content.replace(PAY_BLOCK, '').replace('</main>', () => `${block}</main>`);
+    if (block && !html.includes('<!-- pay:start -->')) fail(409, 'index.html has no </main> tag to place the button before');
+    const snapshot = snapshotStmts(env, p.id, 'Before payment button change', files, token);
+    const results = await env.DB.batch([
+      ...snapshot,
+      q(env, `UPDATE deliverables SET content=?,updated_at=? WHERE project_id=? AND path='index.html'
+        AND EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)`, html, now(), p.id, p.id, token),
+      q(env, "UPDATE projects SET status='built',qa_report=NULL,updated_at=? WHERE id=? AND build_claim_token=?", now(), p.id, token),
+      q(env, "UPDATE approvals SET status='superseded',decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending' AND EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)", now(), p.id, p.id, token),
+      q(env, "INSERT INTO audit_logs (id,actor,action,detail,created_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)", uid(), 'owner', link ? 'project.client_payment_link_added' : 'project.client_payment_link_removed', p.id, now(), p.id, token),
+      q(env, 'UPDATE projects SET build_claim_token=NULL,build_locked_at=NULL WHERE id=? AND build_claim_token=?', p.id, token),
+    ]);
+    if (results[snapshot.length]?.meta?.changes !== 1 || results.at(-1)?.meta?.changes !== 1) fail(409, 'Project operation lease expired; payment-link change was discarded.');
+    return { ok: true };
+  } finally { await releaseProjectOperation(env, params.id, token); }
 });
 route('POST', '/api/projects/:id/plan', async ({ env, params, body }) => {
   await getProject(env, params.id);
