@@ -63,14 +63,18 @@ test('file edits, restores and payment-link changes cannot bypass an active proj
   const [{ id }] = (await api('GET', '/api/list/projects')).rows;
   await api('POST', `/api/projects/${id}/build`, {});
   const before = await api('GET', `/api/projects/${id}`);
+  await api('POST', `/api/projects/${id}/file`, { path: 'about.html', content: 'existing safe edit' });
+  const edited = await api('GET', `/api/projects/${id}`);
+  const versionId = edited.versions[0]?.id;
+  assert.ok(versionId, 'the safe edit should create a restorable version');
   await env.DB.prepare("UPDATE projects SET build_claim_token='other-operation',build_locked_at='2099-01-01T00:00:00.000Z' WHERE id=?").bind(id).run();
 
   await api('POST', `/api/projects/${id}/file`, { path: 'about.html', content: 'should not be written' }, 409);
-  await api('POST', `/api/projects/${id}/restore`, { versionId: before.versions[0].id, confirm: true }, 409);
+  await api('POST', `/api/projects/${id}/restore`, { versionId, confirm: true }, 409);
   await api('POST', `/api/projects/${id}/payment-link`, { url: 'https://buy.stripe.com/test123', confirm: true }, 409);
 
   const after = await api('GET', `/api/projects/${id}`);
-  assert.deepEqual(after.files, before.files);
+  assert.deepEqual(after.files, edited.files);
   assert.equal(after.project.build_claim_token, 'other-operation');
 });
 
