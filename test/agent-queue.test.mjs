@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1 } from '../scripts/d1-shim.mjs';
-import { enqueueAgentSteps, processAgentQueue, agentQueueSnapshot, createDailyBusinessReport, draftInvoice, buildProject, STEPS, SCHEDULED_STEPS } from '../apps/api/src/agents.js';
+import { enqueueAgentSteps, processAgentQueue, agentQueueSnapshot, createDailyBusinessReport, draftInvoice, buildProject, qaProject, STEPS, SCHEDULED_STEPS } from '../apps/api/src/agents.js';
 
 function envWithDb() {
   return { DB: createD1().migrate() };
@@ -312,6 +312,35 @@ test('concurrent project builds are fenced to one lease owner', async () => {
   assert.equal(project.status, 'built');
   assert.equal(project.build_claim_token, null);
   assert.ok((await env.DB.prepare("SELECT COUNT(*) AS n FROM deliverables WHERE project_id='project-build-lock'").first()).n > 0);
+});
+
+test('project QA is fenced by the same lease as builds and releases it after success', async () => {
+  const env = envWithDb();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO leads (id,business_name,service_type,intake,created_at,updated_at) VALUES ('lead-qa-lock','QA lock test','automation','{}',datetime('now'),datetime('now'))"),
+    env.DB.prepare("INSERT INTO projects (id,lead_id,type,title,created_at,updated_at) VALUES ('project-qa-lock','lead-qa-lock','automation','QA lock test',datetime('now'),datetime('now'))"),
+  ]);
+  await buildProject(env, 'project-qa-lock');
+  const report = await qaProject(env, 'project-qa-lock');
+  assert.equal(report.passed, true);
+  const project = await env.DB.prepare("SELECT status,build_claim_token,build_locked_at,qa_report FROM projects WHERE id='project-qa-lock'").first();
+  assert.equal(project.status, 'ready');
+  assert.equal(project.build_claim_token, null);
+  assert.equal(project.build_locked_at, null);
+  assert.ok(project.qa_report);
+});
+
+test('QA cannot inspect or approve a project while another operation owns its lease', async () => {
+  const env = envWithDb();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO leads (id,business_name,service_type,intake,created_at,updated_at) VALUES ('lead-qa-busy','QA busy test','automation','{}',datetime('now'),datetime('now'))"),
+    env.DB.prepare("INSERT INTO projects (id,lead_id,type,title,status,build_claim_token,build_locked_at,created_at,updated_at) VALUES ('project-qa-busy','lead-qa-busy','automation','QA busy test','built','active-operation','2099-01-01T00:00:00.000Z',datetime('now'),datetime('now'))"),
+  ]);
+  await assert.rejects(() => qaProject(env, 'project-qa-busy'), (error) => error.status === 409);
+  const project = await env.DB.prepare("SELECT status,qa_report,build_claim_token FROM projects WHERE id='project-qa-busy'").first();
+  assert.equal(project.status, 'built');
+  assert.equal(project.qa_report, null);
+  assert.equal(project.build_claim_token, 'active-operation');
 });
 
 test('a completed project build cannot be overwritten without explicit confirmation', async () => {
