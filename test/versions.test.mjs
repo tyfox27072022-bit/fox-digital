@@ -78,6 +78,29 @@ test('file edits, restores and payment-link changes cannot bypass an active proj
   assert.equal(after.project.build_claim_token, 'other-operation');
 });
 
+test('client payment links can be added and removed under the project lease', async () => {
+  const env = { DB: createD1().migrate(), SETUP_TOKEN: 'test-setup-token-123', AUTH_PEPPER: 'pepper' };
+  let cookie;
+  const api = async (method, path, body, expected = 200) => {
+    const res = await worker.fetch(new Request('https://api.example' + path, { method, headers: { ...(body && { 'content-type': 'application/json' }), ...(cookie && { cookie }) }, body: body && JSON.stringify(body) }), env);
+    const data = await res.json();
+    assert.equal(res.status, expected, `${path}: ${JSON.stringify(data)}`);
+    cookie ||= res.headers.get('set-cookie')?.split(';')[0];
+    return data;
+  };
+  await api('POST', '/api/auth/setup', { setupToken: env.SETUP_TOKEN, email: 'owner@example.com', password: 'correct horse battery' });
+  const { id: leadId } = await api('POST', '/api/leads', { businessName: 'Payments Co', serviceType: 'website', pages: 'About' });
+  await api('POST', `/api/leads/${leadId}/project`, {});
+  const [{ id }] = (await api('GET', '/api/list/projects')).rows;
+  await api('POST', `/api/projects/${id}/build`, {});
+  await api('POST', `/api/projects/${id}/payment-link`, { url: 'https://buy.stripe.com/test_12345', confirm: true });
+  let project = await api('GET', `/api/projects/${id}`);
+  assert.match(project.files.find((file) => file.path === 'index.html').content, /https:\/\/buy\.stripe\.com\/test_12345/);
+  await api('POST', `/api/projects/${id}/payment-link`, { url: '' });
+  project = await api('GET', `/api/projects/${id}`);
+  assert.doesNotMatch(project.files.find((file) => file.path === 'index.html').content, /<!-- pay:start -->/);
+});
+
 test('preview deployments cannot reach the live API', async () => {
   const res = await onRequest({ request: new Request('https://abc123.foxdigital.pages.dev/api/health') });
   assert.equal(res.status, 503);
