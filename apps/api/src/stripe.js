@@ -102,7 +102,8 @@ async function fulfilCheckoutOrder(env, orderId, session, ctx) {
   const projectTitle = `${order.business_name}: ${items.map((x) => x.name).join(', ').slice(0, 100)}`;
   const invoiceId = `stripe-order-${order.id}`;
   const invoiceKind = order.total < contractTotal ? 'deposit' : 'final';
-  const invoiceNumber = `FD-${new Date().getUTCFullYear()}-${order.id.slice(0,8).toUpperCase()}`;
+  // Use the complete order UUID: truncating to eight characters can collide across orders.
+  const invoiceNumber = `FD-${new Date().getUTCFullYear()}-${order.id.toUpperCase()}`;
   try {
     await env.DB.batch([
     q(env, `INSERT OR IGNORE INTO leads (id,business_name,contact_name,email,service_type,source,intake,status_token_hash,score,stage,proposal,created_at,updated_at)

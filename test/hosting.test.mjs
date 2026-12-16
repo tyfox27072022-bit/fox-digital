@@ -268,8 +268,9 @@ test('a paid project remains durably recoverable by the scheduled builder if the
   }}};
   // Simulate the Worker losing its in-memory waitUntil wake-up. The project
   // row is already committed as draft and the scheduled builder can recover it.
-  const lostWakeup = { waitUntil() {} };
-  assert.equal((await sendEvent(env,event,lostWakeup)).status,200);
+  // Without a waitUntil context, this unit-test invocation cannot start the
+  // best-effort wake-up; the durable scheduled builder must recover the work.
+  assert.equal((await sendEvent(env,event)).status,200);
   // Model a process interruption before any build output is committed.
   await env.DB.prepare("UPDATE projects SET status='draft' WHERE id=?").bind(ids.project).run();
   await env.DB.prepare('DELETE FROM deliverables WHERE project_id=?').bind(ids.project).run();

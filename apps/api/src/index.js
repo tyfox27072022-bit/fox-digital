@@ -1,7 +1,7 @@
 import { SERVICES, HOSTING_PLANS, depositFor, service } from '../../../packages/shared/pricing.js';
 import * as L from './lib.js';
 import { q, all, one, run, uid, now, addDays, fail, text, email, pence, audit, auditStmt, approvalStmt } from './lib.js';
-import { parseLead, autoQuote, proposalText, scoreLead, quoteStmt, projectStmt, draftInvoice, buildProject, qaProject, runStep, financeSnapshot, createDailyBusinessReport, STEPS, CRON_GROUPS, enqueueAgentSteps, processAgentQueue, agentQueueSnapshot, SCHEDULED_STEPS } from './agents.js';
+import { parseLead, autoQuote, proposalText, scoreLead, quoteStmt, projectStmt, draftInvoice, buildProject, qaProject, runStep, financeSnapshot, createDailyBusinessReport, STEPS, CRON_GROUPS, enqueueAgentSteps, processAgentQueue, agentQueueSnapshot, SCHEDULED_STEPS, stableUid } from './agents.js';
 import { decide } from './approvals.js';
 import { projectType, discordPlan } from './builders.js';
 import { provision } from './discord.js';
@@ -497,7 +497,7 @@ route('POST', '/api/leads/:id/status-link', async ({ env, params }) => {
 route('POST', '/api/leads/:id/project', async ({ env, params, body }) => {
   const lead = await getLead(env, params.id);
   const type = projectType(lead.service_type) || pick(body.type, ['website', 'discord', 'automation', 'maintenance'], null) || fail(400, 'Choose a project type');
-  await env.DB.batch([projectStmt(env, lead, type), auditStmt(env, 'owner', 'project.created', lead.id)]);
+  await env.DB.batch([projectStmt(env, lead, type, await stableUid(`hot-lead-project:${lead.id}`)), auditStmt(env, 'owner', 'project.created', lead.id)]);
   return { ok: true };
 });
 
