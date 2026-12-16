@@ -54,7 +54,7 @@ const EFFECTS = {
   },
 
   async deploy_handover(env, a, input) {
-    const p = await one(env, 'SELECT * FROM projects WHERE id=?', a.ref_id);
+    let p = await one(env, 'SELECT * FROM projects WHERE id=?', a.ref_id);
     if (!p || !['ready', 'delivered'].includes(p.status)) fail(409, 'Project must pass QA before handover');
     if (!p.customer_id) fail(409, 'Accept the customer first');
     // If delivery committed but final invoice drafting failed, retry only the
@@ -63,19 +63,46 @@ const EFFECTS = {
       await draftInvoice(env, p.id, 'final');
       return;
     }
-    const report = JSON.parse(p.qa_report);
-    if (report.warnings.length && input.acknowledgeWarnings !== true) fail(409, `Acknowledge QA warnings first: ${report.warnings.join('; ')}`);
-    const url = httpsUrl(input.liveUrl, 'Live URL');
-    if (p.type === 'website' && !url) fail(400, 'Enter the live https:// URL of the deployed site');
-    const deposit = await one(env, "SELECT status FROM invoices WHERE project_id=? AND kind='deposit'", p.id);
-    if (deposit && deposit.status !== 'paid' && input.allowUnpaidDeposit !== true) fail(409, 'The deposit invoice is not recorded as paid');
-    // A website needs the customer's sign-off of exactly these files, or the owner's record that it was given in writing.
-    const signedOff = p.type !== 'website' || await hasSignoff(env, p.id);
-    if (!signedOff && input.approvedOutsidePortal !== true) fail(409, 'The customer has not approved this version. Ask them to approve it on their status page, or confirm you hold their written approval.');
-    const stmts = [q(env, "UPDATE projects SET status='delivered', updated_at=? WHERE id=?", now(), p.id)];
-    if (!signedOff) stmts.push(auditStmt(env, 'owner', 'project.approval_recorded_outside_portal', p.id));
-    if (url) stmts.push(q(env, 'INSERT INTO website_deployments (id, project_id, url, host, created_at) VALUES (?,?,?,?,?)', uid(), p.id, url, new URL(url).hostname, now()));
-    await env.DB.batch(stmts);
+
+    // Handover competes with builds, QA, edits and restores. Own the same
+    // project lease before checking sign-off or changing delivery state.
+    const claimToken = uid();
+    const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    const claim = await run(env, `UPDATE projects SET build_claim_token=?,build_locked_at=?
+      WHERE id=? AND status='ready'
+        AND (build_claim_token IS NULL OR build_locked_at IS NULL OR build_locked_at < ?)`,
+    claimToken, now(), p.id, staleBefore);
+    if (!claim.meta.changes) fail(409, 'Another project operation currently owns this project. Retry after it finishes.');
+
+    try {
+      p = await one(env, 'SELECT * FROM projects WHERE id=? AND build_claim_token=?', a.ref_id, claimToken);
+      if (!p || p.status !== 'ready') fail(409, 'Project handover lease expired or project is no longer ready.');
+      if (!p.customer_id) fail(409, 'Accept the customer first');
+      const report = JSON.parse(p.qa_report);
+      if (report.warnings.length && input.acknowledgeWarnings !== true) fail(409, `Acknowledge QA warnings first: ${report.warnings.join('; ')}`);
+      const url = httpsUrl(input.liveUrl, 'Live URL');
+      if (p.type === 'website' && !url) fail(400, 'Enter the live https:// URL of the deployed site');
+      const deposit = await one(env, "SELECT status FROM invoices WHERE project_id=? AND kind='deposit'", p.id);
+      if (deposit && deposit.status !== 'paid' && input.allowUnpaidDeposit !== true) fail(409, 'The deposit invoice is not recorded as paid');
+      // A website needs the customer's sign-off of exactly these files, or the owner's record that it was given in writing.
+      const signedOff = p.type !== 'website' || await hasSignoff(env, p.id);
+      if (!signedOff && input.approvedOutsidePortal !== true) fail(409, 'The customer has not approved this version. Ask them to approve it on their status page, or confirm you hold their written approval.');
+      const stamp = now();
+      const statements = [
+        q(env, "UPDATE projects SET status='delivered',updated_at=? WHERE id=? AND status='ready' AND build_claim_token=?", stamp, p.id, claimToken),
+      ];
+      if (!signedOff) statements.push(auditStmt(env, 'owner', 'project.approval_recorded_outside_portal', p.id));
+      if (url) statements.push(q(env, `INSERT OR IGNORE INTO website_deployments (id,project_id,url,host,created_at)
+        SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM projects WHERE id=? AND status='delivered' AND build_claim_token=?)`,
+        `handover-${p.id}`, p.id, url, new URL(url).hostname, stamp, p.id, claimToken));
+      statements.push(q(env, 'UPDATE projects SET build_claim_token=NULL,build_locked_at=NULL WHERE id=? AND build_claim_token=?', p.id, claimToken));
+      const results = await env.DB.batch(statements);
+      if (results[0]?.meta?.changes !== 1 || results.at(-1)?.meta?.changes !== 1) {
+        fail(409, 'Project handover lease expired; delivery was not completed.');
+      }
+    } finally {
+      await run(env, 'UPDATE projects SET build_claim_token=NULL,build_locked_at=NULL WHERE id=? AND build_claim_token=?', a.ref_id, claimToken).catch(() => {});
+    }
     await draftInvoice(env, p.id, 'final');
   },
 
