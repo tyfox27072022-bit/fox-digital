@@ -1,6 +1,6 @@
 // The only place where gated actions actually take effect.
 import { q, all, one, run, uid, now, addDays, auditStmt, approvalStmt, httpsUrl, text, fail, isStopped } from './lib.js';
-import { draftInvoice, projectStmt, parseLead } from './agents.js';
+import { draftInvoice, projectStmt, parseLead, stableUid } from './agents.js';
 import { projectType } from './builders.js';
 import { hasSignoff } from './versions.js';
 
@@ -29,7 +29,7 @@ const EFFECTS = {
       q(env, "UPDATE quotes SET status='accepted', updated_at=? WHERE id=?", now(), quote.id),
       q(env, "UPDATE quotes SET status='superseded', updated_at=? WHERE lead_id=? AND id!=?", now(), lead.id, quote.id),
       q(env, "UPDATE leads SET stage='won', customer_id=?, updated_at=? WHERE id=?", customerId, now(), lead.id),
-      projectStmt(env, { ...lead, customer_id: customerId }, type),
+      projectStmt(env, { ...lead, customer_id: customerId }, type, await stableUid(`hot-lead-project:${lead.id}`)),
       q(env, 'UPDATE projects SET customer_id=?, updated_at=? WHERE lead_id=?', customerId, now(), lead.id),
     ]);
     if (quote.deposit) {
