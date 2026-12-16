@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createD1 } from '../scripts/d1-shim.mjs';
-import { enqueueAgentSteps, processAgentQueue, agentQueueSnapshot, createDailyBusinessReport, draftInvoice, buildProject, STEPS, SCHEDULED_STEPS } from '../apps/api/src/agents.js';
+import { enqueueAgentSteps, processAgentQueue, agentQueueSnapshot, createDailyBusinessReport, draftInvoice, buildProject, stableUid, STEPS, SCHEDULED_STEPS } from '../apps/api/src/agents.js';
 
 function envWithDb() {
   return { DB: createD1().migrate() };
@@ -17,6 +17,30 @@ test('daily business report snapshots aggregates once per UTC date and never rec
   assert.equal(report.date, '2026-12-15');
   assert.equal(report.marketing.spend_pence, 0);
   assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM daily_business_reports').first()).n, 1);
+});
+
+test('all lead-to-project paths derive the same deterministic project id', async () => {
+  const leadId = 'lead-shared-project-identity';
+  const ids = await Promise.all([
+    stableUid(`hot-lead-project:${leadId}`),
+    stableUid(`hot-lead-project:${leadId}`),
+  ]);
+  assert.equal(ids[0], ids[1]);
+  assert.match(ids[0], /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+
+  const env = envWithDb();
+  await env.DB.prepare(`INSERT INTO leads
+    (id,business_name,contact_name,email,service_type,intake,stage,created_at,updated_at)
+    VALUES (?, 'Shared identity', 'Alex', 'alex@example.com', 'website', '{}', 'qualified', datetime('now'), datetime('now'))`).bind(leadId).run();
+  const lead = await env.DB.prepare('SELECT * FROM leads WHERE id=?').bind(leadId).first();
+  const { projectStmt } = await import('../apps/api/src/agents.js');
+  await env.DB.batch([
+    projectStmt(env, lead, 'website', ids[0]),
+    projectStmt(env, lead, 'website', ids[1]),
+  ]);
+  const rows = await env.DB.prepare('SELECT id FROM projects WHERE lead_id=?').bind(leadId).all();
+  assert.equal(rows.results.length, 1);
+  assert.equal(rows.results[0].id, ids[0]);
 });
 
 test('concurrent hot-lead runs create only one project for a lead', async () => {
