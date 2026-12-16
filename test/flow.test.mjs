@@ -61,8 +61,24 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   assert.equal((await api.rows('customers')).length, 0);
   await api('POST', `/api/quotes/${quote.id}/accept`, {});
   assert.equal((await api.rows('customers')).length, 0, 'needs approval');
+  // Inject a failure in the invoice batch after customer acceptance commits.
+  // The approval must remain retryable and the retry must complete the invoice.
+  const originalBatch = env.DB.batch.bind(env.DB);
+  let batchCalls = 0;
+  env.DB.batch = async (statements) => {
+    batchCalls++;
+    if (batchCalls === 2) throw new Error('injected deposit invoice failure');
+    return originalBatch(statements);
+  };
+  await api.approve('accept_customer', {}, 500);
+  env.DB.batch = originalBatch;
+  assert.equal((await api.rows('customers')).length, 1);
+  assert.equal((await api.rows('quotes')).find((q) => q.id === quote.id).status, 'accepted');
+  assert.equal((await api.rows('invoices')).filter((i) => i.kind === 'deposit').length, 0);
+  assert.equal((await api.rows('approvals')).find((a) => a.type === 'accept_customer').status, 'pending');
   await api.approve('accept_customer');
   assert.equal((await api.rows('customers')).length, 1);
+  assert.equal((await api.rows('invoices')).filter((i) => i.kind === 'deposit').length, 1);
 
   await api.approve('issue_invoice', {}, 409); // no trader details yet; approval stays pending
   await api('POST', '/api/settings', { changes: { legal_name: 'A Owner', business_address: '1 Test Street', bank_account_name: 'A Owner', bank_sort_code: '00-00-00', bank_account_number: '00000000' } });
@@ -90,7 +106,21 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   assert.equal((await call(env, 'POST', '/api/public/approve', { token: clientToken, version: 'stale', confirm: true })).status, 409);
   assert.equal((await call(env, 'POST', '/api/public/approve', { token: 'not-a-token', version: review.version, confirm: true })).status, 404);
   assert.equal((await call(env, 'POST', '/api/public/approve', { token: clientToken, version: review.version, confirm: true })).status, 200);
+  // Delivery commits before the final invoice batch. Simulate that invoice
+  // failure and verify the retry completes without duplicating deployment.
+  batchCalls = 0;
+  env.DB.batch = async (statements) => {
+    batchCalls++;
+    if (batchCalls === 2) throw new Error('injected final invoice failure');
+    return originalBatch(statements);
+  };
+  await api.approve('deploy_handover', { liveUrl: 'https://bakery.pages.dev', acknowledgeWarnings: true }, 500);
+  env.DB.batch = originalBatch;
+  assert.equal((await api.rows('projects')).find((p) => p.id === project.id).status, 'delivered');
+  assert.equal((await api.rows('invoices')).filter((i) => i.kind === 'final').length, 0);
+  assert.equal((await api.rows('approvals')).find((a) => a.type === 'deploy_handover').status, 'pending');
   await api.approve('deploy_handover', { liveUrl: 'https://bakery.pages.dev', acknowledgeWarnings: true });
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS total FROM website_deployments WHERE project_id=?').bind(project.id).first()).total, 1);
 
   invoices = await api.rows('invoices');
   assert.equal(invoices.length, 2);
