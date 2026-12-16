@@ -11,7 +11,7 @@ import { recordOperationalAlert } from './ops-alerts.js';
 export const parseLead = (r) => r && { ...r, intake: JSON.parse(r.intake || '{}') };
 
 // Derive a deterministic RFC 4122-shaped identifier for retry-safe agent artifacts.
-async function stableUid(value) {
+export async function stableUid(value) {
   // RFC 4122 UUIDv5: SHA-1(namespace UUID || UTF-8 name), with a fixed
   // application namespace so retries produce the same standards-compliant ID.
   const namespace = Uint8Array.from([
