@@ -108,7 +108,15 @@ async function polishProposals(env) {
 async function hotLeads(env) {
   const { hot_score } = await getSettings(env);
   const rows = (await all(env, "SELECT l.* FROM leads l LEFT JOIN projects p ON p.lead_id = l.id WHERE p.id IS NULL AND l.stage IN ('qualified','quoted','won') AND l.score >= ? ORDER BY l.score DESC LIMIT 10", Number(hot_score) || 70)).map(parseLead);
-  const stmts = rows.filter((l) => projectType(l.service_type)).map((l) => projectStmt(env, l));
+  const stmts = [];
+  for (const lead of rows) {
+    const type = projectType(lead.service_type);
+    if (type) {
+      // Stable project IDs make simultaneous/replayed hot-lead runs idempotent
+      // even when both workers select the same lead before either inserts.
+      stmts.push(projectStmt(env, lead, type, await stableUid(`hot-lead-project:${lead.id}`)));
+    }
+  }
   if (stmts.length) await env.DB.batch(stmts);
   return `Created ${stmts.length} draft project(s) from hot leads`;
 }
