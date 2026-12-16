@@ -20,7 +20,7 @@ export async function verifyDomain(env, siteId, domain) {
     if (!res.ok) throw new Error('lookup failed');
     answers = (await res.json()).Answer || [];
   } catch { fail(502, 'Could not check DNS just now. Try again.'); }
-  if (!answers.some((a) => String(a.data).replace(/["\\s]/g, '') === record.value)) {
+  if (!answers.some((a) => String(a.data).replace(/["\s]/g, '') === record.value)) {
     fail(409, `Ownership not verified. Add a TXT record named ${record.name} with the value ${record.value}. DNS changes can take up to 48 hours.`);
   }
 }
