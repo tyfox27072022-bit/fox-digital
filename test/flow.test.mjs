@@ -120,7 +120,7 @@ test('form -> quote -> approve -> build -> QA -> handover -> invoice -> payment 
   assert.equal((await api.rows('invoices')).filter((i) => i.kind === 'final').length, 0);
   assert.equal((await api.rows('approvals')).find((a) => a.type === 'deploy_handover').status, 'pending');
   await api.approve('deploy_handover', { liveUrl: 'https://bakery.pages.dev', acknowledgeWarnings: true });
-  assert.equal((await api.rows('website_deployments')).filter((d) => d.project_id === project.id).length, 1);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS total FROM website_deployments WHERE project_id=?').bind(project.id).first()).total, 1);
 
   invoices = await api.rows('invoices');
   assert.equal(invoices.length, 2);
