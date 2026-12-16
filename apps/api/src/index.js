@@ -602,21 +602,26 @@ route('POST', '/api/projects/:id/restore', async ({ env, params, body }) => {
     if (body.confirm !== true) fail(400, 'Confirm that you want to replace the current files');
     const version = await one(env, 'SELECT files FROM deliverable_versions WHERE id=? AND project_id=?', text(body.versionId, 'Version', { max: 50, required: true }), p.id) || fail(404, 'Version not found');
     const current = await projectFiles(env, p.id);
+    const restoredFiles = JSON.parse(version.files);
+    const snapshotCount = snapshotStmts(env, p.id, 'Before restore', current, token).length;
+    const projectUpdateIndex = snapshotCount + 1 + restoredFiles.length;
     const statements = [
       ...snapshotStmts(env, p.id, 'Before restore', current, token),
       q(env, 'DELETE FROM deliverables WHERE project_id=? AND EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)', p.id, p.id, token),
-      ...JSON.parse(version.files).map((file) => q(env, 'INSERT INTO deliverables (id,project_id,path,content,updated_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)', uid(), p.id, file.path, file.content, now(), p.id, token)),
+      ...restoredFiles.map((file) => q(env, 'INSERT INTO deliverables (id,project_id,path,content,updated_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)', uid(), p.id, file.path, file.content, now(), p.id, token)),
       q(env, "UPDATE projects SET status='built',qa_report=NULL,updated_at=? WHERE id=? AND build_claim_token=?", now(), p.id, token),
       q(env, "UPDATE approvals SET status='superseded',decided_at=? WHERE type='deploy_handover' AND ref_id=? AND status='pending' AND EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)", now(), p.id, p.id, token),
       q(env, "INSERT INTO audit_logs (id,actor,action,detail,created_at) SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)", uid(), 'owner', 'project.version_restored', p.id, now(), p.id, token),
       q(env, 'UPDATE projects SET build_claim_token=NULL,build_locked_at=NULL WHERE id=? AND build_claim_token=?', p.id, token),
     ];
     const results = await env.DB.batch(statements);
-    const snapshotCount = snapshotStmts(env, p.id, 'Before restore', current, token).length;
-    if (results[snapshotCount]?.meta?.changes !== 1 || results.at(-1)?.meta?.changes !== 1) fail(409, 'Project operation lease expired; restore was discarded.');
+    if (results[projectUpdateIndex]?.meta?.changes !== 1 || results.at(-1)?.meta?.changes !== 1) fail(409, 'Project operation lease expired; restore was discarded.');
     return { ok: true };
   } finally { await releaseProjectOperation(env, params.id, token); }
 });
+// A "Pay now" button sends customers to their own payment account.
+const CLIENT_PAY_LINK = /^https:\/\/(buy\.stripe\.com|donate\.stripe\.com|paypal\.me|www\.paypal\.com\/paypalme)\/[A-Za-z0-9_\-/.]{3,120}$/;
+const PAY_BLOCK = /<!-- pay:start -->[\s\S]*?<!-- pay:end -->\n?/;
 route('POST', '/api/projects/:id/payment-link', async ({ env, params, body }) => {
   await notStopped(env);
   const token = await claimProjectOperation(env, params.id);
