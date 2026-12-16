@@ -6,7 +6,7 @@ import { domainRecord, verifyDomain } from '../apps/api/src/domains.js';
 import { createD1 } from '../scripts/d1-shim.mjs';
 
 async function setup() {
-  const env = { DB: createD1().migrate(), SETUP_TOKEN: 'test-setup-token-123', AUTH_PEPPER: 'pepper' };
+  const env = { DB: createD1().migrate(), SETUP_TOKEN: 'test-setup-token-123', AUTH_PEPPER: 'test-auth-pepper-at-least-32-characters-long' };
   const send = (method, path, body, headers = {}) => worker.fetch(new Request('https://fox.example' + path, { method, headers: { ...(body && { 'content-type': 'application/json' }), ...headers }, body: body && JSON.stringify(body) }), env);
   const res = await send('POST', '/api/auth/setup', { setupToken: env.SETUP_TOKEN, email: 'owner@example.com', password: 'correct horse battery' });
   const cookie = res.headers.get('set-cookie').split(';')[0];
@@ -62,7 +62,7 @@ test('orders without an automation get their own delivery pack, not a script', (
 });
 
 test('a custom domain is only accepted with the matching TXT record', async () => {
-  const env = { AUTH_PEPPER: 'pepper' };
+  const env = { AUTH_PEPPER: 'test-auth-pepper-at-least-32-characters-long' };
   const record = await domainRecord(env, 'site-1', 'www.example.com');
   const dns = (data) => async () => Response.json({ Answer: data ? [{ data: `"${data}"` }] : [] });
   await assert.rejects(verifyDomain({ ...env, DNS_FETCH: dns(null) }, 'site-1', 'www.example.com'), { status: 409 });
