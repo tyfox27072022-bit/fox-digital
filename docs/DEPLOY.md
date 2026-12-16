@@ -61,8 +61,8 @@ Do not run a production deployment with unreviewed schema changes. Back up produ
 
 The production D1 already contains one owner account. Do not repeat first-time setup or delete the account as a routine troubleshooting step.
 
-- `AUTH_PEPPER` and `SETUP_TOKEN` are Worker secrets. Keep them private and use a password manager to generate strong values.
-- Never change `AUTH_PEPPER` after account creation; doing so can invalidate password verification.
+- `AUTH_PEPPER` and `SETUP_TOKEN` are Worker secrets. Keep them private and use a password manager to generate strong values. `AUTH_PEPPER` must be at least 32 characters; custom-domain ownership verification fails closed if it is missing or shorter.
+- Never change `AUTH_PEPPER` after account creation; doing so can invalidate password verification and changes the expected custom-domain TXT challenge values. If it must ever be rotated, plan and coordinate the account and all domain-verification updates together.
 - Keep `PBKDF2_ITERATIONS` at its configured value unless a measured Cloudflare CPU-limit problem requires a deliberate change.
 - Optional: put Cloudflare Access in front of `/app/` for an additional access layer.
 - There is currently no password-reset email flow; protect the owner credentials carefully and document a secure recovery procedure.
