@@ -19,6 +19,19 @@ test('daily business report snapshots aggregates once per UTC date and never rec
   assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM daily_business_reports').first()).n, 1);
 });
 
+test('concurrent hot-lead runs create only one project for a lead', async () => {
+  const env = envWithDb();
+  await env.DB.prepare(`INSERT INTO leads
+    (id,business_name,contact_name,email,service_type,intake,stage,score,created_at,updated_at)
+    VALUES ('lead-hot-race','Hot lead race','Alex','alex@example.com','website','{}','qualified',95,datetime('now'),datetime('now'))`).run();
+
+  await Promise.all([STEPS.hot_leads[1](env), STEPS.hot_leads[1](env)]);
+
+  const projects = await env.DB.prepare("SELECT id,lead_id FROM projects WHERE lead_id='lead-hot-race'").all();
+  assert.equal(projects.results.length, 1);
+  assert.match(projects.results[0].id, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+});
+
 test('marketing draft retries with the same execution key do not duplicate content, assets, or approvals', async () => {
   const env = envWithDb();
   await STEPS.marketing[1](env, 'queue:test-marketing-task');
