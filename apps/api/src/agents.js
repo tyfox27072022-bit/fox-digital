@@ -192,7 +192,7 @@ export async function qaProject(env, projectId) {
     if (!['built', 'qa_failed', 'ready'].includes(p.status)) fail(409, 'Build the project before running QA');
     const files = await all(env, 'SELECT path, content FROM deliverables WHERE project_id=?', projectId);
     const report = qaCheck(p.type, files);
-    const stmts = [q(env, `UPDATE projects SET status=?,qa_report=?,build_claim_token=NULL,build_locked_at=NULL,updated_at=?
+    const stmts = [q(env, `UPDATE projects SET status=?,qa_report=?,updated_at=?
       WHERE id=? AND build_claim_token=?`, report.passed ? 'ready' : 'qa_failed', JSON.stringify(report), now(), projectId, claimToken)];
     if (report.passed && p.customer_id) {
       const existingHandover = await one(env, "SELECT id FROM approvals WHERE type='deploy_handover' AND ref_id=? AND status IN ('pending','rejected')", p.id);
@@ -200,8 +200,9 @@ export async function qaProject(env, projectId) {
         SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM projects WHERE id=? AND build_claim_token=?)`,
       uid(), 'deploy_handover', p.id, `Deploy / hand over: ${p.title}`, JSON.stringify({ warnings: report.warnings }), now(), projectId, claimToken));
     }
+    stmts.push(q(env, 'UPDATE projects SET build_claim_token=NULL,build_locked_at=NULL WHERE id=? AND build_claim_token=?', projectId, claimToken));
     const results = await env.DB.batch(stmts);
-    if (results[0]?.meta?.changes !== 1) fail(409, 'Project QA lease expired; the stale QA result was discarded.');
+    if (results[0]?.meta?.changes !== 1 || results.at(-1)?.meta?.changes !== 1) fail(409, 'Project QA lease expired; the stale QA result was discarded.');
     return report;
   } catch (error) {
     await run(env, 'UPDATE projects SET build_claim_token=NULL,build_locked_at=NULL WHERE id=? AND build_claim_token=?', projectId, claimToken).catch(() => {});
