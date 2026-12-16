@@ -78,7 +78,7 @@ export const quoteStmt = (env, leadId, quote, id = uid(), agentDedupeKey = null)
 
 async function research(env) {
   // "Research" = score real leads and draft proposals. Leads are never invented or scraped.
-  const rows = (await all(env, "SELECT l.*, (SELECT id FROM quotes WHERE lead_id = l.id LIMIT 1) AS quote_id FROM leads l WHERE l.score IS NULL OR l.proposal IS NULL ORDER BY l.created_at LIMIT 5")).map(parseLead);
+  const rows = (await all(env, "SELECT l.*, (SELECT id FROM quotes WHERE lead_id = l.id ORDER BY created_at, id LIMIT 1) AS quote_id FROM leads l WHERE l.score IS NULL OR l.proposal IS NULL ORDER BY l.created_at LIMIT 5")).map(parseLead);
   const stmts = [];
   for (const lead of rows) {
     const quote = autoQuote(lead);
