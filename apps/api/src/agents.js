@@ -211,11 +211,19 @@ export async function qaProject(env, projectId) {
 }
 
 async function qaStep(env) {
-  const rows = await all(env, "SELECT id FROM projects WHERE status='built' ORDER BY updated_at LIMIT 5");
-  for (const r of rows) await qaProject(env, r.id);
-  // Accepted projects that passed QA earlier still need their handover request.
-  await run(env, "INSERT OR IGNORE INTO approvals (id, type, ref_id, title, payload, created_at) SELECT lower(hex(randomblob(16))), 'deploy_handover', p.id, 'Deploy / hand over: ' || p.title, '{}', ? FROM projects p WHERE p.status='ready' AND p.customer_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.type='deploy_handover' AND a.ref_id=p.id AND a.status IN ('pending','rejected')) LIMIT 5", now());
-  return `QA checked ${rows.length} project(s)`;
+  // Route every QA decision and handover approval through the same fenced
+  // operation. Do not create approvals in a separate, unfenced sweep.
+  const rows = await all(env, `SELECT p.id FROM projects p
+    WHERE p.status='built' OR (p.status='ready' AND p.customer_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.type='deploy_handover'
+        AND a.ref_id=p.id AND a.status IN ('pending','rejected')))
+    ORDER BY p.updated_at LIMIT 5`);
+  let checked = 0;
+  for (const r of rows) {
+    try { await qaProject(env, r.id); checked++; }
+    catch (error) { if (error.status !== 409) throw error; }
+  }
+  return `QA checked ${checked} project(s)`;
 }
 
 export async function draftInvoice(env, projectId, kind) {
