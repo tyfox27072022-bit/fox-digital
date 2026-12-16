@@ -19,21 +19,28 @@ const EFFECTS = {
   // Accepting a customer also records their acceptance of the quote.
   async accept_customer(env, a) {
     const quote = await one(env, 'SELECT * FROM quotes WHERE id=?', a.ref_id);
-    if (!quote || !['draft', 'sent'].includes(quote.status)) fail(409, 'Quote is no longer open');
+    // A previous attempt may have committed customer/project acceptance but
+    // failed while drafting the deposit invoice. Treat that state as a
+    // recoverable continuation rather than rejecting the retry.
+    if (!quote || !['draft', 'sent', 'accepted'].includes(quote.status)) fail(409, 'Quote is no longer open');
+    const alreadyAccepted = quote.status === 'accepted';
     const lead = parseLead(await one(env, 'SELECT * FROM leads WHERE id=?', quote.lead_id));
     const customerId = lead.customer_id || uid();
     const type = projectType(lead.service_type) || JSON.parse(a.payload).type;
     if (!type) fail(400, 'Choose a project type for this lead first');
-    await env.DB.batch([
-      q(env, 'INSERT OR IGNORE INTO customers (id, lead_id, business_name, contact_name, email, created_at) VALUES (?,?,?,?,?,?)', customerId, lead.id, lead.business_name, lead.contact_name, lead.email, now()),
-      q(env, "UPDATE quotes SET status='accepted', updated_at=? WHERE id=?", now(), quote.id),
-      q(env, "UPDATE quotes SET status='superseded', updated_at=? WHERE lead_id=? AND id!=?", now(), lead.id, quote.id),
-      q(env, "UPDATE leads SET stage='won', customer_id=?, updated_at=? WHERE id=?", customerId, now(), lead.id),
-      projectStmt(env, { ...lead, customer_id: customerId }, type),
-      q(env, 'UPDATE projects SET customer_id=?, updated_at=? WHERE lead_id=?', customerId, now(), lead.id),
-    ]);
+    if (!alreadyAccepted) {
+      await env.DB.batch([
+        q(env, 'INSERT OR IGNORE INTO customers (id, lead_id, business_name, contact_name, email, created_at) VALUES (?,?,?,?,?,?)', customerId, lead.id, lead.business_name, lead.contact_name, lead.email, now()),
+        q(env, "UPDATE quotes SET status='accepted', updated_at=? WHERE id=? AND status IN ('draft','sent')", now(), quote.id),
+        q(env, "UPDATE quotes SET status='superseded', updated_at=? WHERE lead_id=? AND id!=?", now(), lead.id, quote.id),
+        q(env, "UPDATE leads SET stage='won', customer_id=?, updated_at=? WHERE id=?", customerId, now(), lead.id),
+        projectStmt(env, { ...lead, customer_id: customerId }, type),
+        q(env, 'UPDATE projects SET customer_id=?, updated_at=? WHERE lead_id=?', customerId, now(), lead.id),
+      ]);
+    }
     if (quote.deposit) {
       const p = await one(env, 'SELECT id FROM projects WHERE lead_id=?', lead.id);
+      if (!p) fail(409, 'Accepted quote has no project; manual recovery is required');
       await draftInvoice(env, p.id, 'deposit');
     }
   },
@@ -48,8 +55,14 @@ const EFFECTS = {
 
   async deploy_handover(env, a, input) {
     const p = await one(env, 'SELECT * FROM projects WHERE id=?', a.ref_id);
-    if (!p || p.status !== 'ready') fail(409, 'Project must pass QA before handover');
+    if (!p || !['ready', 'delivered'].includes(p.status)) fail(409, 'Project must pass QA before handover');
     if (!p.customer_id) fail(409, 'Accept the customer first');
+    // If delivery committed but final invoice drafting failed, retry only the
+    // missing idempotent invoice step. Do not create a second deployment.
+    if (p.status === 'delivered') {
+      await draftInvoice(env, p.id, 'final');
+      return;
+    }
     const report = JSON.parse(p.qa_report);
     if (report.warnings.length && input.acknowledgeWarnings !== true) fail(409, `Acknowledge QA warnings first: ${report.warnings.join('; ')}`);
     const url = httpsUrl(input.liveUrl, 'Live URL');
