@@ -163,7 +163,9 @@ test('setup and login rate limits fail closed without creating extra sessions', 
   }), loginEnv);
   assert.equal(setup.status, 200);
 
-  for (let attempt = 0; attempt < 10; attempt++) {
+  // The successful setup above consumed one request in the shared IP bucket,
+  // so nine further failures bring the bucket to its ten-request threshold.
+  for (let attempt = 0; attempt < 9; attempt++) {
     const response = await worker.fetch(post('/api/auth/login', {
       email: `unknown${attempt}@example.com`,
       password: 'incorrect-password',
