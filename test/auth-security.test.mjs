@@ -133,3 +133,47 @@ test('auth rejects cross-site fetch metadata on setup, login and cookie-authenti
   assert.equal((await worker.fetch(passwordRequest, env)).status, 403);
   assert.equal(await env.DB.prepare('SELECT COUNT(*) AS total FROM sessions').first().then((r) => r.total), 1);
 });
+
+test('setup and login rate limits fail closed without creating extra sessions', async () => {
+  const env = makeEnv();
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const response = await worker.fetch(post('/api/auth/setup', {
+      setupToken: 'incorrect-setup-token',
+      email: 'owner@example.com',
+      password: 'a-long-test-password',
+    }), env);
+    assert.equal(response.status, 403, `setup attempt ${attempt + 1} should reject the wrong token`);
+  }
+  const blockedSetup = await worker.fetch(post('/api/auth/setup', {
+    setupToken: env.SETUP_TOKEN,
+    email: 'owner@example.com',
+    password: 'a-long-test-password',
+  }), env);
+  assert.equal(blockedSetup.status, 429);
+  assert.equal(await env.DB.prepare('SELECT COUNT(*) AS total FROM users').first().then((r) => r.total), 0);
+
+  // Create an owner in a fresh environment, then exceed the per-IP login limit
+  // while varying the email to exercise the shared IP bucket.
+  const loginEnv = makeEnv();
+  const setup = await worker.fetch(post('/api/auth/setup', {
+    setupToken: loginEnv.SETUP_TOKEN,
+    email: 'owner@example.com',
+    password: 'a-long-test-password',
+  }), loginEnv);
+  assert.equal(setup.status, 200);
+
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const response = await worker.fetch(post('/api/auth/login', {
+      email: `unknown${attempt}@example.com`,
+      password: 'incorrect-password',
+    }), loginEnv);
+    assert.equal(response.status, 401);
+  }
+  const blockedLogin = await worker.fetch(post('/api/auth/login', {
+    email: 'owner@example.com',
+    password: 'a-long-test-password',
+  }), loginEnv);
+  assert.equal(blockedLogin.status, 429);
+  assert.equal(await loginEnv.DB.prepare('SELECT COUNT(*) AS total FROM sessions').first().then((r) => r.total), 1);
+});
