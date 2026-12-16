@@ -82,3 +82,54 @@ test('owner password change revokes every existing session', async () => {
   }), env);
   assert.equal(accepted.status, 200);
 });
+
+test('auth rejects cross-site fetch metadata on setup, login and cookie-authenticated writes', async () => {
+  const env = makeEnv();
+  const setupRequest = new Request('https://fox.example/api/auth/setup', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      origin: 'https://fox.example',
+      'sec-fetch-site': 'cross-site',
+    },
+    body: JSON.stringify({
+      setupToken: env.SETUP_TOKEN,
+      email: 'owner@example.com',
+      password: 'a-long-test-password',
+    }),
+  });
+  assert.equal((await worker.fetch(setupRequest, env)).status, 403);
+  assert.equal(await env.DB.prepare('SELECT COUNT(*) AS total FROM users').first().then((r) => r.total), 0);
+
+  const setup = await worker.fetch(post('/api/auth/setup', {
+    setupToken: env.SETUP_TOKEN,
+    email: 'owner@example.com',
+    password: 'a-long-test-password',
+  }), env);
+  assert.equal(setup.status, 200);
+  const cookie = cookieFrom(setup);
+
+  const loginRequest = new Request('https://fox.example/api/auth/login', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      origin: 'https://fox.example',
+      'sec-fetch-site': 'cross-site',
+    },
+    body: JSON.stringify({ email: 'owner@example.com', password: 'a-long-test-password' }),
+  });
+  assert.equal((await worker.fetch(loginRequest, env)).status, 403);
+
+  const passwordRequest = new Request('https://fox.example/api/auth/password', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      origin: 'https://fox.example',
+      'sec-fetch-site': 'cross-site',
+      cookie,
+    },
+    body: JSON.stringify({ current: 'a-long-test-password', next: 'a-different-long-password' }),
+  });
+  assert.equal((await worker.fetch(passwordRequest, env)).status, 403);
+  assert.equal(await env.DB.prepare('SELECT COUNT(*) AS total FROM sessions').first().then((r) => r.total), 1);
+});
