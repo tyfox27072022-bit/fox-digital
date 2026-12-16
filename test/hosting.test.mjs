@@ -8,7 +8,7 @@ import { runStep } from '../apps/api/src/agents.js';
 
 const envForTest = () => ({
   DB: createD1().migrate(),
-  AUTH_PEPPER: 'hosting-test-pepper',
+  AUTH_PEPPER: 'hosting-test-pepper-at-least-32-characters-long',
   STRIPE_WEBHOOK_SECRET: 'whsec_hosting_test',
   STRIPE_SECRET_KEY: 'sk_test_not_called',
   STRIPE_PUBLISHABLE_KEY: 'pk_test_not_called',
